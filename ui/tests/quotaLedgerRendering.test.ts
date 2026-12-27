@@ -881,6 +881,23 @@ describe('the choice of accounts', () => {
     expect(html).not.toMatch(/NaN|Infinity/);
   });
 
+  test('a window that only a disabled account reports has a dash, and names who is not read', () => {
+    const unread = { ...on, windows: [] };
+    const gone = { reason: 'disabled', unavailable: true };
+    const html = page(chosen(unread, { use: 'off' }, [1, 1], gone));
+    expect(poolRow(html)).toContain('1 of 1 accounts in use');
+    expect(poolRow(html)).toContain('— 0 of 1 read Not read yet: a•••');
+    expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
+  });
+
+  test('disabled accounts alone give dashes and no count of those in use', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const html = page(chosen(gone, { use: 'off' }, [0, 0], gone));
+    expect(poolRow(html)).toContain('Mean used 2 accounts —');
+    expect(poolRow(html)).not.toMatch(/%|read|in use/);
+    expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
+  });
+
   test('with nobody off, only the way to Settings is there', () => {
     const plainPage = render({ onOpenSettings: () => {} });
     const without = (label: string) => new RegExp(`<button[^>]*>${label}.*?</button>`, 'g');

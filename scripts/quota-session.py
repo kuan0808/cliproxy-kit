@@ -704,9 +704,10 @@ def not_used(c, now, compact=False):
 
 
 def choice_line(doc, provider):
-    """How many of the provider's accounts are in use, or the only one; '' while none is left out."""
+    """How many of the provider's accounts are in use, or the only one; '' while none is left out or
+    all are disabled."""
     choice = doc['pool'].get(provider, {}).get('choice') or {}
-    if not choice.get('limited'):
+    if not choice.get('limited') or not choice['total']:
         return ''
     only = next((c for c in accounts(doc, provider) if in_use(c) and not c.get('disabled')), None)
     if choice['in_use'] == 1 and only:

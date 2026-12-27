@@ -277,6 +277,11 @@ check(lines[:2] == before[:2] and lines[2] == '2 of 3 accounts in use' and lines
       f'one left out: {lines}')
 check(shown(chosen(('on', 'off', 'new'), 1, (B, C)))[2] == 'Only a••• is used', 'the only one')
 check(shown(chosen(('off', 'off', 'new'), 0, (A, B, C)))[2] == '0 of 3 accounts in use', 'nobody')
+gone = chosen(('on', 'off', 'off'), 0, (A, B, C))
+gone['pool']['claude']['choice']['total'] = 0
+for c in gone['pool']['claude']['credentials']:
+    c['disabled'] = True
+check('accounts in use' not in str(shown(gone)), 'every account disabled leaves none to count')
 leaving = dict(on=C, switch_imminent=True, switch_reason='not in use', next_auth_id=A)
 check(f'c••• · not used for now, back {BACK} · Likely next a•••' in shown(chosen(until=LATER, **leaving)), 'on the one left out until then')
 check('c••• · not used for now · Likely next a•••' in shown(chosen(**leaving)), 'on the one left out')

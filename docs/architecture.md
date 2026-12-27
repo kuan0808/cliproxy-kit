@@ -2103,9 +2103,10 @@ keep their individual figures. A percentage opens Usage at that account or provi
 While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
 accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
 and counts neither as read nor as unread. One disabled on the proxy has no segment and no part. With
-nobody in use, or no such account read, the figure is a dash. The Ledger's total row then says how
-many accounts are in use, by the snapshot's `choice`, which leaves out the disabled ones too; a search
-that hides accounts counts the shown ones.
+nobody in use, or no such account read, the figure is a dash, also for a window that only a disabled
+account reports. The Ledger's total row then says how many accounts are in use, by the snapshot's
+`choice`, which leaves out the disabled ones too; a search that hides accounts counts the shown ones.
+With disabled accounts alone there is no such count, here, in the band or in `quota-session`.
 The row of an account that is left out stays in its place with its figures, set back, and says that
 it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
 in says that it takes over for now. This stands before the reason the row gives. **First for new

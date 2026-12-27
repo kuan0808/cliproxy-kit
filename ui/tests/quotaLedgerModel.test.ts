@@ -382,6 +382,31 @@ describe('the accounts in use', () => {
     expect(twice.pools['7d']).toMatchObject({ used: 20, capacity: 100, known: 1 });
   });
 
+  test('a window that only a disabled account reports still has a pool, without a figure', () => {
+    const gone = { use: 'on', reason: 'disabled', unavailable: true };
+    const pool = (first: object, picked?: object) =>
+      group([account('a', null, first), account('b', 20, gone), account('c', null, off)], picked)
+        .pools['7d'];
+    const unread = pool({}, choice(1, 2));
+    expect(unread).toMatchObject({ used: 0, capacity: 100, known: 0, stale: false });
+    expect(unread?.unread.map((row) => row.label)).toEqual(['a•••']);
+    expect(unread?.segments).toEqual([
+      { label: 'a•••', used: null },
+      { label: 'c•••', used: null, off: true },
+    ]);
+    // The provider said that a has no such week: nobody is waited for.
+    expect(pool({ absent: ['7d'] }, choice(1, 2))).toMatchObject({ known: 0, unread: [] });
+  });
+
+  test('no count is given of disabled accounts alone, by a search or in all', () => {
+    const gone = { reason: 'disabled', unavailable: true };
+    const two = [account('d1', 5, gone), account('d2', 10, { ...gone, ...off })];
+    const searched = group([account('a', 60), ...two], choice(1, 1), 'claude-d');
+    expect(searched.rows).toHaveLength(2);
+    expect(usedOfShown(searched)).toBeNull();
+    expect(usedOfShown(group(two, choice(0, 0)))).toBeNull();
+  });
+
   test("the count is the plugin's, and with a search that of the rows shown", () => {
     const disabled = account('d', 5, { reason: 'disabled', unavailable: true });
     const all = [account('a1', 60), account('a2', 90, off), disabled, account('b', 20)];

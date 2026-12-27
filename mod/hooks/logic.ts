@@ -224,10 +224,10 @@ export function standingText(view: SnapProvider, c: SnapCred, now: number, local
 /** The accounts of a provider that count: in use, and not disabled. */
 const counted = (view: SnapProvider) => view.credentials.filter(c => !c.disabled && inUse(c))
 
-/** How many of a provider's accounts are in use, or the name of the only one; '' while none is left out. */
+/** How many of a provider's accounts are in use, or the name of the only one; '' while none is left out or all are disabled. */
 export function choiceText(view: SnapProvider, locale: Locale = 'en'): string {
   const { choice } = view
-  if (!choice?.limited) return ''
+  if (!choice?.limited || !choice.total) return ''
   const t = translate(locale)
   const only = choice.in_use === 1 ? counted(view)[0] : undefined
   return only ? t('Only {0} is used', only.label) : t('{0} of {1} accounts in use', choice.in_use, choice.total)

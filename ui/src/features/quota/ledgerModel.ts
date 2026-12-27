@@ -190,14 +190,15 @@ export const accountRows = (rows: LedgerRow[]) => {
 const enabled = (row: LedgerRow) => row.reason !== 'disabled';
 
 /**
- * How many of the accounts shown are in use, null while the choice leaves none out. The plugin counts
- * them, without those disabled on the proxy; a search that hides some leaves only the shown ones to
- * count.
+ * How many of the accounts shown are in use, null while the choice leaves none out or all shown are
+ * disabled on the proxy. The plugin counts them, without the disabled ones; a search that hides some
+ * leaves only the shown ones to count.
  */
 export function usedOfShown({ choice, rows, accounts }: LedgerGroup) {
   if (!choice?.limited) return null;
-  if (accountRows(rows).length === accounts) return { used: choice.inUse, total: choice.total };
   const shown = accountRows(rows.filter(enabled));
+  if (!shown.length) return null;
+  if (accountRows(rows).length === accounts) return { used: choice.inUse, total: choice.total };
   return { used: shown.filter(inUse).length, total: shown.length };
 }
 
@@ -207,10 +208,11 @@ const segment = (row: LedgerRow, used: number | null): LedgerPool['segments'][nu
 /**
  * One window kind across a provider's accounts: what those read used, out of every account that has
  * it. An account the provider said has none is left out; one not read yet is named, not taken as 0;
- * one that is not in use keeps an empty segment and counts in nothing.
+ * one that is not in use keeps an empty segment and counts in nothing. While the choice leaves an
+ * account out, one disabled on the proxy is in no figure, as in the plugin's count.
  */
-const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
-  const rows = accountRows(all);
+const poolOf = (all: LedgerRow[], kind: string, limited: boolean): LedgerPool | null => {
+  const rows = accountRows(limited ? all.filter(enabled) : all);
   // The opaque scope is reused across durations. Deduplicate within one provider and kind.
   const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
   const unread: LedgerRow[] = [];
@@ -227,7 +229,7 @@ const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
     if (!previous || (inUse(row) === inUse(previous.row) ? newer : inUse(row)))
       distinct.set(scope, { row, window });
   }
-  if (!distinct.size) return null;
+  if (!distinct.size && !limited) return null;
   const readings = [...distinct.values()].filter(({ row }) => inUse(row));
   const awaited = unread.filter(inUse);
   const plans = new Set(readings.map(({ row }) => row.plan));
@@ -265,8 +267,6 @@ function buildGroup(
   choice: QuotaPilotChoice | null,
   fallbacks: QuotaPilotFallback[]
 ): LedgerGroup {
-  // While an account is left out, one disabled on the proxy is in no figure, as in the plugin's count.
-  const counted = choice?.limited ? rows.filter(enabled) : rows;
   return {
     provider,
     health,
@@ -276,7 +276,7 @@ function buildGroup(
     pools: Object.fromEntries(
       [...new Set(rows.flatMap((row) => row.windows.map((window) => window.kind)))].map((kind) => [
         kind,
-        poolOf(counted, kind),
+        poolOf(rows, kind, choice?.limited ?? false),
       ])
     ),
     noLimit: noLimitOf(rows),

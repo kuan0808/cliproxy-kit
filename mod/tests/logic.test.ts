@@ -554,6 +554,8 @@ describe('accounts', () => {
     expect(choiceText(view(['on', 'off', 'off'], 1))).toBe('Only d••• is used')
     expect(weekly(view(['off', 'new', 'off'], 0))).toEqual({ left: null, parts: [], stale: false })
     expect(choiceText(view(['off', 'new', 'off'], 0))).toBe('0 of 3 accounts in use')
+    // Every account is disabled on the proxy, so there is none to count.
+    expect(choiceText({ ...view(['on', 'off', 'off'], 0), choice: { limited: true, in_use: 0, total: 0 } })).toBe('')
     expect(choiceText(view([undefined, undefined, undefined], 3, false))).toBe('')
     expect(choiceText(SNAP.providers.claude!)).toBe('')
   })

@@ -492,6 +492,21 @@ describe('usage view', () => {
     expect(none).not.toMatch(/NaN|0 of 0/);
   });
 
+  test('a provider card stays, with a dash, for a window that only a disabled account reports', () => {
+    const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    const { claude } = live.providers;
+    const [alice, bob] = claude.credentials;
+    Object.assign(alice, { use: 'on', windows: [], absent: [] });
+    Object.assign(bob, { use: 'on', reason: 'disabled', unavailable: true });
+    claude.credentials.push({ ...alice, id: 'claude-carol.json', label: 'c•••', use: 'off' });
+    claude.choice = { limited: true, whenUsedUp: 'stop', inUse: 1, total: 2, removed: [] };
+    const cards = lensCards(buildLedger(live, 'all', '', SNAPSHOT_MS), 'provider:claude');
+    expect(cards.map((card) => card.kind)).toContain('7d');
+    const html = render({ cards, lens: '7d' });
+    expect(html).toContain('<strong>—</strong><span>0 of 1 read</span>');
+    expect(html).not.toMatch(/NaN|0 of 0/);
+  });
+
   test("the page's window and the period pick what the view reads", () => {
     const card = (kind: string) => ({ kind, used: 0, capacity: 100, segments: [] });
     const claude = [card('5h'), card('7d'), card('7d_fable')];
