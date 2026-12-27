@@ -1862,7 +1862,9 @@ stale window here shows, or pending confirmation, and `stale_coverage` flags sta
 windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
 does not create a forecast or treat a missing reading as zero. `stop` is the
-[stop reason](#stop-reasons) the session's next request meets, only with a session read.
+[stop reason](#stop-reasons) the session's next request meets, only with a session read. Of the
+choice of accounts it carries what `/band` does: `use`, `use_until`, `choice` while one is left out,
+`accounts_unread`, and the account of a stop.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The companion also sends `session`, `boot_id`
@@ -1956,7 +1958,12 @@ no redirect, and a loopback address reached without `http_proxy`.
   and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
   past the deadline to start it. A resting account, selected or offered, says when it is tried
   again in the band's words. In the footer, as in the band, a certain move outranks low quota. Only
-  eligible targets have quoted commands.
+  eligible targets have quoted commands. What it says of the accounts in use has the rules and the
+  words of [the band](#quota-band), which the CLI test compares. The count of them stands in `show`
+  and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
+  be read only without another warning, with the limiting reading still behind it. An answer with a
+  field of the choice in the wrong type is refused, as with any other field. A time on another day
+  reads `2026-12-25 16:00`.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -2414,7 +2421,22 @@ band restores a stored matching notice's expiry redraw, keeping its original dea
 The [preflight](#stop-reasons) is a warning for the requested model, including a new session.
 A held route note or replacement question takes priority. The warning precedes account moves
 and recent results and clears on a fresh decision. A narrow band can say
-`All resting · may still start`. It has no dismissal or stop control.
+`All resting · may still start`. It has no dismissal or stop control. With `qualified` true nothing is
+sent, so the row reads `Stopped: ` and the account, the cause and the time, each while it is known
+(`stoppedWords` in `wording.ts`), without the advice of the other form. Where to change it is the row's
+detail, the first thing to go without room. It is text, as the band knows the proxy's address but not
+the way to its panel.
+
+The band says which accounts the [choice](#accounts-in-use) uses and changes none of it.
+`inUse` in `logic.ts` alone reads `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
+and any other value is not. Whether an account can take the session stays the plugin's answer, in
+`blocked`. An account that is off can serve one model for the others, so with a session on its
+provider it is worded as left out only while `blocked` names it, and otherwise as taking over. Left
+out comes before rest, block and plan, as quota coming back does not turn an account on; disabled
+comes before all. The weekly mean is over the accounts in use, one seat each. Its caption counts them
+from `choice` once each of those has a reading, else it says how many readings there are.
+`accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
+the rest still shows.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.
