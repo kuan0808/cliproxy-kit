@@ -1033,6 +1033,7 @@
     "payer_hint": "После успешного ответа выберите «Определить клиент» в строке квоты Claude Code или запустите quota-session identify.",
     "payer_inactive": "Выберите проверенный клиент.",
     "payer_selectors_unread": "Список клиентов недоступен.",
+    "payer_accounts_unread": "Список аккаунтов недоступен.",
     "payer_no_account": "Выберите аккаунт для этой модели.",
     "payer_duplicate": "Для этой модели, аккаунта и клиента уже есть правило.",
     "write_applied": "Применено",

@@ -934,6 +934,7 @@
     "payer_hint": "完成一轮对话后，请在额度栏选择「识别这个客户端」，或运行 quota-session identify。",
     "payer_inactive": "请选择已验证的客户端。",
     "payer_selectors_unread": "无法读取客户端列表。",
+    "payer_accounts_unread": "无法读取账号列表。",
     "payer_no_account": "请选择可用此模型的账号。",
     "payer_duplicate": "这个模型、账号和客户端已有规则。",
     "write_applied": "已生效",

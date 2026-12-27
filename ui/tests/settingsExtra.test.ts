@@ -411,6 +411,20 @@ describe('on the page', () => {
     expect(allow().disabled).toBe(true);
   });
 
+  test('while the accounts of the model cannot be read, nothing can be allowed', async () => {
+    const down = spyOn(quotaPilotApi, 'getModelView').mockRejectedValue(new Error('503'));
+    try {
+      await open();
+      await flip();
+      await choose('Choose one account', 'a•••');
+      await choose('Choose one model', 'Fable 5.2');
+      expect(text(panel())).toContain('Account list unavailable.');
+      expect(allow().disabled).toBe(true);
+    } finally {
+      down.mockImplementation(async () => view());
+    }
+  });
+
   test('an old reading is marked, and none is said to be none', async () => {
     await open(PLAIN, worldWith([has('a')]), ONE, { stale: ['claude-a.json'] });
     await flip();

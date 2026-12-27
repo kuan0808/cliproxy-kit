@@ -934,6 +934,7 @@
     "payer_hint": "完成一輪對話後，請在額度列選「辨識這個用戶端」，或執行 quota-session identify。",
     "payer_inactive": "請選擇已驗證的用戶端。",
     "payer_selectors_unread": "無法讀取用戶端清單。",
+    "payer_accounts_unread": "無法讀取帳號清單。",
     "payer_no_account": "請選擇可用這個模型的帳號。",
     "payer_duplicate": "這個模型、帳號和用戶端已有規則。",
     "write_applied": "已生效",

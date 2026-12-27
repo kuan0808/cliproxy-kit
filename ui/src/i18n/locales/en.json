@@ -967,6 +967,7 @@
     "payer_hint": "After a successful turn, use “Identify this client” in the band or run quota-session identify.",
     "payer_inactive": "Choose a verified client.",
     "payer_selectors_unread": "Client list unavailable.",
+    "payer_accounts_unread": "Account list unavailable.",
     "payer_no_account": "Choose an account for this model.",
     "payer_duplicate": "This model, account and client already have a rule.",
     "write_applied": "Applied",
