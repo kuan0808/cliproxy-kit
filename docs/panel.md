@@ -7,8 +7,9 @@
 ## In the management panel
 
 Open **Quota Pilot** under **Plugins**. The page uses the panel's login when "remember password" is
-ticked, else it asks for the management key once per tab. Its four views share the provider
-filter, the search and the window you look at, and it opens as you left it.
+ticked, else it asks for the management key once per tab. Its four views share the
+search, all but **Settings** share the provider filter and the window you look at, and it opens as
+you left it.
 
 - **Ledger** shows each account in routing order. Read percentages as used. For each limit
   the mean covers comparable readings only. Two sign-ins for one account or two readings of
@@ -95,14 +96,13 @@ filter, the search and the window you look at, and it opens as you left it.
   your own. An account that is gone from the proxy can be removed from the list.
 - **Replacement models** shows the winning rule and each step's result. **Customize** copies the
   inherited order. **Never replace** blocks inheritance until you choose **Use inherited order**.
-  Preview an example before applying it to your draft. Check which routes will end, pause or
-  resume. **Review replacement rules** lists warnings by source and step.
+  **Review replacement rules** lists warnings by source and step.
 - **Quota and waiting** shows the next checks, affected active sessions and a rest example.
   Enter a session length and optionally reserve tokens for the reply. An exact fit counts.
   Clear an override to inherit the model limit. A missing limit leaves fit unknown.
 - **Remind below** appears under **Ask when used up** on proxies that support
-  [low-quota reminders](configuration.md#low-quota-reminders). Switch back before saving
-  to keep your threshold. Saving another mode clears it.
+  [low-quota reminders](configuration.md#low-quota-reminders). Another mode clears
+  the threshold.
 - **Claude extra usage** in Settings. After a successful Claude turn, use **Identify this client**
   in the band's **Switch account** or **Change model** menu, or run `quota-session identify --session claude:ID`.
   Select **Add rule**, choose the exact model and account and match **Verified client** to
@@ -111,7 +111,7 @@ filter, the search and the window you look at, and it opens as you left it.
   **Allow automatic preference** works independently. Both apply only to standard mode
   and start off. Changing the model, account or client resets both. If lookup fails, retry,
   disable a permission or remove a rule. [Rules](architecture.md#payer-rules) take effect
-  after you save and the proxy accepts the change.
+  once the proxy accepts the change.
 - **Local tools** (in Settings): setup examples to copy into your own clients, one client at a
   time under **On this device**. They come from choices in the page, which sends nothing and asks
   for no key or address. Each client says how to check the result and how to undo it.
@@ -129,8 +129,6 @@ filter, the search and the window you look at, and it opens as you left it.
   - **Gemini:** the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` lines for Gemini CLI's `.env`.
     Sign in with Google bypasses the proxy. **View Gemini usage** appears when a Gemini API
     sign-in is connected.
-
-  **Reset draft to defaults** leaves these choices as they are.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

@@ -21,7 +21,9 @@ what they do together. Where both changed one thing, the later one counts, which
 proxy's answer blocks changes. Reconnect to the first one.
 
 A rejected load keeps the previous settings active, except [which accounts are used](#accounts-in-use),
-and suspends extra usage rules. The page says which value is wrong. Correct it in the file.
+and suspends extra usage rules. The page says which value is wrong. Correct it in the file
+before you change anything on the page: when the page cannot hold the whole file, as with an unknown
+field, a change there replaces the file's policy with the settings that run.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
 every 90 minutes. If all accounts serving Fable have used it up, try Opus on Claude first.
@@ -177,7 +179,7 @@ When all accounts run out, the replacement rules apply separately.
 
 A new warning can appear after recovery to at least 20%, a new window cycle or a rule change.
 This uses included Claude or Codex quota only. It never moves a session or approves spending.
-Switching modes preserves your draft until you save. Saving `manual` or `off` clears the reminder.
+Switching to `manual` or `off` clears the reminder.
 
 #### Claude extra usage
 
@@ -191,8 +193,8 @@ identity clears both grants. You can disable or remove a rule even while lookup 
 [Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions
 require fresh readings that show extra usage left and the included quota used up on every offered account
 the request [may use](#accounts-in-use). Claude can charge even with both permissions off.
-A rejected reload suspends extra usage rules until a valid reload. Settings keeps the rules in
-the draft, so saving writes them back.
+A rejected reload suspends extra usage rules until a valid reload. Settings keeps the rules, so its
+next change writes them back.
 
 > [!IMPORTANT]
 > The extra usage preference is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick

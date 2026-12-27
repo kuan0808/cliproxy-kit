@@ -1630,8 +1630,7 @@ pool or listing shows the scope or its hash.
 
 In Settings, **Claude extra usage** offers **Add rule** even with no rows. An empty field of a
 new rule, or the account a changed model emptied, says what to choose once it was left. A press
-elsewhere leaves it only when the press ends, so nothing moves under the pointer. **Save** then
-marks every empty field and goes to the first.
+elsewhere leaves it only when the press ends, so nothing moves under the pointer.
 Models, accounts and clients show by name, with the end of the code only where two names are equal.
 Match the verified client reference from **Identify this client** or `quota-session identify`
 explicitly.
@@ -1641,13 +1640,12 @@ selector clears both permissions. Enabling either attests authority for possible
 the account owner and all holders of that key. The plugin cannot verify that consent.
 A session already on the account can incur charges with both permissions off.
 
-Only policy fields enter the draft. If the file has an unrecognized field in a payer
-rule, Settings refuses to discard that field. Correct it in the file. The editor shows
-validation errors by field and treats the complete list as part of the saved revision.
+The page holds policy fields only, so a file with an unrecognized field in a payer rule has no
+`active.file`. [Saving settings](#saving-settings) says what a change does then.
 
 ### Policy operations
 
-Three management routes let Settings check a draft. They answer
+Three management routes describe and check a policy without writing it. They answer
 only their exact paths under `/v0/management/quota-pilot/` behind the management key, never a
 client-key resource path, and none writes settings, reads quota, lists accounts or changes state.
 
@@ -1664,8 +1662,8 @@ Validation runs the file loader's compiler. A valid draft gets defaults recursiv
 SHA-256 digest the loader would apply, so reordered keys or written-out defaults digest alike and
 array order counts. A structurally valid but impossible draft, such as a first rest of 40 minutes
 under a 20-minute maximum, answers HTTP 422 with its `{path, code}` errors and no digest or
-effective policy, which keeps a save locked. `errors` names every problem at once: each field's own
-in the order of the document, then the checks across fields. A field it turns away keeps its default
+effective policy, and Settings does not write it. `errors` names every problem at once: each
+field's own in the order of the document, then the checks across fields. A field it turns away keeps its default
 in place so the rest is still checked, and a check across fields (a first rest above the maximum, a
 mode against its reminder, the replacement steps, the payer rules) skips a field already turned
 away. A file the loader rejects names the first of the same problems, as `check-policy` does. An
@@ -2243,32 +2241,24 @@ retry and rest, and the model's context limit. Each number shows its unit, its e
 meaning of zero where allowed, and the schema bounds on error. The page shows upcoming
 checks, affected counts and a rest example. A problem in `errors` is shown at its field with
 `aria-invalid`, and the control's `aria-describedby` names the error before the help; an emptied
-field is sent as `null` (`expected_number`, worded as empty), never as zero. The section's button
-counts its problems, problems no field holds are listed under the cards, and the action bar's
-link focuses the first problem in field order, switching section or model as needed. The context
-card uses the selected model and gives the draft's and the running limit with their source from
+field is sent as `null` (`expected_number`, worded as empty), never as zero. The context
+card uses the selected model and gives the limit under the edited and the running policy with their source from
 `preview.context` and `preview.running.context`; emptying the field or **Use the built-in size** takes the
 model's key out of `context_lengths` (inherit), other models' own limits are listed with the same
 action, and a session length to check is sent as `input_tokens` with optional `max_output` to show how far it fits or runs
-over (`need_tokens`). The page's search box on Settings searches every setting by its words or
-key: a result button opens its section, focuses the field and announces it, and a setting this
-page cannot change says why instead: a model's setting while no model is registered or the
-provider filter leaves none, or an account order for another provider. Reset draft to defaults replaces
-the whole draft policy with `defaults.policy`; the page's own preferences, sessions and their
-accounts are not touched.
+over (`need_tokens`).
 
 The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
 The [reminder](#low-quota-reminders) field requires the matching schema capability and
-Ask when used up. Changing modes keeps the draft threshold. Before saving another mode,
-the card warns that saving clears the value. Validation, preview and save omit it there.
+Ask when used up. Another mode clears the value, and validation and the write omit it there.
 
 #### Local examples
 
 **Local tools** generates setup examples for the reader to copy into a client on their own
 machine, from choices made in the page (`ui/src/features/quota/localExamples.ts`). It sends
 nothing: no request leaves the page from it, it asks for no key, address or file, and reads none.
-Its choices live in the page's memory apart from the draft, so Undo, Discard, Reset draft to defaults, a save under way and a draft still loading leave them as they are, and the provider
-filter does not restrict client setup. **On this device** renders one client at a time. Changing
+Its choices live in the page's memory apart from the policy, so Undo and a change being saved leave
+them as they are. **On this device** renders one client at a time. Changing
 clients preserves unfinished local input. A copy confirmation is temporary and local to that command.
 
 - **Claude Code.** The band's two settings as numbers (0 to 100 and 0 to 10,000,000, as the band
@@ -2301,8 +2291,6 @@ clients preserves unfinished local input. A copy confirmation is temporary and l
   in `/auth`. Send one request and check Usage. Remove both lines and change the sign-in to undo. **Sign in with Google**
   bypasses the proxy. Vertex AI through this client is unverified. With a Gemini API
   sign-in, **View Gemini usage** opens the product's usage. No extension is offered.
-
-The page's search finds these settings too and focuses them, while the draft loads or not.
 
 #### Saving settings
 
@@ -2343,7 +2331,9 @@ digest: two after 150 ms each, the rest 750 ms apart.
   any boot, was never written. Another server's answer blocks changes until the first one is back. A
   policy the plugin rejects acts as under [Policy files](#policy-files), and the page shows what runs.
   Of a rejected file found on opening it shows the file's values, but the choice of accounts the
-  plugin goes by, so a damaged choice is never written again. When a start has accepted no file and
+  plugin goes by, so a damaged choice is never written again. When the page cannot hold the rejected
+  file but an earlier one was accepted, it shows what runs, and a change writes that over the file's
+  policy, the fields it could not hold included. When a start has accepted no file and
   the page cannot hold the rejected one (no `active.file`), it shows the defaults that run and writes
   nothing: a change is taken back with the reason until the file is corrected by hand.
 
