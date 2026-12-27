@@ -37,6 +37,9 @@ const start = () => ({
   /** The accounts, in the plugin's order. */
   claude: ['c', 'a', 'b'],
   codex: ['e', 'f'],
+  codexModels: ['gpt-6.3-astra'],
+  /** The built-in context sizes; an older plugin tells none. */
+  sizes: undefined as Record<string, number> | undefined,
   /** What the snapshot says besides about one of them. */
   more: {} as Record<string, object>,
   /** No file was taken since the start: the shipped settings run, and nothing has a digest. */
@@ -119,6 +122,11 @@ const providerOf = (provider: 'claude' | 'codex', models: string[]) => {
   return {
     health: 'healthy',
     models,
+    ...(proxy.sizes && {
+      context_built_in: Object.fromEntries(
+        Object.entries(proxy.sizes).filter(([model]) => models.includes(model))
+      ),
+    }),
     credentials: names.map(credential),
     ...(choice && { choice }),
   };
@@ -146,7 +154,7 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
       },
       providers: {
         ...(claude.length && { claude: providerOf('claude', [FABLE, OPUS]) }),
-        ...(codex.length && { codex: providerOf('codex', ['gpt-6.3-astra']) }),
+        ...(codex.length && { codex: providerOf('codex', proxy.codexModels) }),
       },
       observed,
       ...(proxy.unread && { accounts_unread: true }),

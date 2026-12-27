@@ -742,3 +742,60 @@ describe('a permission whose client key is gone', () => {
     ]);
   });
 });
+
+describe('a step whose context size nobody knows is where the plugin stops', () => {
+  const HOUSE = 'house-coder';
+  const accounts = [...three, account('z', {}, 'codex')];
+  const world = (sizes?: Record<string, number>): World => ({
+    ...worldWith(accounts),
+    models: { claude: [FABLE, OPUS], codex: [HOUSE, 'gpt-6.3-astra'] },
+    sizes,
+  });
+  const BUILT_IN = { [FABLE]: 1_000_000, [OPUS]: 1_000_000, 'gpt-6.3-astra': 272_000 };
+  const path = chain(['codex', HOUSE, 'ask'], ['claude', OPUS]);
+  const promised = `${whenOut}: ask first, then ${HOUSE}, or else switch to Opus 5.5.`;
+
+  test.each<[string, World, Policy['context_lengths'], string, string]>([
+    [
+      'it is not promised, nor is what is behind it',
+      world(BUILT_IN),
+      {},
+      `${whenOut}, requests stop.`,
+      'it stops',
+    ],
+    [
+      'with a size of his own it is promised',
+      world(BUILT_IN),
+      { [HOUSE]: 128_000 },
+      promised,
+      'the replacement models follow in their order',
+    ],
+    [
+      'while the plugin tells no sizes it is promised',
+      world(),
+      {},
+      promised,
+      'the replacement models follow in their order',
+    ],
+  ])('%s', (_, w, context_lengths, message, otherwise) => {
+    const next = { ...path, context_lengths };
+    expect(said(accounts, { ...PLAIN, context_lengths }, next, w)).toEqual([message]);
+    expect(elseText(en, w, next, FABLE, NOW)).toBe(otherwise);
+  });
+
+  test('what comes before it is still promised', () => {
+    const next = chain(['claude', OPUS], ['codex', HOUSE, 'ask']);
+    expect(said(accounts, PLAIN, next, world(BUILT_IN))).toEqual([
+      `${whenOut}: switch to Opus 5.5.`,
+    ]);
+  });
+
+  test('his size for the plain name counts for the name with a suffix', () => {
+    const w = { ...world(BUILT_IN), models: { claude: [FABLE], codex: ['House-Coder[1m]'] } };
+    const next = {
+      ...chain(['codex', 'House-Coder[1m]', 'ask']),
+      context_lengths: { [HOUSE]: 128_000 },
+    };
+    expect(elseText(en, w, next, FABLE, NOW)).toBe('the replacement models follow in their order');
+  });
+});

@@ -761,6 +761,18 @@ describe('what the snapshot says about an account', () => {
     });
   });
 
+  test('the built-in context sizes of both providers, and none from a plugin that tells none', () => {
+    const of = (claude: object, codex: object) =>
+      choice.worldOf(
+        normalizeQuotaPilotSnapshot({ ...rawSnapshot, providers: { claude, codex } })!,
+        null
+      ).sizes;
+    expect(
+      of({ context_built_in: { [FABLE]: 1000000 } }, { context_built_in: { 'gpt-x': 272000 } })
+    ).toEqual({ [FABLE]: 1000000, 'gpt-x': 272000 });
+    expect(of({}, {})).toBeUndefined();
+  });
+
   test('who the plugin says is gone, and a choice it could not read', () => {
     const removed = [{ reference: 'acc_z', label: 'z•••' }, { reference: 'acc_y' }];
     const of = (more: object, claude: object = {}) =>

@@ -12,8 +12,8 @@ import {
   payingNow,
   queueOf,
   serving,
-  skipOf,
   standing,
+  stepsTaken,
   takersOf,
   there,
   unable,
@@ -317,11 +317,8 @@ export function askWords(v: Voice, w: World, asking: Asking, clients: Clients, n
     const from = ruleKey(next, `claude:${model}`);
     return (
       !(bought.length && bought.every((models) => models.includes(model))) &&
-      (next.fallback_map[from] ?? []).some(
-        (step) =>
-          step.provider === 'codex' &&
-          w.models.codex.includes(step.model) &&
-          skipOf(w, next, from, step, now) === null
+      stepsTaken(w, next, from, now, [null]).some(
+        (step) => step.provider === 'codex' && w.models.codex.includes(step.model)
       )
     );
   });

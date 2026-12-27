@@ -171,6 +171,20 @@ describe('the question before Claude stops', () => {
     expect(await ask(chain([TO_OPUS, gone], without('b')))).not.toContain('Codex');
   });
 
+  test.each([
+    ['none while the context size of the Codex model is unknown', { [FABLE]: 1e6 }, {}, false],
+    ['it with a size of his own', { [FABLE]: 1e6 }, { 'house-coder': 128_000 }, true],
+    ['it while the plugin tells no sizes', undefined, {}, true],
+  ])('names %s', async (_, sizes, context_lengths, asked) => {
+    proxy.more.a = SPENT;
+    proxy.codexModels = ['house-coder'];
+    proxy.sizes = sizes;
+    const custom = { ...ASTRA, model: 'house-coder' };
+    const said = await ask({ ...chain([TO_OPUS, custom], without('b')), context_lengths });
+    if (asked) expect(said).toEndWith(ASKED);
+    else expect(said).not.toContain('Codex');
+  });
+
   test('names none while no Codex account has a current reading', async () => {
     proxy.more = { a: SPENT, e: { windows: [] }, f: { windows: [] } };
     expect(await ask(TO_CODEX)).not.toContain('Codex');

@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { IconChevronDown } from '@/components/ui/icons';
 import type { QuotaPilotPolicyField, QuotaPilotSnapshot } from '@/types';
-import type { Policy } from '../../accountChoice';
+import { builtInSizes, type Policy } from '../../accountChoice';
 import { setContextLimit, setValue, valueAt } from '../../settingsDraft';
 import {
   amount,
@@ -335,15 +335,6 @@ function Stepper(props: {
 
 // ---------- the size of a model ----------
 
-/** The built-in sizes by model. Undefined when the plugin tells none, as an older one does. */
-function builtIn(snapshot: QuotaPilotSnapshot | null): Record<string, number> | undefined {
-  const sizes = {
-    ...snapshot?.providers.claude?.contextBuiltIn,
-    ...snapshot?.providers.codex?.contextBuiltIn,
-  };
-  return Object.keys(sizes).length ? sizes : undefined;
-}
-
 function Sizes({
   store,
   state: { policy, schema, world },
@@ -356,7 +347,7 @@ function Sizes({
   const { t } = useSay(0);
   const served = world ? [...world.models.claude, ...world.models.codex] : [];
   const models = [...new Set([...served, ...Object.keys(policy.context_lengths)])];
-  const sizes = builtIn(snapshot);
+  const sizes = builtInSizes(snapshot);
   return (
     <>
       <p className={styles.lead}>

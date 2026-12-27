@@ -83,6 +83,8 @@ export interface World {
   /** In the plugin's order. */
   accounts: AccountFacts[];
   models: Record<Provider, string[]>;
+  /** The built-in context sizes by model. Undefined while the plugin has told none. */
+  sizes?: Record<string, number>;
   /** The policy that order was made under. Null when that is not known. */
   ran: Policy | null;
   /** The choice in the file could not be read, so the proxy uses every account. */
@@ -132,6 +134,15 @@ function extraOf(cred: QuotaPilotCredential): AccountFacts['extra'] {
   };
 }
 
+/** The built-in sizes by model. Undefined when the plugin tells none, as an older one does. */
+export function builtInSizes(snapshot: QuotaPilotSnapshot | null) {
+  const sizes: Record<string, number> = {
+    ...snapshot?.providers.claude?.contextBuiltIn,
+    ...snapshot?.providers.codex?.contextBuiltIn,
+  };
+  return Object.keys(sizes).length ? sizes : undefined;
+}
+
 /** The one place that reads accounts out of a snapshot. */
 export function worldOf(snapshot: QuotaPilotSnapshot, ran: Policy | null): World {
   const accounts = PROVIDERS.flatMap((provider) => {
@@ -176,6 +187,7 @@ export function worldOf(snapshot: QuotaPilotSnapshot, ran: Policy | null): World
   return {
     accounts,
     models: { claude: models('claude'), codex: models('codex') },
+    sizes: builtInSizes(snapshot),
     ran,
     unread: snapshot.accountsUnread,
   };
@@ -472,11 +484,32 @@ export function skipOf(w: World, p: Policy, from: string, step: Target, now: num
   const s = serving(w, p, step.provider, now);
   return takersOf(s).length ? null : s.on.length ? 'spent' : s.off.length ? 'off' : 'none';
 }
-/** The steps a rule stands for. One that has to wait for a reset is still a step. */
-export const stepsTaken = (w: World, p: Policy, from: string, now: number): Target[] =>
-  (p.fallback_map[from] ?? []).filter((step) =>
-    [null, 'spent'].includes(skipOf(w, p, from, step, now))
+/**
+ * A served model whose context size nobody knows, neither the settings nor the plugin, which stops
+ * at such a step. The settings are read as `ContextLimit` does (plugin/core/route.go).
+ */
+function sizeUnknown({ models, sizes }: World, p: Policy, { provider, model }: Target) {
+  if (!sizes || !isProvider(provider) || !models[provider].includes(model)) return false;
+  const plain = model.split(/[[(]/)[0].trim().toLowerCase();
+  return !(p.context_lengths[model] || p.context_lengths[plain] || sizes[model]);
+}
+/**
+ * The steps a rule stands for, up to one the plugin stops at. One that has to wait for a reset is
+ * still a step, unless `takes` leaves only those that can run now.
+ */
+export function stepsTaken(
+  w: World,
+  p: Policy,
+  from: string,
+  now: number,
+  takes: Skip[] = [null, 'spent']
+): Target[] {
+  const steps = (p.fallback_map[from] ?? []).filter((step) =>
+    takes.includes(skipOf(w, p, from, step, now))
   );
+  const stop = steps.findIndex((step) => sizeUnknown(w, p, step));
+  return stop < 0 ? steps : steps.slice(0, stop);
+}
 
 // ---------- a press ----------
 
