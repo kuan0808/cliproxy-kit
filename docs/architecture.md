@@ -2086,7 +2086,7 @@ follows the panel's theme, language and width. On a phone every control is at le
 way, and fields use 16 px text, so that Safari does not zoom into one.
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
-accounts need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
+accounts in use need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
 failed says so until a later read of the page succeeds or the key changes. Below are the
 four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
 selected limit follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
