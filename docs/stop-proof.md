@@ -7,10 +7,10 @@ path, also while other accounts are switched off.
 It does not cover the [stops of the choice](architecture.md#stops-of-the-choice). While an account of
 a provider is not in use, a request that no account in use can take stops on every path, because the
 owner asked for that ([ADR-0021](adr/0021-accounts-in-use.md)). What the clients show then is in the
-table below: the reason in Claude Code and in Codex over HTTP, `Bad Request` in Codex over WebSocket.
-`plugin/accounts_in_use_test.go` proves the server's side through the real proxy handlers: nothing is
-dispatched, the front door answers 400, the pick 400 on 8.1.23 and 503 on 8.0.69, each with the
-reason in the body. No real client has met these stops yet; the runs below used a stop of the fixture.
+table of [2026-12-28](#what-the-clients-did-with-a-choice-of-accounts): the reason in Claude Code and
+in Codex over HTTP, `Bad Request` in Codex over WebSocket. `plugin/accounts_in_use_test.go` proves
+the server's side through the real proxy handlers: nothing is dispatched, the front door answers 400,
+the pick 400 on 8.1.23 and 503 on 8.0.69, each with the reason in the body.
 
 ## Recovery controls
 
@@ -57,6 +57,43 @@ that account served once. Each of the 36 runs recorded one submission, dial, wri
 provider request, and displayed `hi`. The Ledger snapshot reported the rests. The READMEs
 disclose the last resort. The [stop reasons](architecture.md#stop-reasons) explain what Ledger and preview now show.
 
+## What the clients did with a choice of accounts
+
+Local arm64 macOS fixtures, 2026-12-28: Claude Code 2.1.358 and codex-cli 0.179.0 against this
+plugin on 8.0.69 and on 8.1.23, 54 runs, one per client, case and host. Each run has three made-up
+accounts `a`, `b` and `c` of one provider; "used up" is the 5-hour quota of a Claude account and the
+weekly quota of a Codex account at 100 %. **In no run did a request reach an account that was not in
+use.** Both hosts gave the same counts except while the proxy held `a` back. Times run from launching
+the process to reading the line.
+
+| The choice | Claude Code Messages | Codex default (WebSocket) | Codex explicit HTTP |
+| --- | --- | --- | --- |
+| None made, two messages | Both answered | Both answered | Both answered |
+| Only `a`, two messages | Both on `a` | Both on `a` | Both on `a` |
+| `a` and `b` in use, two messages | Both on `a` or `b` | Both on `a` or `b` | Both on `a` or `b` |
+| All off | 4 submissions, reason at 0.19 s | 1, generic at 0.15 to 0.22 s | 1, reason at 0.09 to 0.11 s |
+| Only `a`, used up, "stop" | 4, reason at 0.12 to 0.20 s | 1, generic at 0.15 to 0.23 s | 1, reason at 0.10 s |
+| Only `a`, signed out | 4, reason at 0.12 to 0.13 s | 1, generic at 0.16 to 0.39 s | 1, reason at 0.14 to 0.16 s |
+| Only `a`, used up, "others take over" | Two on `b`, the third on `a` after its reset | The same | The same |
+| Only `a`, held back by the proxy | 503s, then served on `a` by itself: after 18.3 s of a hold of 17.8 s, and 35.6 s of 32.7 s | Falls back to HTTP, served after 12.0 to 13.1 s of a hold of 11.8 s | Served after 12.2 to 12.5 s of a hold of 11.8 s |
+| `a` switched off for `b` while it answers | The answer runs to its end on `a`, the next message goes to `b` | The same | The same |
+
+Every stopped run exited with status 1 and every other one with 0. "Reason" is the plugin's own
+sentence, for example `API Error: 400 quota-pilot: Claude has stopped. Only ••• is used, and its
+5-hour quota is used up until Dec 27, 20:43 UTC. Change it on the Quota Pilot page, Settings.`;
+"generic" is `Bad Request`. Claude Code 2.1.358 sends a refused message four times where 2.1.346 sent
+it three times. A temporary hold is no stop: the clients wait it out with their own retries.
+
+The live screens were tried by hand on 8.0.69 with the same accounts. With only `a` in use, Claude
+Code's session titles, a sub-agent and `/compact` all ran on `a`, and its 27 token counts were
+answered by the proxy without reaching an account. After a switch in the middle of an answer both
+clients went on with `b` without a visible error, Codex on its open socket. When it stops, Claude Code
+shows the reason in the conversation and sends eight requests per message, its title included.
+
+On the same day the three stops were put in the stop lab (`STOP_LAB_CASE` `accounts-off`, `only-one`
+and `signed-out`, and the same with `codex-` before them). `quota-session show`, `quota-pool
+--session`, the band on both surfaces and Codex's footer each named the stop and its account.
+
 ## Negative controls on 8.0.69
 
 | Input | Observed result |
@@ -88,6 +125,10 @@ source pins with each trace. The fixture never launches a client or proxy binary
    Start recording output before launching the client against the origin in `url`.
    The `stop-*` cases use a separate listener and write `trace.json` only when signalled.
    The shared proxy's `requests.jsonl` belongs to the older retry cases.
+   A choice of accounts is `choice-claude-` or `choice-codex-` plus one of `all`, `a-alone`,
+   `a-and-b`, `none`, `used-up-stop`, `used-up-others`, `signed-out`, `held` or `switched-off`.
+   Create `back` in the run directory to give `a` its quota again and wait for `back-done`; create
+   `stop` to end the run and have `trace.json` written.
 3. Claude used `-p --bare --no-session-persistence --tools '' --model claude-opus-5-5`,
    a synthetic API key, `ANTHROPIC_BASE_URL` and nonessential traffic disabled.
    Codex used `exec --ephemeral --skip-git-repo-check --color never -m gpt-6.1-sol` with

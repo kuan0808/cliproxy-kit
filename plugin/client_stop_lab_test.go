@@ -12,6 +12,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +40,7 @@ func TestClientStopLab(t *testing.T) {
 	held := func(until time.Duration) {
 		infos := []core.CredInfo{{ID: s.id("X"), Provider: "codex"}}
 		for _, id := range ids {
-			infos = append(infos, core.CredInfo{ID: id, Provider: "claude", Unavailable: true, NextRetryAfter: now.Add(until)})
+			infos = append(infos, core.CredInfo{ID: id, Provider: "claude", Unavailable: until > 0, NextRetryAfter: now.Add(until)})
 		}
 		state.UpdateInventory(infos)
 	}
@@ -61,6 +63,23 @@ func TestClientStopLab(t *testing.T) {
 			}
 		}
 	}
+	// week reads an account's quota: 40 % of its week, and this much of its 5 hours.
+	week := func(name string, used int) {
+		state.ReadUsage(s.id(name), "claude", []byte(fmt.Sprintf(`{"five_hour":{"utilization":%d,"resets_at":%q},"seven_day":{"utilization":40,"resets_at":%q}}`,
+			used, now.Add(2*time.Hour).UTC().Format(time.RFC3339), now.Add(72*time.Hour).UTC().Format(time.RFC3339))), now.Add(-time.Minute))
+	}
+	// uses switches these Claude accounts on and the others off, with a stop when they are used up.
+	uses := func(on ...string) {
+		held(-time.Minute)
+		var entries []string
+		for i, name := range []string{"A", "B", "C"} {
+			week(name, 10)
+			reference, _ := state.SetLoginIdentity(core.CredInfo{ID: s.id(name), Provider: "claude"}, fmt.Sprintf("claude:0000000%d-0000-4000-8000-000000000000/12345678-1234-4123-8123-abcdef012345", i+1), "", true)
+			entries = append(entries, fmt.Sprintf("%s: {in_use: %t}", reference, slices.Contains(on, name)))
+		}
+		load(t, "policy: {accounts_in_use: {claude: {when_used_up: stop, accounts: {"+strings.Join(entries, ", ")+"}}}}\n")
+	}
+	session := "claude:same"
 	switch c := os.Getenv("STOP_LAB_CASE"); c {
 	case "", "ready":
 	case "resting":
@@ -91,10 +110,44 @@ func TestClientStopLab(t *testing.T) {
 			list = append(list, core.Registered{ID: id, Provider: "claude", Models: []string{contractOtherModel}})
 		}
 		state.UpdateRegistry(list)
+	case "accounts-off":
+		uses()
+	case "only-one":
+		// The one in use has used up its 5-hour quota, the others have plenty.
+		uses(served)
+		week(served, 100)
+	case "signed-out":
+		// The one in use answers 401, and the proxy holds it back.
+		uses(served)
+		state.Observe(core.Usage{Provider: "claude", Model: contractModel, SessionID: "claude:lab-other", AuthID: s.id(served),
+			RequestedAt: now.Add(-30 * time.Second), Failed: true, StatusCode: http.StatusUnauthorized, Latency: time.Second})
+		held(30 * time.Minute)
+	case "codex-accounts-off", "codex-only-one", "codex-signed-out":
+		// The same three on a Codex thread, for its footer.
+		const model = "gpt-6-astra"
+		codexAccounts(t, s, newCodexUpstream(t), false, map[string][]string{"Y": {model}, "Z": {model}})
+		use := codexChoice(t, s, "stop")
+		thread := openCodexThread(t, s, model)
+		thread.socket.send(t, thread.first.Body)
+		own := s.answeredBy(t, 2) // the Claude turn was the first
+		session = thread.id()
+		switch c {
+		case "codex-accounts-off":
+			use("")
+		case "codex-only-one":
+			use(own)
+			codexWeek(s, own, 100)
+		case "codex-signed-out":
+			use(own)
+			state.Observe(core.Usage{Provider: "codex", Model: model, ClientKey: contractKey, SessionID: "codex:lab-other", AuthID: s.id(own),
+				RequestedAt: time.Now(), Failed: true, StatusCode: http.StatusUnauthorized, Latency: time.Second})
+			state.UpdateInventory([]core.CredInfo{{ID: s.id("Y"), Provider: "codex", Unavailable: own == "Y", NextRetryAfter: now.Add(30 * time.Minute)},
+				{ID: s.id("Z"), Provider: "codex", Unavailable: own == "Z", NextRetryAfter: now.Add(30 * time.Minute)}})
+		}
 	default:
-		t.Fatalf("STOP_LAB_CASE %q: ready, resting, left-resting, rate, cooling, unknown, left-unknown or unserved", c)
+		t.Fatalf("STOP_LAB_CASE %q: ready, resting, left-resting, rate, cooling, unknown, left-unknown, unserved, or accounts-off, only-one and signed-out, each also with codex- before it", c)
 	}
-	t.Logf("client resources at http://%s, key %s, session claude:same", addr, contractKey)
+	t.Logf("client resources at http://%s, key %s, session %s", addr, contractKey, session)
 	err := http.ListenAndServe(addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		request, _ := json.Marshal(pluginapi.ManagementRequest{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Headers: r.Header, Body: body})

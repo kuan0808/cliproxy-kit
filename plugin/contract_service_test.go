@@ -629,6 +629,7 @@ func TestAClientCancelRecords499WithItsWait(t *testing.T) {
 // status-529: A answers 529 at once and is never cooled, every other pick is declined.
 // keepalive-529: keep-alives every second before the first token; A answers 529 after 2.5 s.
 // keepalive-dropped: the same, but A's connection drops after 2.5 s, with no retry round.
+// stop-* and choice-*: a listener of their own (docs/stop-proof.md, "Repeating the checks").
 //
 // It writes the proxy's URL to <dir>/url, appends each pick and upstream attempt to
 // <dir>/requests.jsonl as it comes, and serves until <dir>/stop exists.
@@ -639,6 +640,10 @@ func TestARealClientAgainstTheHarness(t *testing.T) {
 	}
 	if strings.HasPrefix(which, "stop-") {
 		runStopClient(t, dir, strings.TrimPrefix(which, "stop-"))
+		return
+	}
+	if provider, ok := strings.CutPrefix(which, "choice-"); ok {
+		runChoiceClient(t, dir, provider)
 		return
 	}
 	type harnessCase struct {
