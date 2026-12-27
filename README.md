@@ -53,7 +53,7 @@ The **quota band** sits above the Claude Code prompt. It shows your account, quo
 
 - **Codex**: the last two rows are tested on Codex CLI 0.177.3 and 0.179.0 with simulated accounts. [Details](docs/clients.md#in-codexs-footer)
 - **Any other provider** keeps working. Quota Pilot only counts its requests and tokens.
-- **Extra usage** is paid use beyond a Claude plan. Quota Pilot prefers it only under a [rule you write](docs/configuration.md#claude-extra-usage). Claude can charge for it even without one.
+- **Extra usage** is paid use beyond a Claude plan. Quota Pilot prefers it only where you [allow it](docs/configuration.md#claude-extra-usage). Claude can charge for it even without one.
 
 ## What you get
 

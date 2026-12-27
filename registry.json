@@ -4,7 +4,7 @@
     {
       "id": "quota-pilot",
       "name": "Quota Pilot",
-      "description": "Keeps each Claude Code and Codex session on one account and gives new sessions the account whose weekly quota resets soonest, or the order you set. When a model runs out, it moves on to a replacement you set or asks you first, and it can remind you when quota is low. Adds to the management panel: Claude and Codex quota, Claude extra usage, what Google products use, usage by project and session, a forecast and settings. Feeds the quota band in Claude Code, and the quota-session and quota-pool commands, from any device.",
+      "description": "Keeps each Claude Code and Codex session on one account and gives new sessions the account whose weekly quota resets soonest, or the order you set. You choose which accounts are used. When a model runs out, it moves on to a replacement you set or asks you first, and it can remind you when quota is low. Adds to the management panel: Claude and Codex quota, Claude extra usage, what Google products use, usage by project and session, a forecast and settings. Feeds the quota band in Claude Code, and the quota-session and quota-pool commands, from any device.",
       "author": "kuan0808",
       "repository": "https://github.com/kuan0808/cliproxy-kit",
       "logo": "https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/plugin/logo.svg",

@@ -53,7 +53,7 @@
 
 - **Codex** 的最後兩項已用模擬帳號在 Codex CLI 0.177.3 和 0.179.0 上測試過。[詳情](docs/clients.zh-TW.md#在-codex-的狀態列)
 - **其他供應商**照常能用，Quota Pilot 只計算請求和 token。
-- **額外用量**是 Claude 方案外的付費用量。[寫了規則](docs/configuration.zh-TW.md#claude-額外用量)，Quota Pilot 才會優先用它。沒寫規則，Claude 仍可能收費。
+- **額外用量**是 Claude 方案外的付費用量。[你允許](docs/configuration.zh-TW.md#claude-額外用量)後，Quota Pilot 才會優先用它。就算沒有允許，Claude 仍可能收費。
 
 ## 主要功能
 
