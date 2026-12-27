@@ -2085,6 +2085,19 @@ sign-in counts once. A shared scope within that limit contributes its latest obs
 Absent limits leave the denominator. Unread accounts count toward coverage only.
 Comparable plans show mean used with a segment per reading. Different or unknown plans
 keep their individual figures. A percentage opens Usage at that account or provider.
+
+While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
+accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
+and counts neither as read nor as unread. With nobody in use, or no such account read, the figure is
+a dash. The Ledger's total row then says how many accounts are in use, by the snapshot's `choice`,
+which leaves out those disabled on the proxy; a search that hides accounts counts the shown ones.
+The row of an account that is left out stays in its place with its figures, set back, and says that
+it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
+in says that it takes over for now. This stands before the reason the row gives. **First for new
+sessions** marks the first account in use that is ready. With a model chosen, the decision for it
+says who is left out, because an account can take over for one model alone. **Choose accounts**
+beside the provider's name opens Settings; the Ledger itself changes nothing.
+
 Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
 or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
@@ -2111,11 +2124,12 @@ it names the first thing the preview cannot know (`uncertain`). The deciding com
 any other such notes fold under **Why this account?**, or **Details** when no account is
 named. The model's card then lists its
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
-when it is back, resting, disabled, cooling, not offered, not registered); unknown codes get a
-local explanation without raw plugin text. The [preflight](#stop-reasons)
+when it is back, resting, disabled, cooling, not in use, not offered, not registered); unknown
+codes get a local explanation without raw plugin text. The [preflight](#stop-reasons)
 appears above the pick, including before any replacement exists. For example, `All accounts
 resting. Earliest retry 14:20. Starting now may still use a resting account.` A retry on
-another day includes the date. Unknown times give an action instead. This read sends no
+another day includes the date. Unknown times give an action instead. A [stop of the
+choice](#stops-of-the-choice) is said there in place of a pick. This read sends no
 model request and imposes no stop. A folded
 list gives each sign-in's full account reference to copy. Choosing a model asks for nothing
 else and changes nothing.

@@ -168,6 +168,7 @@ function PickSummary({
   const notice = preflightText(t, decision, now, locale);
   const showPick = !notice || keepsLastResort(decision.stop);
   const sessionNotice = pick.session ? preflightText(t, pick.session, now, locale) : '';
+  const meets = pick.session ? sessionText(t, pick.session, pick, model, name, now, locale) : '';
   const note = pick.notes.find((code) => code !== 'offer_assumed') ?? pick.notes[0];
   const reason = !notice && decision.outcome === 'pick' ? whyText(t, pick, name, now, locale) : '';
   const why = [
@@ -204,8 +205,8 @@ function PickSummary({
       )}
       {pick.session && (
         <ul className={styles.facts}>
-          <li>{sessionText(t, pick.session, pick, model, name, now, locale)}</li>
-          {sessionNotice && sessionNotice !== notice && (
+          {meets !== notice && <li>{meets}</li>}
+          {sessionNotice && sessionNotice !== notice && sessionNotice !== meets && (
             <li className={styles.notice}>{sessionNotice}</li>
           )}
           {pick.session.bound && (

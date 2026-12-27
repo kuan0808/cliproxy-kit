@@ -13,7 +13,12 @@ filter, the search and the window you look at, and it opens as you left it.
 - **Ledger** shows each account in routing order. Read percentages as used. For each limit
   the mean covers comparable readings only. Two sign-ins for one account or two readings of
   one shared limit count once. The count shows coverage. A missing reading stays unknown.
-  Different plans stay separate. Select a percentage for **Usage** or the weekly estimate
+  Different plans stay separate. If you [switched an account off](configuration.md#accounts-in-use),
+  the mean covers only the accounts in use, and the line beside it says how many that is. The
+  account that is left out keeps its row and figures, set back, with "Not used for now" or the time
+  it is back. A new account that waits and one that takes over for now say so too. **Choose
+  accounts** beside the provider's name opens Settings, where you change it.
+  Select a percentage for **Usage** or the weekly estimate
   for **Forecast**. The in-page Back button restores your selection and position.
   Claude's extra usage line shows its state before you pick a model, and its age when that is not
   the account's. The monthly limit, used amount and balance appear only when reported, in the

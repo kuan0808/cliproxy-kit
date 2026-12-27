@@ -6,11 +6,13 @@
  */
 
 import type {
+  QuotaPilotChoice,
   QuotaPilotCredential,
   QuotaPilotFallback,
   QuotaPilotHealth,
   QuotaPilotObserved,
   QuotaPilotSnapshot,
+  QuotaPilotUse,
   QuotaPilotWindow,
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
@@ -65,6 +67,9 @@ export interface LedgerRow {
   serving: boolean;
   next: boolean;
   unavailable: boolean;
+  /** How the choice of accounts sees it, and when that ends by itself. */
+  use: QuotaPilotUse;
+  useUntilMs: number | null;
   windows: LedgerWindow[];
   extraUsage?: QuotaPilotCredential['extraUsage'];
   credits?: QuotaPilotCredential['credits'];
@@ -86,6 +91,8 @@ export interface LedgerGroup {
   rows: LedgerRow[];
   /** The accounts the provider holds, whatever the search shows. */
   accounts: number;
+  /** Null while every account is in use; its figures cover the provider, whatever the search shows. */
+  choice: QuotaPilotChoice | null;
   /**
    * Each window some account of the provider reports, by kind: its use summed over the accounts
    * read, out of 100% for each account that has the window.
@@ -98,17 +105,20 @@ export interface LedgerGroup {
 }
 
 export interface LedgerPool {
-  /** Distinct readings of this limit, with unknowns kept out of the mean. */
-  segments: { label: string; used: number | null }[];
+  /**
+   * Distinct readings of this limit, with unknowns kept out of the mean. `off` is an account that is
+   * not in use: it has no figure here, read or not, and counts in none below.
+   */
+  segments: { label: string; used: number | null; off?: true }[];
   comparable: boolean;
   stale: boolean;
-  /** Percent used, added over the accounts read. */
+  /** Percent used, added over the accounts in use that were read. */
   used: number;
-  /** 100% for each account with the window, read or not. */
+  /** 100% for each account in use with the window, read or not. */
   capacity: number;
-  /** Accounts read. */
+  /** Accounts in use that were read; with 0 there is no mean. */
   known: number;
-  /** Accounts with the window not read yet: their use is not in `used`. */
+  /** Accounts in use with the window not read yet: their use is not in `used`. */
   unread: LedgerRow[];
 }
 
@@ -151,12 +161,17 @@ export function compareKinds(a: string, b: string): number {
 export const compareProviders = (a: string, b: string) =>
   providerRank(a) - providerRank(b) || (a < b ? -1 : a > b ? 1 : 0);
 
+/** Requests may go to it: switched on, or taking over for now. */
+export const inUse = ({ use }: { use: QuotaPilotUse }) => use !== 'off' && use !== 'new';
+
+const accountOf = (row: LedgerRow) => row.sameAs || row.key;
+
 /** A search can hide the representative row, leaving another sign-in to supply the reading. */
-export const accountRows = (rows: LedgerRow[]) => {
+const representatives = (rows: LedgerRow[]) => {
   const shown = new Set(rows.map((row) => row.key));
   const seen = new Set<string>();
   return rows.filter((row) => {
-    const account = row.sameAs || row.key;
+    const account = accountOf(row);
     if ((row.sameAs && shown.has(account)) || seen.has(account)) return false;
     seen.add(account);
     return true;
@@ -164,8 +179,36 @@ export const accountRows = (rows: LedgerRow[]) => {
 };
 
 /**
+ * Each account once. Two users of one Codex workspace count as one account and are chosen apart, so
+ * the one in use stands for both.
+ */
+export const accountRows = (rows: LedgerRow[]) => {
+  const used = new Map(representatives(rows.filter(inUse)).map((row) => [accountOf(row), row]));
+  return representatives(rows).map((row) => used.get(accountOf(row)) ?? row);
+};
+
+/**
+ * How many of the accounts shown are in use, null while all are. The plugin counts them, without
+ * those disabled on the proxy; a search that hides some leaves only the shown ones to count.
+ */
+export function usedOfShown({ choice, rows, accounts }: LedgerGroup) {
+  if (!choice?.limited) return null;
+  const shown = accountRows(rows);
+  const enabled = shown.filter((row) => row.reason !== 'disabled');
+  const { inUse: used, total } =
+    shown.length === accounts
+      ? choice
+      : { inUse: enabled.filter(inUse).length, total: enabled.length };
+  return used < total ? { used, total } : null;
+}
+
+const segment = (row: LedgerRow, used: number | null): LedgerPool['segments'][number] =>
+  inUse(row) ? { label: row.label, used } : { label: row.label, used: null, off: true };
+
+/**
  * One window kind across a provider's accounts: what those read used, out of every account that has
- * it. An account the provider said has none is left out; one not read yet is named, not taken as 0.
+ * it. An account the provider said has none is left out; one not read yet is named, not taken as 0;
+ * one that is not in use keeps an empty segment and counts in nothing.
  */
 const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
   const rows = accountRows(all);
@@ -180,23 +223,26 @@ const poolOf = (all: LedgerRow[], kind: string): LedgerPool | null => {
     }
     const scope = window.reading?.scope ? 'scope:' + window.reading.scope : 'account:' + row.key;
     const previous = distinct.get(scope);
-    if (!previous || (window.observedAtMs ?? 0) > (previous.window.observedAtMs ?? 0))
+    const newer = (window.observedAtMs ?? 0) > (previous?.window.observedAtMs ?? 0);
+    // An account in use supplies a limit it shares with one that is not.
+    if (!previous || (inUse(row) === inUse(previous.row) ? newer : inUse(row)))
       distinct.set(scope, { row, window });
   }
   if (!distinct.size) return null;
-  const readings = [...distinct.values()];
+  const readings = [...distinct.values()].filter(({ row }) => inUse(row));
+  const awaited = unread.filter(inUse);
   const plans = new Set(readings.map(({ row }) => row.plan));
   return {
     segments: [
-      ...readings.map(({ row, window }) => ({ label: row.label, used: 100 - window.remaining })),
-      ...unread.map(({ label }) => ({ label, used: null })),
+      ...[...distinct.values()].map(({ row, window }) => segment(row, 100 - window.remaining)),
+      ...unread.map((row) => segment(row, null)),
     ],
-    comparable: readings.length === 1 || (plans.size === 1 && !plans.has('')),
+    comparable: readings.length < 2 || (plans.size === 1 && !plans.has('')),
     stale: readings.some(({ window }) => window.stale),
     used: readings.reduce((sum, { window }) => sum + 100 - window.remaining, 0),
-    capacity: (readings.length + unread.length) * 100,
+    capacity: (readings.length + awaited.length) * 100,
     known: readings.length,
-    unread,
+    unread: awaited,
   };
 };
 
@@ -217,6 +263,7 @@ function buildGroup(
   health: QuotaPilotHealth,
   rows: LedgerRow[],
   accounts: number,
+  choice: QuotaPilotChoice | null,
   fallbacks: QuotaPilotFallback[]
 ): LedgerGroup {
   return {
@@ -224,6 +271,7 @@ function buildGroup(
     health,
     rows,
     accounts,
+    choice,
     pools: Object.fromEntries(
       [...new Set(rows.flatMap((row) => row.windows.map((window) => window.kind)))].map((kind) => [
         kind,
@@ -259,7 +307,9 @@ export function buildLedger(
     .map((provider) => {
       const view = snapshot.providers[provider];
       // "Next" is a routing fact, so it is decided before the search narrows the rows.
-      const nextId = view.credentials.find((cred) => cred.tier === 1 && !cred.unavailable)?.id;
+      const nextId = view.credentials.find(
+        (cred) => inUse(cred) && cred.tier === 1 && !cred.unavailable
+      )?.id;
       const byId = new Map(view.credentials.map((cred) => [cred.id, cred]));
       const labelOf = (cred: QuotaPilotCredential) => cred.label || maskEmail(cred.email);
       const twinLabel = (id: string) => {
@@ -285,6 +335,8 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
+          use: cred.use,
+          useUntilMs: cred.useUntilMs,
           extraUsage: cred.extraUsage,
           credits: cred.credits,
           windows: cred.windows.map((window) => ({
@@ -312,7 +364,7 @@ export function buildLedger(
           readFailure: cred.readFailure ? { why: cred.readFailure, status: cred.readStatus } : null,
         }));
       const accounts = view.credentials.filter((cred) => !byId.has(cred.sameAs)).length;
-      return buildGroup(provider, view.health, rows, accounts, view.fallbacks);
+      return buildGroup(provider, view.health, rows, accounts, view.choice, view.fallbacks);
     })
     .filter((group) => group.rows.length > 0);
 

@@ -237,7 +237,12 @@
     "extra_note": "方案額度用完後，Claude 仍可能收費。",
     "extra_edit": "編輯額外用量權限",
     "extra_last": "上次讀數",
-    "why": "為什麼選這個帳號？"
+    "why": "為什麼選這個帳號？",
+    "mean_part": "用 {{used}} 個，共 {{total}} 個帳號",
+    "row_off": "先不用",
+    "row_off_until": "先不用，到 {{when}}",
+    "preflight_signed_out": "帳號登入失效，請在 proxy 重新登入。",
+    "preflight_accounts_off": "帳號全部先不用了，請在設定裡打開一個。"
   },
   "quota_usage": {
     "title": "用量",

@@ -249,7 +249,12 @@
     "extra_note": "Claude may still charge after included quota runs out.",
     "extra_edit": "Edit extra usage permissions",
     "extra_last": "Last known",
-    "why": "Why this account?"
+    "why": "Why this account?",
+    "mean_part": "{{used}} of {{total}} accounts in use",
+    "row_off": "Not used for now",
+    "row_off_until": "Not used until {{when}}",
+    "preflight_signed_out": "Signed out. Sign in again on the proxy.",
+    "preflight_accounts_off": "All accounts are off. Turn one on in Settings."
   },
   "quota_usage": {
     "title": "Usage",

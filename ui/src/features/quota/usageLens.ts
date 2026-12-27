@@ -4,7 +4,7 @@
  */
 
 import type { QuotaPilotUsageRange } from '@/types';
-import { compareKinds, type Ledger } from './ledgerModel';
+import { compareKinds, type Ledger, type LedgerPool } from './ledgerModel';
 import type { UsagePeriod } from './uiState';
 
 /** The scope of every provider together; one provider's accounts added up are `provider:<name>`. */
@@ -21,8 +21,8 @@ export interface LensCard {
   used: number;
   /** 100% for each account with the window. */
   capacity: number;
-  /** One per account: the percent it used, null when not read. */
-  segments: { label: string; used: number | null }[];
+  /** One per account: the percent it used, null when not read or not in use. */
+  segments: LedgerPool['segments'];
   /** Among all providers: the provider the card is for. */
   provider?: string;
 }

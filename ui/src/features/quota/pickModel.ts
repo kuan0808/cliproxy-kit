@@ -11,7 +11,9 @@ import type {
   QuotaPilotExtraUsage,
   QuotaPilotModelView,
   QuotaPilotSessionInUse,
+  QuotaPilotUse,
 } from '@/types';
+import type { LedgerRow } from './ledgerModel';
 
 /** A model the Ledger can preview a pick for: `provider|model`. */
 export const modelChoice = (provider: string, model: string) => `${provider}|${model}`;
@@ -131,6 +133,27 @@ export function buildLedgerPick(
       .map((row) => ({ id: row.id, label: row.label, reference: row.reference })),
     orderUnknown: decision.warnings.filter((w) => w.code === 'unknown_reference').length,
   };
+}
+
+/** How the choice of accounts sees an account, and when that ends by itself. */
+export interface AccountUse {
+  use: QuotaPilotUse;
+  untilMs: number | null;
+}
+
+/**
+ * That for a row, or for the model chosen when `picked` is its row in the pick. An account that is off
+ * takes over for one model alone when that model's own week is used up on the accounts in use, and
+ * only the decision for the model knows it.
+ */
+export function standingOf(
+  row: Pick<LedgerRow, 'use' | 'useUntilMs'>,
+  picked: QuotaPilotDecisionRow | null
+): AccountUse {
+  if (picked?.reasonCode === 'not_in_use' && row.use !== 'new')
+    return { use: 'off', untilMs: picked.backAtMs };
+  if (picked?.offered && row.use === 'off') return { use: 'filling', untilMs: null };
+  return { use: row.use, untilMs: row.useUntilMs };
 }
 
 /** `items` in the pick's order, by their sign-in id; any it does not rank keep their place after. */

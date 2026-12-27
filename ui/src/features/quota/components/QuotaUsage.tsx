@@ -300,6 +300,7 @@ export function QuotaUsageView({
             const label = kindLabel(t, card.kind, locale);
             const name = card.provider ? `${getTypeLabel(t, card.provider)} ${label}` : label;
             const known = card.known ?? 1;
+            const counted = card.segments.filter((segment) => !segment.off).length;
             return (
               <button
                 key={JSON.stringify([card.provider, card.kind])}
@@ -320,7 +321,9 @@ export function QuotaUsageView({
               >
                 <span className={styles.lensName}>{name}</span>
                 <span className={styles.lensFigure}>
-                  {card.comparable === false ? (
+                  {known === 0 ? (
+                    <strong>—</strong>
+                  ) : card.comparable === false ? (
                     <span>{t('quota_ledger.mixed_plans')}</span>
                   ) : (
                     <strong>
@@ -329,8 +332,8 @@ export function QuotaUsageView({
                       })}
                     </strong>
                   )}
-                  {card.segments.length > 1 && (
-                    <span>{t('quota_ledger.read_count', { known, total: card.segments.length })}</span>
+                  {card.segments.length > 1 && counted > 0 && (
+                    <span>{t('quota_ledger.read_count', { known, total: counted })}</span>
                   )}
                   {card.stale && <span>{t('quota_ledger.stale_status')}</span>}
                 </span>

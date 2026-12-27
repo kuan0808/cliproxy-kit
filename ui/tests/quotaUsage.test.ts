@@ -479,6 +479,21 @@ describe('usage view', () => {
     expect(all).toContain('<span class="lensName">Codex Weekly</span>');
   });
 
+  test('a provider card counts the accounts in use, as the Ledger does', () => {
+    const cards = (alice: string, bob: string) => {
+      const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+      live.providers.claude.credentials.forEach((cred, index) =>
+        Object.assign(cred, { use: [alice, bob][index] })
+      );
+      return lensCards(buildLedger(live, 'all', '', SNAPSHOT_MS), 'provider:claude');
+    };
+    const one = render({ cards: cards('off', 'on'), lens: '7d' });
+    expect(one).toContain('<strong>37% used</strong><span>1 of 1 read</span>');
+    const none = render({ cards: cards('off', 'off'), lens: '7d' });
+    expect(none).toContain('<strong>—</strong></span>');
+    expect(none).not.toMatch(/NaN|0 of 0/);
+  });
+
   test("the page's window and the period pick what the view reads", () => {
     const card = (kind: string) => ({ kind, used: 0, capacity: 100, segments: [] });
     const claude = [card('5h'), card('7d'), card('7d_fable')];
