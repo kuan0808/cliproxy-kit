@@ -287,17 +287,25 @@ func (s *State) choiceLocked(provider string, uses map[string]Standing, same map
 }
 
 // removedLocked are the accounts a provider's choice names that the proxy no longer holds, by
-// reference. None before the proxy's list was read.
+// reference. None before the proxy's list was read, nor while it holds an account of the provider whose
+// reference is not known, which can be any of them.
 func (s *State) removedLocked(provider string) []RemovedAccount {
 	if !s.inventoryLoaded {
 		return nil
 	}
 	held, last := map[string]bool{}, map[string]Identity{}
+	for id, c := range s.creds {
+		if c.Provider != provider {
+			continue
+		}
+		reference := s.identities[id].Reference
+		if reference == "" {
+			return nil
+		}
+		held[reference] = true
+	}
 	for _, id := range slices.Sorted(maps.Keys(s.identities)) {
 		identity := s.identities[id]
-		if c := s.creds[id]; c != nil && c.Provider == provider {
-			held[identity.Reference] = true
-		}
 		if identity.Seen.After(last[identity.Reference].Seen) {
 			last[identity.Reference] = identity
 		}

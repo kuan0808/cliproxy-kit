@@ -965,8 +965,9 @@ asks no provider.
   A disabled account is left out over the whole range, as the pool leaves it out: its line, its
   share of the pooled history and its use in every pace go with it, while a removed one counts
   until its last line. An account that is [off or new](#accounts-in-use) is left out the same way
-  while that lasts. One in use until a time, or taking over, is in. Accounts on different plans
-  add unlike sizes; the page says so.
+  while that lasts. One in use until a time, or taking over, is in. Of two users of one Codex
+  workspace, which count as one account, only the readings of the one in use count. Accounts on
+  different plans add unlike sizes; the page says so.
 - **A model's own week** (Fable's, from `x`) has a view of its own: each account's figure is the
   lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
   account it holds has a figure of the model. The week in force at a model's first reading is
@@ -1052,6 +1053,9 @@ Every snapshot says which accounts are [in use](#accounts-in-use), for the page,
   verified), `choice.removed` (`{reference, label}` of each account the choice names that the proxy
   no longer holds, which alone is enough for a `choice` to appear) and `context_built_in` (the
   built-in context size of each registered model, whatever `context_lengths` says).
+- `choice.removed` lists an account only when it is certain that it is gone. While the proxy holds
+  a credential of that provider whose reference is not known, it stays empty: that credential can
+  be the account.
 
 The rest of this section is about the `serving` object:
 

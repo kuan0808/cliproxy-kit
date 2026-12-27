@@ -195,13 +195,31 @@ func buildTimeline(now int64, asked string) timelineDoc {
 		kept = since // older lines aged out of the index
 	}
 	snap, canonical := state.BuildWithCanonical()
-	lines := countedLines(view, canonical)
 	known := map[string]bool{}
+	// member is the sign-in that shows an account, by the one it counts under: that one, or the first in
+	// use where it is not. Users of one Codex workspace count as one account and are chosen one by one.
+	member := map[string]string{}
 	for _, pv := range snap.Providers {
 		for _, cv := range pv.Credentials {
 			known[cv.ID] = true
+			if cv.Use == core.UseOff || cv.Use == core.UseNew {
+				delete(view, cv.ID)
+				continue
+			}
+			if to := cmp.Or(cv.SameAs, cv.ID); !cv.Disabled && (member[to] == "" || cv.ID == to) {
+				member[to] = cv.ID
+			}
 		}
 	}
+	for id, to := range canonical {
+		canonical[id] = cmp.Or(member[to], to)
+	}
+	for to, id := range member {
+		if id != to {
+			canonical[to] = id
+		}
+	}
+	lines := countedLines(view, canonical)
 	names := make([]string, 0, len(snap.Providers))
 	for name := range snap.Providers {
 		names = append(names, name)
@@ -212,14 +230,8 @@ func buildTimeline(now int64, asked string) timelineDoc {
 		// those the log names that it no longer holds, while their lines reach the chart.
 		var members []*timelineMember
 		emails := map[string]string{}
-		used := map[string]bool{} // by the sign-in an account counts under, which another can be used by
 		for _, cv := range snap.Providers[name].Credentials {
-			if !cv.Disabled && cv.Use != core.UseOff && cv.Use != core.UseNew {
-				used[cmp.Or(cv.SameAs, cv.ID)] = true
-			}
-		}
-		for _, cv := range snap.Providers[name].Credentials {
-			if cv.SameAs != "" || !used[cv.ID] {
+			if member[cmp.Or(cv.SameAs, cv.ID)] != cv.ID {
 				continue
 			}
 			absent := map[string]bool{}

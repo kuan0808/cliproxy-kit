@@ -595,6 +595,37 @@ func TestWhatIsNotKnownOfTheChoiceIsSaid(t *testing.T) {
 	}
 }
 
+// An account is said to be gone only when no sign-in the proxy holds can be it. One that is disabled is
+// not read, so its identity is forgotten in time while the proxy still holds it.
+func TestAnAccountIsRemovedOnlyWhenThatIsCertain(t *testing.T) {
+	f := newChosen(t)
+	f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "b": {}, "c": {InUse: true}, "d": {InUse: true}})
+	gone := f.reference("b")
+	f.change("b", func(c *CredInfo) { c.Disabled = true })
+	f.c.add(101 * 24 * time.Hour)
+	for i, id := range []string{"a", "b", "c", "d"} {
+		if id != "b" {
+			f.SetIdentity(id, madeUpSeat(i+1))
+		}
+	}
+	cfg, saved := f.Config(), f.Export()
+	f.State = New("boot-2", f.c.now)
+	f.Import(saved)
+	f.SetConfig(cfg)
+	f.UpdateInventory(f.list)
+	if f.reference("b") != "" {
+		t.Fatal("the identity of b is still known")
+	}
+	if c := f.Build().Providers["claude"].Choice; c == nil || !c.Limited || c.Removed != nil {
+		t.Errorf("b is held and not identified: %+v", c)
+	}
+	// The Codex accounts were not read since either, which says nothing about a Claude account.
+	f.remove("b")
+	if c := f.Build().Providers["claude"].Choice; c == nil || !slices.Equal(c.Removed, []RemovedAccount{{Reference: gone}}) {
+		t.Errorf("b is gone and the others are identified: %+v", c)
+	}
+}
+
 // The built-in size of each registered model, whatever the settings say of it.
 func TestTheSnapshotNamesTheBuiltInContextSizes(t *testing.T) {
 	f := newChosen(t)

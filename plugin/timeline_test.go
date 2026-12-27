@@ -675,3 +675,57 @@ func TestAnAccountThatIsNotInUseHasNoLine(t *testing.T) {
 		}
 	}
 }
+
+// Two users of one Codex workspace count as one account here and are two in the choice: the one that is
+// not in use neither stands for the other nor lends it its readings. One disabled on the proxy still does.
+func TestAUserThatIsNotInUseLendsTheWorkspaceNoReading(t *testing.T) {
+	now := time.Now()
+	ada := core.CredInfo{ID: "codex-ada.json", Index: "1", Provider: "codex", Email: "ada@example.com"}
+	bea := core.CredInfo{ID: "codex-bea.json", Index: "2", Provider: "codex", Email: "bea@example.com"}
+	timelineState(t, ada, bea)
+	// ada is read last, so the workspace counts under that sign-in.
+	references := map[string]string{}
+	for _, info := range []core.CredInfo{bea, ada} {
+		references[info.ID], _ = state.SetLoginIdentity(info, "codex:Workspace", info.ID, true)
+	}
+	if got := state.Canonical()[bea.ID]; got != ada.ID {
+		t.Fatalf("bea counts under %q", got)
+	}
+	appendLines([]core.LogEntry{weekRead(bea.ID, "codex", now, -10, 0.2), weekRead(ada.ID, "codex", now, -5, 0.5),
+		weekRead(bea.ID, "codex", now, -1, 0.3), weekRead(ada.ID, "codex", now, -0.5, 0.6)})
+	on, off := policy.AccountUse{InUse: true}, policy.AccountUse{}
+	for _, tc := range []struct {
+		name     string
+		choice   map[string]policy.AccountUse
+		disabled bool // ada, on the proxy
+		label    string
+		left     float64
+	}{
+		{"no choice", nil, false, "a•••", 0.4},
+		{"both in use", map[string]policy.AccountUse{references[ada.ID]: on, references[bea.ID]: on}, false, "a•••", 0.4},
+		{"ada off", map[string]policy.AccountUse{references[ada.ID]: off, references[bea.ID]: on}, false, "b•••", 0.7},
+		{"ada new", map[string]policy.AccountUse{references[bea.ID]: on, "acc_other": off}, false, "b•••", 0.7},
+		{"bea off", map[string]policy.AccountUse{references[ada.ID]: on, references[bea.ID]: off}, false, "a•••", 0.4},
+		{"both off", map[string]policy.AccountUse{references[ada.ID]: off, references[bea.ID]: off}, false, "", 0},
+		{"ada disabled", nil, true, "b•••", 0.4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ada.Disabled = tc.disabled
+			state.UpdateInventory([]core.CredInfo{ada, bea})
+			state.SetConfig(core.Config{AccountsInUse: map[string]policy.AccountsInUse{"codex": {WhenUsedUp: "stop", Accounts: tc.choice}}})
+			v := providerView(t, buildTimeline(now.UnixMilli(), "7d"), "codex", "7d")
+			if tc.label == "" {
+				if len(v.Accounts) != 0 || v.Capacity != 0 {
+					t.Errorf("%+v", v.Accounts)
+				}
+				return
+			}
+			if len(v.Accounts) != 1 || v.Capacity != 1 || len(v.Forecast) != 1 {
+				t.Fatalf("%+v, capacity %d, forecast %v", v.Accounts, v.Capacity, v.Forecast)
+			}
+			if a := v.Accounts[0]; a.Label != tc.label || a.Removed || a.Left != tc.left || v.Left != tc.left {
+				t.Errorf("%s, removed %v, left %v, pooled %v; want %s with %v", a.Label, a.Removed, a.Left, v.Left, tc.label, tc.left)
+			}
+		})
+	}
+}
