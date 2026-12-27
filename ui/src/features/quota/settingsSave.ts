@@ -33,7 +33,9 @@ export interface Revision {
 
 async function readSchema() {
   const schema = await quotaPilotApi.getPolicySchema();
-  if (!schema.active.effective || !schema.active.digest || !schema.bootId)
+  const { effective, digest, rejection } = schema.active;
+  // A plugin that has refused every file since its start runs the shipped settings, under no digest.
+  if (!effective || !(digest || rejection) || !schema.bootId)
     throw new Error('Incomplete settings');
   return schema;
 }

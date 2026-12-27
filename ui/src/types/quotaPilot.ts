@@ -188,6 +188,7 @@ export interface QuotaPilotPolicyProblem {
 }
 
 export interface QuotaPilotPolicyStatus {
+  /** The last accepted settings; '' while every file since the start was turned away. */
   digest: string;
   /** Why the latest settings were turned away; the previous ones still run. */
   rejection: QuotaPilotPolicyProblem | null;
@@ -237,8 +238,9 @@ export interface QuotaPilotPolicySchema {
   /** The server that answered (`X-CPA-SERVER-ID`); '' if it named none. */
   server: string;
   /**
-   * What runs, and after a rejected reload the file's policy as Settings can edit it, its rejected
-   * value included; `file` is null when Settings cannot hold all of it or the load was accepted.
+   * What runs, and after a rejected load the file's policy as Settings can edit it, its rejected
+   * value included but without a choice of accounts that cannot be read; `file` is null when
+   * Settings cannot hold all the rest or the load was accepted.
    */
   active: QuotaPilotPolicyStatus & { effective: Effective | null; file: Effective | null };
 }

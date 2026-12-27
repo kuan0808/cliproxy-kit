@@ -165,6 +165,21 @@ func TestAccountsInUseSurviveARefusedFile(t *testing.T) {
 			t.Errorf("%s: unread %v", step, got)
 		}
 	}
+	// The policy an editor falls back to states the same choice, so saving it changes nothing. At a
+	// start that accepted no file it is the shipped one, which runs then.
+	editor := func(step, off string) {
+		t.Helper()
+		_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
+		if doc.Get("active.effective.idle_poll_minutes").Int() != 10 {
+			t.Errorf("%s: the editor's policy is %s", step, doc.Get("active").Raw)
+		}
+		for _, name := range []string{"a", "b"} {
+			entry := doc.Get("active.effective.accounts_in_use.claude.accounts.acc_" + name + name + ".in_use")
+			if entry.Exists() != (off != "") || entry.Bool() != (entry.Exists() && off != name) {
+				t.Errorf("%s: the editor's policy has %s", step, doc.Get("active.effective.accounts_in_use").Raw)
+			}
+		}
+	}
 	check("accepted", "b", false)
 	for _, tc := range []struct {
 		name, file     string
@@ -182,16 +197,10 @@ func TestAccountsInUseSurviveARefusedFile(t *testing.T) {
 		check(tc.name+", before", "b", false)
 		p.load(tc.file, false)
 		check(tc.name+", running", tc.running, false)
-		// The policy an editor falls back to states the same choice, so saving it changes nothing.
-		_, doc := operation(t, http.MethodGet, schemaPath, "", nil)
-		for _, name := range []string{"a", "b"} {
-			entry := doc.Get("active.effective.accounts_in_use.claude.accounts.acc_" + name + name + ".in_use")
-			if entry.Exists() != (tc.running != "") || entry.Bool() != (entry.Exists() && tc.running != name) {
-				t.Errorf("%s: the editor's policy has %s", tc.name, doc.Get("active.effective.accounts_in_use").Raw)
-			}
-		}
+		editor(tc.name+", running", tc.running)
 		p.load(tc.file, true)
 		check(tc.name+", at a start", tc.start, tc.unread)
+		editor(tc.name+", at a start", tc.start)
 	}
 	// Once every account is used for want of a choice, only one that reads ends that.
 	p.load("policy: [", true)

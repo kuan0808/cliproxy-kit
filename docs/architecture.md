@@ -1534,7 +1534,9 @@ One wrong provider, account or time makes the whole part unreadable. So does a p
 `policy` that is no mapping, or a YAML merge inside it. A problem with the path `settings` makes the
 document unreadable. After a refused file whose choice counts, `active.effective` of `GET schema`
 states that choice beside the other last accepted values, so a save from it keeps the choice. Until a
-start has accepted a file, `effective` is left out.
+start has accepted a file, those are the defaults, and `digest` is left out. When only the choice
+cannot be read, `active.file` holds the other settings of the file and an empty choice, so choosing
+again resets none of them.
 
 #### Payer rules
 
@@ -1646,7 +1648,7 @@ client-key resource path, and none writes settings, reads quota, lists accounts 
 
 | Route | Request | Answer |
 | --- | --- | --- |
-| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (payer rules included while a rejection suspends them, the rejected file's own [choice of accounts](#accounts-in-use) when it reads) and, after a rejected reload, the file's policy in `file`: every value as written (a plain timestamp [as stored](#accounts-in-use)) in the file's order, the rejected one included, defaults for optional fields left out, and no `file` when the editor cannot hold all of it (an unknown name, a repeated name, a required field left out or a value of another kind). |
+| `GET schema` | None. | `schema_version`, `schema` with editor hints, `defaults`, `locales`, `capabilities`, `server` with plugin version and boot id, and `active` with [status](#policy-files), the last accepted values in `effective` (the defaults until a start has accepted a file, payer rules included while a rejection suspends them, the rejected file's own [choice of accounts](#accounts-in-use) when it reads) and, after a rejected reload, the file's policy in `file`: every value as written (a plain timestamp [as stored](#accounts-in-use)) in the file's order, the rejected one included, defaults for optional fields left out, an empty choice of accounts in place of one that cannot be read, and no `file` when the editor cannot hold all the rest (an unknown name, a repeated name, a required field left out or a value of another kind). |
 | `POST validate` | `{schema_version: 1, policy: {...}}` | `valid`, `digest`, the canonical `effective` policy, `timing` for a valid draft (`stale_after_minutes`, twice its `idle_poll_minutes` plus 5, and `idle_pause_minutes`, 15), `warnings` (such as an [account order](#account-order)'s `unknown_reference`) and `errors`. |
 | `POST preview` | The same, plus `request`. | What `validate` answers, plus `preview`. |
 

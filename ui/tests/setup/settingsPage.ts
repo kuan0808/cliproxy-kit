@@ -38,6 +38,7 @@ const start = () => ({
   codex: ['e', 'f'],
   /** What the snapshot says besides about one of them. */
   more: {} as Record<string, object>,
+  /** No choice of accounts was read since the start, so no file was taken: nothing has a digest. */
   unread: false,
   /** Why the plugin refuses the file; what runs is `running`. */
   rejection: null as null | { path: string; code: string },
@@ -127,7 +128,11 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
       boot_id: 'boot',
       sequence: ++proxy.sequence,
       generated_at: new Date(NOW).toISOString(),
-      policy: { digest: digest(running), load, ...(rejection && { rejection }) },
+      policy: {
+        ...(!proxy.unread && { digest: digest(running) }),
+        load,
+        ...(rejection && { rejection }),
+      },
       providers: {
         ...(claude.length && { claude: providerOf('claude', [FABLE, OPUS]) }),
         ...(codex.length && { codex: providerOf('codex', ['gpt-6.3-astra']) }),
@@ -165,7 +170,7 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
     return Response.json(
       {
         active: {
-          digest: digest(proxy.running),
+          ...(!proxy.unread && { digest: digest(proxy.running) }),
           load: proxy.load,
           effective: proxy.running,
           rejection: proxy.rejection,

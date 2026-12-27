@@ -916,7 +916,7 @@ describe('a change that would stop a provider', () => {
 describe('what cannot be shown', () => {
   test('a choice that could not be read: the first change writes a whole new one', async () => {
     // b is off in the file, beside a name that is none: the plugin reads no half of a choice.
-    proxy.file = without('b');
+    proxy.file = { ...without('b'), idle_poll_minutes: 25 };
     proxy.file.accounts_in_use!.claude.accounts['b@example.com'] = { in_use: false };
     proxy.rejection = { path: 'policy.accounts_in_use.claude.accounts', code: 'invalid_name' };
     proxy.unread = true;
@@ -929,6 +929,7 @@ describe('what cannot be shown', () => {
       accounts: { acc_a: { in_use: false }, acc_b: { in_use: true }, acc_c: { in_use: true } },
       when_used_up: 'stop',
     });
+    expect(proxy.writes[0].idle_poll_minutes).toBe(25);
     await until(() => !document.querySelector('.trouble'));
     expect([layout(), proxy.running]).toEqual(['cb|a', proxy.writes[0]]);
   });
