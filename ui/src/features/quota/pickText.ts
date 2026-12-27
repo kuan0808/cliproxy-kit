@@ -218,6 +218,8 @@ export function rankParts(
       return [choiceText(t, { use: 'off', untilMs: back }, now, locale)];
     case 'not_registered':
       return [t('quota_ledger.pick_rank_not_registered')];
+    case 'signed_out':
+      return [t('quota_ledger.preflight_signed_out')];
   }
   // A code this page does not know: the plugin's sentence, and nothing follows from it.
   return [t('quota_ledger.pick_no_explanation')];

@@ -574,6 +574,13 @@ describe('an account the choice leaves out, with a model chosen', () => {
     expect(rankTone('not_in_use')).toBe('plain');
   });
 
+  test('one that is signed out says so, and what to do', () => {
+    const row = { ...leftOut(), reasonCode: 'signed_out', reason: 'signed out' };
+    expect(rankParts(i18n.t, row, NOW_MS, 'en')).toEqual([
+      'Signed out. Sign in again on the proxy.',
+    ]);
+  });
+
   test('says it once on the row', () => {
     const { row, words } = rowOf('off', 'not_in_use', FRIDAY);
     expect(words.split('Not used until')).toHaveLength(2);
