@@ -10,3 +10,11 @@
     @content;
   }
 }
+
+// A finger on a screen wide enough for the panel's desktop layout, as on a tablet: what is pressed
+// is as large as on a phone, 44 px. Put it last in a module; `mobile` still wins on a phone.
+@mixin finger {
+  @media (pointer: coarse) {
+    @content;
+  }
+}

@@ -324,3 +324,18 @@
     outline-offset: 1px;
   }
 }
+
+@include finger {
+  .views button {
+    min-height: 44px;
+  }
+
+  .search {
+    height: 46px;
+  }
+
+  // Smaller letters make Safari zoom into the field.
+  .searchInput {
+    font-size: 16px;
+  }
+}

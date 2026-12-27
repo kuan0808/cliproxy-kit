@@ -190,3 +190,9 @@ $meta-sep: 24px;
     animation: none;
   }
 }
+
+@include finger {
+  .primaryAction {
+    min-height: 44px;
+  }
+}

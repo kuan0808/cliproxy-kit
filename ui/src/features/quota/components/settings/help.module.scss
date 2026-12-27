@@ -235,3 +235,8 @@
     transition: none;
   }
 }
+@include finger {
+  .copy button {
+    min-height: 44px;
+  }
+}

@@ -985,3 +985,25 @@
     margin-left: 0;
   }
 }
+
+@include finger {
+  .quiet,
+  .choice span,
+  .size input,
+  .stepper input {
+    min-height: 44px;
+  }
+  .more {
+    min-width: 44px;
+    height: 44px;
+  }
+  .stepper button {
+    width: 44px;
+    height: 44px;
+  }
+  /* Smaller letters make Safari zoom into the field. */
+  .stepper input,
+  .size input {
+    font-size: 16px;
+  }
+}

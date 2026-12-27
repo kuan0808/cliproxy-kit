@@ -1740,3 +1740,16 @@ button.setting:active {
     font-variant-numeric: tabular-nums;
   }
 }
+
+@include finger {
+  .pick,
+  .link,
+  .strong,
+  .stop,
+  .help,
+  .note button,
+  .place button,
+  .out span {
+    min-height: 44px;
+  }
+}

@@ -419,3 +419,14 @@
     }
   }
 }
+
+@include finger {
+  .item {
+    min-height: 44px;
+  }
+
+  .close {
+    width: 44px;
+    height: 44px;
+  }
+}
