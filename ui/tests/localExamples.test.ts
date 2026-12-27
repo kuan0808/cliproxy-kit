@@ -7,9 +7,14 @@ import {
   BAND_SETTINGS,
   bandValue,
   cacheTtlFragment,
+  POOL_ASK,
   POOL_INSTALL,
   poolCommand,
+  poolKeys,
   poolWindows,
+  SESSION_CODEX,
+  SESSION_INSTALL,
+  SESSION_REMOVE,
 } from '@/features/quota/localExamples';
 
 // Several tests start a shell for each command, which a busy machine can take seconds over.
@@ -202,4 +207,31 @@ test('only canonical pool names reach the chooser', () => {
     'day@pacific',
     '7d@fable',
   ]);
+});
+
+describe('the commands Help shows', () => {
+  const guide = readFileSync(new URL('../../docs/clients.md', import.meta.url), 'utf8');
+  /** Without the indent of the list a block stands in. */
+  const lines = guide.replace(/^ +/gm, '');
+
+  test('quota-session: as docs/clients.md has them', () => {
+    expect(guide).toContain(`\n\`\`\`sh\n${SESSION_INSTALL}\n\`\`\`\n`);
+    expect(lines).toContain(`\n${SESSION_CODEX}\n`);
+    // The guide shortens the path of this one, which ends the same.
+    expect(guide).toContain('run `setup remove --codex`');
+    expect(SESSION_REMOVE).toBe(SESSION_CODEX.replace('install', 'remove'));
+  });
+
+  test('each is one the shell can read, and starts nothing by itself', () => {
+    const keys = poolKeys('https://proxy.example', 'your key');
+    for (const command of [SESSION_INSTALL, SESSION_CODEX, SESSION_REMOVE, POOL_ASK, keys]) {
+      const run = spawnSync('bash', ['-n'], { input: command, encoding: 'utf8' });
+      expect([command, run.status, run.stderr]).toEqual([command, 0, '']);
+    }
+  });
+
+  test('quota-pool: the query is one its parser takes', () => {
+    const [name, ...args] = POOL_ASK.split(' ');
+    expect([name, parse(args).status]).toEqual(['quota-pool', 3]);
+  });
 });

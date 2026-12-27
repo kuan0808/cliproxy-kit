@@ -30,3 +30,19 @@ export function usePayerSelectors(
   }, [wanted, boot, after, attempt]);
   return wanted && read?.boot === boot ? read : null;
 }
+
+/** The client keys that can be named in a permission to pay, newest first, or why none can. */
+export type Clients =
+  | { status: 'loading'; retry: () => void }
+  | { status: 'unread'; retry: () => void }
+  | { status: 'read'; rows: PayerSelectors; retry: () => void };
+
+export function useClients(wanted: boolean, boot: string, after: number | null): Clients {
+  const [attempt, setAttempt] = useState(0);
+  const read = usePayerSelectors(wanted, boot, after, attempt);
+  const retry = () => setAttempt((n) => n + 1);
+  if (!read) return { status: 'loading', retry };
+  if (!read.rows) return { status: 'unread', retry };
+  const rows = [...read.rows].sort((a, b) => (b.last ?? 0) - (a.last ?? 0));
+  return { status: 'read', rows, retry };
+}

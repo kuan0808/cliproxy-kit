@@ -1,0 +1,237 @@
+/* Help: how to read the page, and how the tools on a computer are set up. */
+
+@use '../../../../styles/mixins' as *;
+
+.help {
+  --hair: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  --wash: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  font-size: 15px;
+  line-height: 1.6;
+  section + section {
+    margin-top: 30px;
+  }
+  h3 {
+    margin: 0 0 12px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  p {
+    margin: 0;
+    color: var(--text-secondary);
+  }
+  ol + p {
+    margin-top: 14px;
+  }
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    counter-reset: step;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  li {
+    position: relative;
+    padding-left: 32px;
+    counter-increment: step;
+    &::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 1px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--wash);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 22px;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+}
+.legend {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 14px;
+  > div {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  dt {
+    display: flex;
+    align-items: center;
+    min-height: 24px;
+    > svg {
+      margin: 0;
+      opacity: 0.8;
+    }
+  }
+  dd {
+    margin: 0;
+  }
+  :global(:root:not([lang^='zh'])) & > div {
+    grid-template-columns: 108px minmax(0, 1fr);
+  }
+}
+.bars {
+  display: grid;
+  gap: 4px;
+  width: 64px;
+  i {
+    height: 10px;
+    border-radius: 3px;
+    background: linear-gradient(90deg, var(--text-primary) 60%, var(--hair) 60%);
+    opacity: 0.86;
+    + i {
+      height: 5px;
+      border-radius: 2px;
+    }
+  }
+}
+.ring {
+  width: 10px;
+  height: 10px;
+  border: 2.5px solid var(--text-primary);
+  border-radius: 50%;
+  box-sizing: content-box;
+  opacity: 0.86;
+}
+
+.tag {
+  padding: 1px 8px 2px;
+  border-radius: 7px;
+  background: #0a7753;
+  color: #fff;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+:global([data-theme='dark']) .tag {
+  background: #17805b;
+}
+
+.tools {
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--hair);
+}
+.tool {
+  & + & {
+    border-top: 1px solid var(--hair);
+  }
+  summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 50px;
+    padding: 6px 16px;
+    box-sizing: border-box;
+    border-radius: 16px;
+    cursor: pointer;
+    list-style: none;
+    -webkit-tap-highlight-color: transparent;
+    &::-webkit-details-marker {
+      display: none;
+    }
+    strong {
+      font-size: 15px;
+      font-weight: 500;
+    }
+    svg {
+      flex: none;
+      color: var(--text-secondary);
+      transition: transform 180ms ease-out;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: -2px;
+    }
+  }
+  &[open] summary svg {
+    transform: rotate(180deg);
+  }
+  > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 4px 16px 20px;
+  }
+}
+.copy {
+  position: relative;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: var(--wash);
+  pre {
+    margin: 0;
+    padding: 12px 14px 44px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border-radius: 12px;
+    font-size: 13px;
+    line-height: 1.6;
+    &:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: -2px;
+    }
+  }
+  code {
+    font-family: ui-monospace, 'SF Mono', Menlo, monospace;
+    font-size: inherit;
+    background: none;
+    padding: 0;
+  }
+  button {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    min-height: 30px;
+    padding: 3px 12px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--floating-surface);
+    box-shadow: 0 0 0 1px var(--hair);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    &:active {
+      transform: scale(0.97);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--text-primary);
+      outline-offset: 1px;
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .tool summary:hover {
+    background: var(--wash);
+  }
+}
+@include mobile {
+  .copy {
+    pre {
+      padding-bottom: 56px;
+    }
+    button {
+      min-height: 44px;
+      padding-inline: 18px;
+      border-radius: 11px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool summary svg {
+    transition: none;
+  }
+}

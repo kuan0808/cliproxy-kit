@@ -117,7 +117,7 @@ export function elseText(v: Voice, w: World, p: Policy, model: string, now: numb
  * The entry of the replacement models that decides for `provider:model` or a pattern: its own,
  * else the longest pattern that covers it (`Matches`, plugin/policy/replacement.go).
  */
-function ruleKey(p: Policy, own: string) {
+export function ruleKey(p: Policy, own: string) {
   if (Object.prototype.hasOwnProperty.call(p.fallback_map, own)) return own;
   const fits = Object.keys(p.fallback_map).filter(
     (key) => key.endsWith('*') && own.startsWith(key.slice(0, -1))

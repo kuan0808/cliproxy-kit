@@ -1,0 +1,308 @@
+import { mount, withDom } from './setup/dom';
+
+import { afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
+import { act, createElement } from 'react';
+import type { Policy } from '@/features/quota/accountChoice';
+import { findsBelow } from '@/features/quota/components/settings/finds';
+import type { Goto } from '@/features/quota/components/settings/goto';
+import { Numbers } from '@/features/quota/components/settings/Numbers';
+import { searchText } from '@/features/quota/searchText';
+import { setValue } from '@/features/quota/settingsDraft';
+import { boundsOf, ROWS, stepNumber, typed } from '@/features/quota/settingsFields';
+import type { SettingsState } from '@/features/quota/settingsStore';
+import { voiceOf } from '@/features/quota/settingsWords';
+import i18n from '@/i18n';
+import { account, FABLE, NOW, OPUS, PLAIN, rule, worldWith } from './fixtures/accountChoice';
+import { deskOf, schemaWith, snapshotWith } from './fixtures/settingsDesk';
+
+setDefaultTimeout(30_000);
+withDom();
+
+const { fields } = schemaWith(PLAIN);
+const PATHS = Object.values(ROWS).flat() as string[];
+const FIRST = 'recovery.first_rest_minutes';
+const MOST = 'recovery.max_rest_minutes';
+const FIVE = 'min_five_hour_left_percent';
+const REMIND = 'transfer.remind_below_percent';
+const POLL = 'idle_poll_minutes';
+
+describe('the bounds are the plugin’s own', () => {
+  test('every number of the page is a field of its schema', () => {
+    expect(PATHS.filter((path) => !fields[path])).toEqual([]);
+    expect(fields.context_lengths.unit).toBe('tokens');
+  });
+
+  test.each([
+    // Exclusive at both ends: 0 and 100 themselves are not taken.
+    [FIVE, 0.01, 99.99],
+    ['switching.refill_soon_minutes', 0, 60],
+    ['switching.move_after_idle_hours', 0, 23],
+    ['switching.return_after_idle_hours', 0, 23],
+    ['recovery.retry_window_seconds', 0, 10],
+    ['recovery.rest_window_minutes', 1, 60],
+    [FIRST, 1, 60],
+    [MOST, 5, 60],
+    [REMIND, 0, 50],
+    [POLL, 1, 1440],
+    ['context_lengths', 1, 2147483647],
+  ])('%s: %d to %d', (path, low, high) => {
+    const field = fields[path];
+    expect(boundsOf(path, field, PLAIN)).toMatchObject({ low, high });
+    expect(typed(String(low), path, field, PLAIN)).toEqual({ value: low });
+    expect(typed(String(high), path, field, PLAIN)).toEqual({ value: high });
+    // Too large becomes the most there is.
+    expect(typed(String(high + 1), path, field, PLAIN)).toEqual({ value: high, held: 'most' });
+    if (path !== MOST)
+      expect(typed(String(low - 1), path, field, PLAIN)).toMatchObject({ code: 'out_of_range' });
+    expect('code' in typed('', path, field, PLAIN)).toBe(true);
+    expect('code' in typed('soon', path, field, PLAIN)).toBe(true);
+  });
+
+  test('the two rests stop at each other', () => {
+    expect(typed('3', MOST, fields[MOST], PLAIN)).toEqual({ value: 5, held: 'rest' });
+    expect(typed('0', MOST, fields[MOST], PLAIN)).toMatchObject({ code: 'out_of_range' });
+    const low = setValue(PLAIN, MOST, 20);
+    expect(typed('61', FIRST, fields[FIRST], low)).toEqual({ value: 20, held: 'rest' });
+    expect(stepNumber(FIRST, fields[FIRST], setValue(low, FIRST, 18), 1)).toBe(20);
+    expect(stepNumber(FIRST, fields[FIRST], setValue(low, FIRST, 20), 1)).toBe(20);
+  });
+
+  test('a number is read as people write it', () => {
+    expect(typed('12,5', FIVE, fields[FIVE], PLAIN)).toEqual({ value: 12.5 });
+    expect(typed('200,000', 'context_lengths', fields.context_lengths, PLAIN)).toEqual({
+      value: 200000,
+    });
+    expect(typed('200 000', 'context_lengths', fields.context_lengths, PLAIN)).toEqual({
+      value: 200000,
+    });
+    expect(typed('12.345', FIVE, fields[FIVE], PLAIN)).toMatchObject({ code: 'precision' });
+    expect(typed('7.5', POLL, fields[POLL], PLAIN)).toMatchObject({ code: 'expected_integer' });
+  });
+});
+
+test('plus and minus go in round steps and stop at the last whole number', () => {
+  const step = (path: string, value: number, by: 1 | -1) =>
+    stepNumber(path, fields[path], setValue(PLAIN, path, value), by);
+  expect([step(FIVE, 25, 1), step(FIVE, 25, -1), step(FIVE, 27, 1), step(FIVE, 27, -1)]).toEqual([
+    30, 20, 30, 25,
+  ]);
+  expect([step(FIVE, 95, 1), step(FIVE, 99, 1), step(FIVE, 5, -1), step(FIVE, 1, -1)]).toEqual([
+    99, 99, 1, 1,
+  ]);
+  // Between the last whole number and the bound the way on is closed, not turned round.
+  expect([step(FIVE, 99.5, 1), step(FIVE, 0.5, -1)]).toEqual([99.5, 0.5]);
+  expect([step('switching.move_after_idle_hours', 1, 1), step(MOST, 60, -1)]).toEqual([2, 50]);
+  expect([step(POLL, 1, 1), step(POLL, 5, -1), step(POLL, 1440, 1)]).toEqual([5, 1, 1440]);
+});
+
+describe('on the page', () => {
+  let page: Awaited<ReturnType<typeof mount>> | undefined;
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+  afterEach(() => {
+    page?.unmount();
+    page = undefined;
+  });
+  const text = (el: Element | null | undefined) =>
+    el?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+  const row = (name: string) => document.querySelector(`[data-part="${name}"]`)!;
+  const field = (path: string) => {
+    const at = [...document.querySelectorAll<HTMLElement>('[data-field]')];
+    return at.find((el) => el.dataset.field === path)!;
+  };
+  const input = (path: string) => field(path).querySelector('input')!;
+  const helpOf = (path: string) =>
+    text(document.getElementById(input(path).getAttribute('aria-describedby') ?? ''));
+  const wait = (ms: number) => act(() => Bun.sleep(ms));
+
+  async function open(
+    p: Policy = PLAIN,
+    {
+      at,
+      goto = null,
+      sizes,
+      options,
+    }: {
+      at?: string;
+      goto?: Goto | null;
+      sizes?: Record<string, number>;
+      options?: Record<string, boolean>;
+    } = {}
+  ) {
+    const desk = deskOf(p, worldWith([account('a')]), { schema: schemaWith(p, { options }) });
+    page = await mount(
+      createElement(Numbers, {
+        store: desk.store,
+        snapshot: snapshotWith({}, { sizes }),
+        now: NOW,
+        goto,
+        onArrive: () => {},
+        onGo: () => {},
+      })
+    );
+    if (at) await page.run(() => row(at).querySelector('button')!.click());
+    return desk;
+  }
+  /**
+   * Types it and leaves the field. Under happy-dom React finds no `oninput`, so it reads a change on
+   * the focused field's keyup instead.
+   */
+  const type = async (path: string, value: string) => {
+    const el = input(path);
+    await page!.run(() => el.focus());
+    await page!.run(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new Event('keyup', { bubbles: true }));
+    });
+    await page!.run(() => el.blur());
+  };
+  const press = (path: string, name: string) =>
+    page!.run(() =>
+      [...field(path).querySelectorAll('button')]
+        .find((el) => (el.getAttribute('aria-label') ?? text(el)).startsWith(name))!
+        .click()
+    );
+
+  test('each row says what it does now', async () => {
+    await open();
+    const rows = [...document.querySelectorAll('li')].map(text);
+    expect(rows).toEqual([
+      'When 5-hour quota is lowBelow 25%, goes last',
+      'Change accounts after a session idles1 hour',
+      'Accounts that keep failingRest for 5 minutes',
+      'Remind when all quota is lowNo reminder',
+      'How often quota is updatedEvery 10 minutes',
+      'Context size of a modelBuilt in',
+    ]);
+    expect(document.querySelector('[data-changed]')).toBeNull();
+  });
+
+  test('plus and minus count at once, and one press goes back to the default', async () => {
+    const { policy, changes } = await open(PLAIN, { at: 'low' });
+    await press(FIVE, 'More');
+    expect(policy().min_five_hour_left_percent).toBe(30);
+    expect(text(row('low'))).toContain('Below 30%');
+    expect(row('low').querySelector('[data-changed]')).not.toBeNull();
+    await press(FIVE, 'Back to 25%');
+    expect(policy()).toEqual(PLAIN);
+    // The button has gone, and the focus is not lost with it.
+    expect(document.activeElement).toBe(input(FIVE));
+    expect(changes).toHaveLength(2);
+  });
+
+  test('a typed number counts when the field is left', async () => {
+    const { policy, changes } = await open(PLAIN, { at: 'poll' });
+    await type(POLL, '40');
+    expect(policy().idle_poll_minutes).toBe(40);
+    expect(helpOf(POLL)).toContain('Above 25 minutes, extra usage may be unable to pay');
+    await type(POLL, '40');
+    expect(changes).toHaveLength(1);
+  });
+
+  test('past the most it stops there and says so; a value that cannot be writes nothing', async () => {
+    const { policy, changes } = await open(PLAIN, { at: 'low' });
+    const soon = 'switching.refill_soon_minutes';
+    await type(soon, '500');
+    expect([policy().switching.refill_soon_minutes, helpOf(soon)]).toEqual([
+      60,
+      '60\u00a0minutes at most.'.replace('\u00a0', ' '),
+    ]);
+    expect(input(soon).getAttribute('aria-invalid')).toBeNull();
+    for (const [value, why] of [
+      ['-5', 'Out of range'],
+      ['', ''],
+      ['soon', ''],
+    ]) {
+      await type(soon, value);
+      expect(input(soon).value).toBe('60');
+      expect(input(soon).getAttribute('aria-invalid')).toBe('true');
+      expect(helpOf(soon).length).toBeGreaterThan(why.length);
+    }
+    expect(changes).toHaveLength(1);
+  });
+
+  test('0 says what it means', async () => {
+    await open(setValue(PLAIN, 'switching.move_after_idle_hours', 0), { at: 'idle' });
+    expect(helpOf('switching.move_after_idle_hours')).toBe(
+      i18n.t('quota_settings.field_move_after_idle_hours_off')
+    );
+    expect(text(row('idle'))).toContain('Never');
+  });
+
+  test('the rests say when one stops at the other', async () => {
+    const { policy } = await open(setValue(PLAIN, MOST, 20), { at: 'fail' });
+    await type(FIRST, '30');
+    expect(policy().recovery.first_rest_minutes).toBe(20);
+    expect(helpOf(FIRST)).toBe(
+      i18n.t('quota_settings.error_above_max_rest', { max: '20\u00a0minutes' }).replace(/\s/g, ' ')
+    );
+  });
+
+  test('the reminder works only with "Asks first"', async () => {
+    await open({ ...PLAIN, transfer: { mode: 'off', remind_below_percent: 0 } }, { at: 'remind' });
+    expect(input(REMIND).disabled).toBe(true);
+    expect(helpOf(REMIND)).toBe(i18n.t('quota_settings.error_incompatible_mode'));
+    expect([...field(REMIND).querySelectorAll('button')].every((el) => el.disabled)).toBe(true);
+    page!.unmount();
+    await open(PLAIN, { at: 'remind' });
+    expect(helpOf(REMIND)).toContain('No reminder now.');
+    page!.unmount();
+    await open(PLAIN, { options: { [REMIND]: false } });
+    expect(row('remind')).toBeNull();
+  });
+
+  test('sizes: his own, the built-in one in grey, none known, and one the proxy no longer has', async () => {
+    const p = { ...PLAIN, context_lengths: { 'claude-old-1': 100000 } };
+    const { policy } = await open(p, { at: 'size', sizes: { [FABLE]: 1000000 } });
+    expect(text(row('size'))).toContain('1 of your own');
+    expect([input(FABLE).placeholder, input(OPUS).placeholder]).toEqual(['1,000,000', 'Unknown']);
+    expect(input('claude-old-1').value).toBe('100,000');
+    await type(FABLE, '200,000');
+    expect(policy().context_lengths).toEqual({ 'claude-old-1': 100000, [FABLE]: 200000 });
+    await type(FABLE, '0');
+    expect(input(FABLE).value).toBe('200,000');
+    expect(input(FABLE).getAttribute('aria-invalid')).toBe('true');
+    await type(FABLE, '');
+    expect(policy().context_lengths).toEqual({ 'claude-old-1': 100000 });
+  });
+
+  test('without the built-in sizes nothing is said about them', async () => {
+    await open(PLAIN, { at: 'size' });
+    expect(input(FABLE).placeholder).toBe('');
+    expect(document.querySelector('dialog')!.textContent).not.toContain('Grey is');
+  });
+
+  test('a found number opens its panel with the focus in the field', async () => {
+    await open(PLAIN, { goto: { part: 'fail', field: MOST } });
+    await wait(60);
+    expect(document.activeElement).toBe(input(MOST));
+  });
+
+  test('the search knows every number by its name, its help and its unit, and the other parts', () => {
+    const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
+    const p = { ...PLAIN, claude_extra_usage: [rule('a')] };
+    const state = deskOf(p, worldWith([account('a', { extra })])).store.get();
+    const v = voiceOf(i18n.t, 'en', NOW);
+    const find = (query: string, of: SettingsState = state) =>
+      findsBelow(v, of).filter(({ label, place, more }) =>
+        searchText(`${label} ${place} ${more}`).includes(searchText(query))
+      );
+    const numbers = findsBelow(v, state).filter(
+      ({ to }) => to !== 'help' && 'field' in to && to.field
+    );
+    expect(numbers.map(({ to }) => (to as { field: string }).field)).toEqual(PATHS);
+    expect(find('doubles the rest')[0]).toMatchObject({
+      to: { part: 'fail', field: MOST },
+      place: 'Accounts that keep failing',
+      value: '60\u00a0minutes',
+    });
+    expect(find('billing')[0]).toMatchObject({ to: { part: 'extra' }, value: 'a••• pays' });
+    expect(find('runs out')[0].to).toEqual({ part: 'models' });
+    expect(find('long session')[0].to).toEqual({ part: 'size' });
+    expect(find('gemini cli').map((hit) => hit.to)).toEqual(['help']);
+    // Help is found while the settings cannot be read.
+    const none = { ...state, policy: null, schema: null };
+    expect(find('', none).map((hit) => hit.to)).toEqual(['help', 'help']);
+  });
+});

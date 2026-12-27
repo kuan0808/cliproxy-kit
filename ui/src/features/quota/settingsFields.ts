@@ -35,6 +35,105 @@ export const LIMIT_CARDS = [
   },
 ] as const;
 
+/** The quiet rows of the page, each with the numbers its panel holds. */
+export const ROWS = {
+  low: ['min_five_hour_left_percent', 'switching.refill_soon_minutes'],
+  idle: ['switching.move_after_idle_hours', 'switching.return_after_idle_hours'],
+  fail: [
+    'recovery.retry_window_seconds',
+    'recovery.rest_window_minutes',
+    'recovery.first_rest_minutes',
+    'recovery.max_rest_minutes',
+  ],
+  remind: ['transfer.remind_below_percent'],
+  poll: ['idle_poll_minutes'],
+  size: [],
+} as const satisfies Record<string, readonly string[]>;
+export type RowKey = keyof typeof ROWS;
+export const ROW_KEYS = Object.keys(ROWS) as RowKey[];
+
+const FIRST_REST = 'recovery.first_rest_minutes';
+const MAX_REST = 'recovery.max_rest_minutes';
+
+/**
+ * The least and the most a number can be: the schema's own bounds, the nearest value the plugin
+ * takes where a bound itself is not one, and for the pair of rests the other of the two.
+ */
+export function boundsOf(path: string, field: QuotaPilotPolicyField, policy: Effective) {
+  const decimals = field.step < 1 ? Math.round(-Math.log10(field.step)) : 0;
+  const near = (value: number) => Number(value.toFixed(decimals));
+  const low = field.min ?? (field.above === null ? -Infinity : near(field.above + field.step));
+  const high = field.max ?? (field.below === null ? Infinity : near(field.below - field.step));
+  const { first_rest_minutes: first, max_rest_minutes: most } = policy.recovery;
+  return {
+    low: path === MAX_REST ? Math.max(low, first) : low,
+    high: path === FIRST_REST ? Math.min(high, most) : high,
+    /** Which end is the other rest's and not the field's own. */
+    pair:
+      path === MAX_REST && first > low
+        ? 'low'
+        : path === FIRST_REST && most < high
+          ? 'high'
+          : (null as 'low' | 'high' | null),
+  };
+}
+
+/** How far plus and minus go. */
+const strideOf = (path: string, unit: string) =>
+  path === MAX_REST ? 10 : unit === 'hours' ? 1 : 5;
+
+/** The next whole step up or down, which stops at the last whole number there is. */
+export function stepNumber(
+  path: string,
+  field: QuotaPilotPolicyField,
+  policy: Effective,
+  by: 1 | -1
+): number {
+  const value = Number(drafts.valueAt(policy, path));
+  const { low, high } = boundsOf(path, field, policy);
+  const stride = strideOf(path, field.unit);
+  const next =
+    by > 0 ? (Math.floor(value / stride) + 1) * stride : (Math.ceil(value / stride) - 1) * stride;
+  const inside = Math.min(Math.floor(high), Math.max(Math.ceil(low), next));
+  // From between the last whole number and the bound there is no step in that direction.
+  return by > 0 ? Math.max(value, inside) : Math.min(value, inside);
+}
+
+/** A typed number as the plugin would read it, without the marks people write into long ones. */
+const typedNumber = (text: string, whole: boolean) => {
+  const plain = text.replace(/[\s\u00a0\u202f]/g, '');
+  return drafts.fromText(
+    whole && /^\d{1,3}([.,]\d{3})+$/.test(plain)
+      ? plain.replace(/[.,]/g, '')
+      : plain.replace(',', '.')
+  );
+};
+
+/**
+ * What a typed number becomes. `held`: it was past the most and stops there, or at the other rest.
+ * With `code`, the plugin's word for what is wrong, nothing is written.
+ */
+export function typed(
+  text: string,
+  path: string,
+  field: QuotaPilotPolicyField,
+  policy: Effective
+): { value: number; held?: 'most' | 'rest' } | { code: string; value: drafts.FieldValue } {
+  const whole = field.step >= 1;
+  const value = typedNumber(text, whole);
+  if (typeof value !== 'number')
+    return { code: whole && value !== null ? 'expected_integer' : 'expected_number', value };
+  const { low, high, pair } = boundsOf(path, field, policy);
+  if (value > high) return { value: high, held: pair === 'high' ? 'rest' : 'most' };
+  if (value < low && !(pair === 'low' && value >= (field.min ?? low)))
+    return { code: 'out_of_range', value };
+  if (whole && !Number.isInteger(value)) return { code: 'expected_integer', value };
+  if (value < low) return { value: low, held: 'rest' };
+  if (Number(value.toFixed(Math.round(-Math.log10(field.step)))) !== value)
+    return { code: 'precision', value };
+  return { value };
+}
+
 /** Every field the section holds, in its order: the shared timings, then the context limit. */
 export const LIMIT_FIELDS: string[] = [
   ...LIMIT_CARDS.flatMap((card) => [...card.fields]),

@@ -159,3 +159,27 @@ export const GEMINI_ENV = [
   'GOOGLE_GEMINI_BASE_URL="<proxy address>"',
   'GEMINI_API_KEY="<client key>"',
 ].join('\n');
+
+/** What a command takes as the reader's own address and key: never filled in by the page. */
+export const poolKeys = (address: string, key: string) =>
+  `export QUOTA_POOL_URL='${address}'\nexport QUOTA_POOL_KEY='${key}'`;
+export const geminiEnv = (address: string, key: string) =>
+  GEMINI_ENV.replace('<proxy address>', address).replace('<client key>', key);
+
+export const POOL_ASK = 'quota-pool --model claude-fable-5-2 --floor 25';
+
+/** As docs/clients.md has them. Each file is checked before it is unpacked. */
+export const SESSION_INSTALL = [
+  'p=darwin_arm64',
+  'release=https://github.com/kuan0808/cliproxy-kit/releases/latest',
+  'file=quota-session_$p.tar.gz',
+  'curl -fsSLo "$file" "$release/download/$file" &&',
+  '  curl -fsSLo checksums.txt "$release/download/checksums.txt" &&',
+  `  awk -v file="$file" '$2 == file { print }' checksums.txt > archive.sha256 &&`,
+  '  shasum -a 256 -c archive.sha256 &&',
+  '  tar -xzf "$file" && quota-session/setup install --link',
+].join('\n');
+const SESSION_SETUP =
+  '"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup"';
+export const SESSION_CODEX = `${SESSION_SETUP} install --codex`;
+export const SESSION_REMOVE = `${SESSION_SETUP} remove --codex`;

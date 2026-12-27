@@ -373,7 +373,7 @@ export const pays = (w: World, p: Policy, rule: PayerRule, now: number) =>
  * The order accounts pay in: the account order itself, whoever can serve. In his own list the ones
  * not listed follow by credential.
  */
-function payOrder(w: World, p: Policy): AccountFacts[] {
+export function payOrder(w: World, p: Policy): AccountFacts[] {
   const { by } = orderOf(p, 'claude');
   const list = listOf(p, 'claude');
   const place = (a: AccountFacts) => {

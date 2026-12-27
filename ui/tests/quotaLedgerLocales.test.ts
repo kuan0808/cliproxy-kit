@@ -13,6 +13,8 @@ const SECTIONS = [
   'quota_pilot',
   'quota_ledger',
   'quota_usage',
+  'quota_rules',
+  'quota_help',
   'quota_forecast',
   'quota_choice',
   'quota_settings',
