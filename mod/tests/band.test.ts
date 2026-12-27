@@ -2565,7 +2565,7 @@ describe('the live rows', () => {
     const stop = { code: 'all_resting', reason: '', provider: 'claude', model: 'claude-opus-5-5', retry_at: iso(H), qualified: false }
     const reminder = {
       episode: 'low', provider: 'claude', model: 'claude-opus-5-5', window: '5h', remaining: 0.08,
-      reset_at: iso(H), observed_at: iso(-60_000), valid_until: iso(H),
+      below_percent: 10, reset_at: iso(H), observed_at: iso(-60_000), valid_until: iso(H),
     }
     const facts = (model: string, over: Partial<Snap>, cached = {}) => bandFacts({
       snap: { ...SNAP, ...over }, bandError: null, now: NOW, sess: { ...SESSION, model },
@@ -3189,7 +3189,7 @@ describe('a notice and the warnings', () => {
         snap: SNAP, bandError: null, now: NOW, sess: { ...SESSION, clientLocale: locale }, cache, ui, models: [], working: false,
         settings: settingsOf({}), live: { step: null, skew: 0 },
       }
-      const busy = { key: 'notice', tone: 'info', title: 'x'.repeat(40), detail: '', short: 'brief', acts: [], busy: true } as const
+      const busy = { key: 'notice', tone: 'info', title: 'x'.repeat(40), detail: '', short: 'brief', acts: [] as never[], busy: true } as const
       const facts = { ...bandFacts(i, act), top: busy, under: null, extra: null }
       const texts = { terminal: [] as string[], desktop: [] as string[] }
       const room = { terminal: 4 + 2 + 40 + 2, desktop: 6 + 40 + 2 }

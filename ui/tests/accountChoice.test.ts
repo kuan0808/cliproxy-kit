@@ -610,7 +610,7 @@ function* numbers(seed: number) {
 test('600 random presses: nobody who is off serves, and the way back is the way there', () => {
   const random = numbers(20261223);
   const next = () => random.next().value as number;
-  const pick = <T,>(from: T[]) => from[Math.floor(next() * from.length)];
+  const pick = <T>(from: T[]) => from[Math.floor(next() * from.length)];
   const names = [...'abcdefgh'];
   const troubles: Partial<AccountFacts>[] = [
     {},
