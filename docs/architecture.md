@@ -2402,8 +2402,8 @@ root:
    them to it as the host's reload does. Its readings age like real ones: restart it before
    shooting Settings after about ten minutes.
 3. `LAB_OUT=<that folder> bun scripts/dev/serve-lab.ts` serves the page and reports.
-   With `LAB_API=http://127.0.0.1:18442` the stand-in answers schema, validation, preview
-   and live snapshot requests. Use `LAB_CONFIG=<synthetic YAML file>` to exercise a scoped
+   With `LAB_API=http://127.0.0.1:18442` the stand-in answers schema, validation, preview, client
+   list and live snapshot requests. Use `LAB_CONFIG=<synthetic YAML file>` to exercise a scoped
    save, strong ETag and reload after `LAB_RELOAD_MS` (1500 by default). Set `LAB_REJECT=1`
    to test the rejection display with an out-of-range interval, `LAB_FAIL=1` to refuse the first
    save, and `LAB_MEANWHILE=<file>` to have another page write that file just before it. A change of

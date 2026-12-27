@@ -1,5 +1,5 @@
 # Eight accounts, one left out.
-lab: { accounts: [ada, bo, cy, dee, gil, hal, eve, fay] }
+lab: { clients: 2, accounts: [ada, bo, cy, dee, gil, hal, eve, fay] }
 policy:
   fallback_map:
     "claude:claude-fable-5-2":

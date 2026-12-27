@@ -60,6 +60,7 @@ type labScene struct {
 		UsedUp   map[string]string `yaml:"used_up"`  // by name: 5h, 7d or fable
 		Disabled []string          `yaml:"disabled"` // on the proxy
 		Removed  []string          `yaml:"removed"`  // signed in once, gone now
+		Clients  int               `yaml:"clients"`  // client keys that have used Claude; one without a number
 	} `yaml:"lab"`
 	Policy    yaml.Node `yaml:"policy"`
 	Meanwhile yaml.Node `yaml:"meanwhile"` // the policy another page writes just before this one's first write
@@ -106,7 +107,15 @@ func TestStandInLab(t *testing.T) {
 
 	now := time.Now().Truncate(time.Minute)
 	const fableM, gptM = "claude-fable-5-2", "gpt-6.2-sol"
-	lab := fillStandIn(t, now, readScene(t, os.Getenv("LAB_SCENE")))
+	scene := readScene(t, os.Getenv("LAB_SCENE"))
+	// The clients a payment can be allowed for: made-up names, bound to nothing.
+	clients := &core.SavedSelectors{}
+	for i := range max(1, scene.Lab.Clients) {
+		clients.Entries = append(clients.Entries, core.SavedSelector{Selector: fmt.Sprintf("sel-%024x", i+1),
+			ScopeHash: fmt.Sprintf("%064x", i+1), Last: now.Add(-time.Duration(i*50+2) * time.Minute)})
+	}
+	state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Selectors: clients})
+	lab := fillStandIn(t, now, scene)
 	accounts, sessions, held, google := lab.accounts, lab.sessions, lab.held, lab.google
 	// Each as a whole made-up config.yaml, for serve-lab.ts (LAB_CONFIG, LAB_MEANWHILE).
 	for name, settings := range map[string][]byte{"config.yaml": lab.settings, "meanwhile.yaml": lab.meanwhile} {

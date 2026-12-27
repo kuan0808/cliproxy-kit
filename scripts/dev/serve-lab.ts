@@ -27,7 +27,7 @@ const configFile = process.env.LAB_CONFIG;
 const serverId = process.env.LAB_SERVER ?? 'lab-server';
 const reloadMs = Number(process.env.LAB_RELOAD_MS ?? 1500);
 const SETTINGS = '/v8/management/config/plugins/configs/quota-pilot';
-const operations = ['schema', 'validate', 'preview'].map(
+const operations = ['schema', 'validate', 'preview', 'selectors'].map(
   (name) => `/v0/management/quota-pilot/${name}`
 );
 
