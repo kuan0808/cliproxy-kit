@@ -114,6 +114,8 @@ export function moveWhy(
         cause.reason === 'disabled' ? 'quota_usage.event_disabled' : 'quota_usage.event_removed',
         { from }
       );
+    case 'choice':
+      return t('quota_usage.event_not_in_use', { from });
     case 'left-out':
       // The proxy's cooldown after the account's own last refusal, from any session, when recent.
       return cause.status

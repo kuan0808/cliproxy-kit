@@ -2750,6 +2750,7 @@ test('a localized move names the account it left beside the reason, wide and nar
     { switch: { kind: 'quota', cause: { reason: 'weekly quota used up' } }, said: { 'zh-TW': 'd••• 額度已用完', 'zh-CN': 'd••• 额度已用完', ru: 'd••• квота исчерпана' } },
     { switch: { kind: 'sign-in', cause: { kind: 'sign-in', status: 401, count: 1 } }, said: { 'zh-TW': 'd••• 登入遭拒', 'zh-CN': 'd••• 登录被拒', ru: 'd••• вход отклонён' } },
     { switch: { kind: 'model', cause: { kind: 'model', status: 404, model: 'claude-opus-5-5' } }, said: { 'zh-TW': 'd••• opus-5-5 無法使用', 'zh-CN': 'd••• opus-5-5 不可用', ru: 'd••• opus-5-5 недоступен' } },
+    { switch: { kind: 'choice', cause: { reason: 'not in use' } }, said: { 'zh-TW': 'd••• 先不用', 'zh-CN': 'd••• 先不用', ru: 'd••• пока не используется' } },
     { switch: { kind: 'gone', cause: { reason: 'disabled' } }, said: { 'zh-TW': 'd••• 已停用', 'zh-CN': 'd••• 已停用', ru: 'd••• отключён' } },
     { switch: { kind: 'gone', cause: { reason: 'removed' } }, removed: true, said: { 'zh-TW': '原帳號已移除', 'zh-CN': '原账号已移除', ru: 'прежний аккаунт удалён' } },
     {

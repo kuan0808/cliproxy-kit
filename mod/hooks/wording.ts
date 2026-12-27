@@ -39,6 +39,7 @@ function localizedMove(sw: SnapSwitch, from: string, now: number, locale: Locale
     case 'quota': return said(accountLeft(t('Quota used up')))
     case 'model': return said(accountLeft(c.model ? `${c.model.replace(/^claude-/, '')} ${t('unavailable')}` : t('this model unavailable')))
     case 'sign-in': return said(accountLeft(t('Sign-in refused')))
+    case 'choice': return said(joined(t('{0} not used for now', from)))
     case 'gone': return said(accountLeft(t(c.reason === 'disabled' ? 'disabled' : 'removed')))
   }
   const left = sw.kind === 'rest' ? Date.parse(c.until ?? '') - now : 0
@@ -98,6 +99,8 @@ export function moveWhy(sw: SnapSwitch, from: string, now: number, locale: Local
       return said(`${from} quota used up`)
     case 'idle':
       return said('moved while idle')
+    case 'choice':
+      return said(`${from} not used for now`)
     case 'gone':
       return said(c.reason === 'disabled' ? `${from} is disabled` : `${from} was removed`)
     case 'sign-in':

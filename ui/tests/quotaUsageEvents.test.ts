@@ -438,6 +438,16 @@ const KINDS: [string, QuotaPilotUsageEvent[], Record<(typeof LOCALES)[number], s
     },
   ],
   [
+    'move: not in use',
+    [moved('choice', { reason: 'not in use' })],
+    {
+      en: 'switched to k•••: d••• is not used for now',
+      'zh-TW': '切換到 k•••：d••• 先不用',
+      'zh-CN': '切换到 k•••：d••• 先不用',
+      ru: 'переключено на k•••: d••• пока не используется',
+    },
+  ],
+  [
     'move: disabled',
     [moved('gone', { reason: 'disabled' })],
     {

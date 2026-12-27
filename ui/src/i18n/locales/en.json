@@ -429,6 +429,7 @@
     "event_idle_only": "moved while idle",
     "event_removed": "{{from}} was removed",
     "event_disabled": "{{from}} is disabled",
+    "event_not_in_use": "{{from}} is not used for now",
     "origin_claude_desktop": "Claude Desktop",
     "source_auto": "Automated",
     "source_device": "Other device",

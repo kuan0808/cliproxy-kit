@@ -463,6 +463,7 @@
     "event_idle_only": "во время простоя",
     "event_removed": "{{from}} удалён",
     "event_disabled": "{{from}} отключён",
+    "event_not_in_use": "{{from}} пока не используется",
     "origin_claude_desktop": "Claude Desktop",
     "source_auto": "Авто",
     "source_device": "Другое устройство",

@@ -45,6 +45,7 @@ export const moves: { name: string; switch: Omit<SnapSwitch, 'from' | 'to' | 'at
   { name: 'no failure seen', switch: { kind: 'left-out' }, why: 'the proxy did not offer d•••', short: 'the proxy did not offer d•••' },
   { name: 'used up', switch: { kind: 'quota', cause: { reason: 'weekly quota used up' } }, why: 'd••• quota used up', short: 'd••• quota used up' },
   { name: 'an idle move', switch: { kind: 'idle', cause: { reason: '5-hour quota low' } }, why: 'moved while idle', short: 'moved while idle' },
+  { name: 'an account that is not in use any more', switch: { kind: 'choice', cause: { reason: 'not in use' } }, why: 'd••• not used for now', short: 'd••• not used for now' },
   { name: 'a removed account', switch: { kind: 'gone', cause: { reason: 'removed' } }, why: 'd••• was removed', short: 'd••• was removed' },
   { name: 'a disabled account', switch: { kind: 'gone', cause: { reason: 'disabled' } }, why: 'd••• is disabled', short: 'd••• is disabled' },
   { name: 'two 529s, and it rests', switch: { kind: 'rest', cause: { kind: 'overloaded', status: 529, wait_ms: 900, count: 2 } }, until_in: 300_000, why: 'd••• was busy twice; resting, back in 5m', short: 'd••• resting' },
