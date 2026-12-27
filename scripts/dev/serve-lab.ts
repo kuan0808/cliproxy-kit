@@ -2,7 +2,12 @@
 // LAB_API supplies the live plugin operations. LAB_CONFIG names a made-up
 // YAML document for testing writes, reload delays and rejected reloads.
 // LAB_OUT=<dir> LAB_API=http://127.0.0.1:18442 LAB_CONFIG=<file>
-// [LAB_RELOAD_MS=1500] [LAB_REJECT=1] [PORT=18441] bun scripts/dev/serve-lab.ts
+// [LAB_RELOAD_MS=1500] [LAB_REJECT=1] [LAB_FAIL=1] [LAB_MEANWHILE=<file>] [PORT=18441]
+// bun scripts/dev/serve-lab.ts
+// LAB_FAIL answers the first write with an error. LAB_MEANWHILE is a whole LAB_CONFIG document that
+// another page writes just before this one's first write. A change by hand to LAB_CONFIG is taken up too.
+import { watch } from 'node:fs';
+
 const out = process.env.LAB_OUT;
 if (!out) throw new Error('LAB_OUT names the folder plugin/standin_lab_test.go wrote');
 const page = `${import.meta.dir}/../../plugin/page/index.html`;
@@ -85,6 +90,8 @@ async function route(req: Request): Promise<Response> {
     return new Response('{"error":"not in this stand-in"}', { status: 404 });
   return new Response(Bun.file(page), { headers: { 'content-type': 'text/html' } });
 }
+let failing = process.env.LAB_FAIL === '1';
+let meanwhile = process.env.LAB_MEANWHILE;
 type Doc = { plugins?: { configs?: Record<string, Record<string, unknown>> } };
 const fileNow = async () => {
   const text = await Bun.file(configFile!).text();
@@ -103,13 +110,21 @@ async function hostConfig(req: Request, at: 'settings' | 'policy'): Promise<Resp
     return Response.json(settings ?? {}, { headers: tagged });
   }
   if (req.method !== 'PUT' || at !== 'policy') return Response.json({ error: 'not_found' }, { status: 404 });
+  if (failing) {
+    failing = false;
+    return Response.json({ error: 'write failed' }, { status: 500, headers: tagged });
+  }
+  if (meanwhile) {
+    await Bun.write(configFile!, await Bun.file(meanwhile).text());
+    meanwhile = undefined;
+    return Response.json({ error: 'precondition_failed' }, { status: 412, headers: tagged });
+  }
   if (req.headers.has('If-Match') && req.headers.get('If-Match') !== tag)
     return Response.json({ error: 'precondition_failed' }, { status: 412, headers: tagged });
   const value = await req.json();
   const configs = ((doc.plugins ??= {}).configs ??= {});
   (configs['quota-pilot'] ??= {}).policy = value;
   await Bun.write(configFile!, Bun.YAML.stringify(doc, null, 2));
-  setTimeout(() => void deliver(true), reloadMs);
   const written = await fileNow();
   return Response.json(
     { status: 'ok', 'config-version': 8, 'server-id': serverId },
@@ -134,6 +149,14 @@ async function deliver(written = false) {
   // As JSON, which is YAML too: Bun's YAML drops the quotes around a time, and the proxy keeps them.
   await fetch(`${api}/lab/reconfigure`, { method: 'POST', body: JSON.stringify(settings) });
 }
-if (configFile) await deliver();
+if (configFile) {
+  await deliver();
+  // As the host watches its file: one reload after the last of several changes.
+  let soon: Timer | undefined;
+  watch(configFile, () => {
+    clearTimeout(soon);
+    soon = setTimeout(() => void deliver(true), reloadMs);
+  });
+}
 
 console.log(`lab stand-in page at ${server.url}`);

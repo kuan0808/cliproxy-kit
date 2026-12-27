@@ -1,3 +1,7 @@
 # One account in all.
 lab: { accounts: [ada] }
-policy: {}
+policy:
+  fallback_map:
+    "claude:claude-fable-5-2":
+      - { provider: claude, model: claude-opus-5-5, mode: auto }
+      - { provider: codex, model: gpt-6.3-astra, mode: ask }

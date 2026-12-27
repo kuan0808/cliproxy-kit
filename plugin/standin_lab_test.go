@@ -61,7 +61,8 @@ type labScene struct {
 		Disabled []string          `yaml:"disabled"` // on the proxy
 		Removed  []string          `yaml:"removed"`  // signed in once, gone now
 	} `yaml:"lab"`
-	Policy yaml.Node `yaml:"policy"`
+	Policy    yaml.Node `yaml:"policy"`
+	Meanwhile yaml.Node `yaml:"meanwhile"` // the policy another page writes just before this one's first write
 }
 
 // readScene reads LAB_SCENE's file, the empty scene without a name.
@@ -87,7 +88,8 @@ type standIn struct {
 	held     []core.CredInfo
 	served   []core.Registered
 	google   []string
-	settings []byte // the plugin settings of the scene, with its names filled in
+	// The plugin settings of the scene and those another page writes meanwhile, with their names filled in.
+	settings, meanwhile []byte
 }
 
 func TestStandInLab(t *testing.T) {
@@ -106,14 +108,17 @@ func TestStandInLab(t *testing.T) {
 	const fableM, gptM = "claude-fable-5-2", "gpt-6.2-sol"
 	lab := fillStandIn(t, now, readScene(t, os.Getenv("LAB_SCENE")))
 	accounts, sessions, held, google := lab.accounts, lab.sessions, lab.held, lab.google
-	if lab.settings != nil {
-		// The whole made-up config.yaml, for serve-lab.ts (LAB_CONFIG).
+	// Each as a whole made-up config.yaml, for serve-lab.ts (LAB_CONFIG, LAB_MEANWHILE).
+	for name, settings := range map[string][]byte{"config.yaml": lab.settings, "meanwhile.yaml": lab.meanwhile} {
+		if settings == nil {
+			continue
+		}
 		var doc map[string]any
-		if err := yaml.Unmarshal(lab.settings, &doc); err != nil {
+		if err := yaml.Unmarshal(settings, &doc); err != nil {
 			t.Fatal(err)
 		}
 		raw, _ := yaml.Marshal(map[string]any{"plugins": map[string]any{"configs": map[string]any{"quota-pilot": doc}}})
-		if err := os.WriteFile(filepath.Join(out, "config.yaml"), raw, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(out, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -409,16 +414,21 @@ func fillStandIn(t *testing.T, now time.Time, scene labScene) standIn {
 		}
 		state.UpdateInventory(held)
 	}
-	var settings []byte
-	if !scene.Policy.IsZero() {
-		for _, a := range accounts {
-			named = append(named, "reset_"+a.name(), now.Add(a.next).UTC().Format(time.RFC3339))
+	for _, a := range accounts {
+		named = append(named, "reset_"+a.name(), now.Add(a.next).UTC().Format(time.RFC3339))
+	}
+	filled := func(policy *yaml.Node) []byte {
+		if policy.IsZero() {
+			return nil
 		}
-		raw, err := yaml.Marshal(map[string]any{"policy": &scene.Policy})
+		raw, err := yaml.Marshal(map[string]any{"policy": policy})
 		if err != nil {
 			t.Fatal(err)
 		}
-		settings = []byte(strings.NewReplacer(named...).Replace(string(raw)))
+		return []byte(strings.NewReplacer(named...).Replace(string(raw)))
+	}
+	settings := filled(&scene.Policy)
+	if settings != nil {
 		load(t, string(settings))
 	}
 
@@ -573,5 +583,5 @@ func fillStandIn(t *testing.T, now time.Time, scene labScene) standIn {
 		}
 		state.SetPlan(a.id, a.provider, a.plan)
 	}
-	return standIn{accounts: accounts, sessions: sessions, held: held, served: served, google: google, settings: settings}
+	return standIn{accounts: accounts, sessions: sessions, held: held, served: served, google: google, settings: settings, meanwhile: filled(&scene.Meanwhile)}
 }

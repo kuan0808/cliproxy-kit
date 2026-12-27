@@ -2386,7 +2386,12 @@ root:
    Codex accounts also read a 30-day limit, one model's own week and credits.
    Grep the folder for any identity outside `@example.com` before going on.
    Each stand-in account has a verified identity, so the model snapshots carry account references.
-   `LAB_POLICY=<file>` loads a plugin stanza. `LAB_REST=claude` (or `codex`) rests every held account of that
+   `LAB_SCENE=<name>` holds the accounts and the policy of one scene of the settings page, from
+   `plugin/testdata/scenes/`: `normal`, `eight` accounts, one off `until` its reset, those in use used
+   up (`out`, and `filling` when others take over), `none` in use, the `odd` states, `one` account,
+   `empty`, and one changed `elsewhere`. It writes the scene's `config.yaml`, and for `elsewhere` a
+   `meanwhile.yaml`, into the folder.
+   `LAB_POLICY=<file>` loads a plugin stanza instead. `LAB_REST=claude` (or `codex`) rests every held account of that
    provider after two failures a minute ago, to see the page when all of them rest.
    `LAB_GOOGLE=1` adds made-up sign-ins of the six Google products (two API keys sharing one
    project, one not in the model list, the others with no project) and their attempts, failures
@@ -2400,7 +2405,9 @@ root:
    With `LAB_API=http://127.0.0.1:18442` the stand-in answers schema, validation, preview
    and live snapshot requests. Use `LAB_CONFIG=<synthetic YAML file>` to exercise a scoped
    save, strong ETag and reload after `LAB_RELOAD_MS` (1500 by default). Set `LAB_REJECT=1`
-   to test the rejection display with an out-of-range interval.
+   to test the rejection display with an out-of-range interval, `LAB_FAIL=1` to refuse the first
+   save, and `LAB_MEANWHILE=<file>` to have another page write that file just before it. A change of
+   the file by hand is reloaded too.
 4. Open it in a browser 540 CSS px wide and 1700 high at device scale 2, with `localStorage`
    `quota-pilot.uiState` set to the view and tab (`{"view":"usage","tab":"claude"}`, `ledger` with
    `all`, `forecast` and `settings` with `claude`), `cli-proxy-language` to
