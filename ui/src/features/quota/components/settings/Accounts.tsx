@@ -268,8 +268,12 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
   };
 
   /** The row in the hand covers the words around it, so it says itself what pulling on would do. */
-  const handText = (i: number) => {
+  const handText = (i: number, account: AccountFacts) => {
     if (over === 'only') return say('hand_only');
+    if (over === 'off' && isOn(account)) {
+      const { sessions } = account;
+      return on.length && sessions ? say('hand_moves', { count: sessions }) : say('hand_off');
+    }
     if (over || i < 0) return undefined;
     if (i === 0 && on.length > 1) return say('hand_more');
     return i === on.length - 1 ? say('hand_less') : undefined;
@@ -389,7 +393,7 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
           const status = !lifted
             ? row.status
             : inHand
-              ? (handText(i) ?? (row.status === say('bench') ? row.work : row.status))
+              ? (handText(i, account) ?? (row.status === say('bench') ? row.work : row.status))
               : lies === 'off' && row.state !== 'off'
                 ? say('bench')
                 : row.status;

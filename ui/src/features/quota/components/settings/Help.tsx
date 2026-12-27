@@ -77,6 +77,8 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
   const typing = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const withKeys = (key: string) =>
     sentences(i18n.resolvedLanguage, [say(key), typing ? keysHere(say(`${key}_keys`)) : '']);
+  /** The gray column, where the page has room to draw it. */
+  const zone = !!document.querySelector('[data-zone]')?.getClientRects().length;
   const keys = poolKeys(say('fill_url'), say('fill_key'));
   return (
     <Layer
@@ -111,6 +113,14 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
               </dt>
               <dd>{say('how_ring')}</dd>
             </div>
+            {zone && (
+              <div>
+                <dt>
+                  <span className={styles.zone} />
+                </dt>
+                <dd>{say('how_zone')}</dd>
+              </div>
+            )}
             <div>
               <dt>
                 <Grip />

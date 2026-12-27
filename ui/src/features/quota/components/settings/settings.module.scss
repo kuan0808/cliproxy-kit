@@ -488,7 +488,7 @@
   flex: none;
   margin-right: calc(var(--icon) - 10px);
   fill: var(--soft, var(--text-secondary));
-  opacity: 0.5;
+  opacity: 0.75;
   transition: opacity 140ms ease;
   .row[data-fixed] & {
     visibility: hidden;
@@ -768,9 +768,6 @@
   }
   .pill {
     background: color-mix(in srgb, var(--track) 70%, var(--quiet-fill));
-  }
-  .grip {
-    opacity: 0.38;
   }
   &::before {
     background: color-mix(in srgb, var(--ink) 9%, transparent);

@@ -295,7 +295,7 @@ describe('on the page', () => {
 
   test('off is one line and a switch, and the switch only asks', async () => {
     const { changes } = await open();
-    expect([title(), rows()]).toEqual(['Not used now. Nothing is charged.', []]);
+    expect([title(), rows()]).toEqual(['Off. Nothing is charged.', []]);
     await flip();
     expect(text(panel())).toContain('Choose an account and a model first.');
     expect([allow().disabled, changes]).toEqual([true, []]);
@@ -457,13 +457,15 @@ describe('on the page', () => {
     );
     await press('Change to “Only when I press”');
     expect(changes).toEqual([paying(PLAIN, rule('a', { manual: true, automatic: false }))]);
+    // Its row says what is pressed and for how long, which the choice in the panel need not.
+    expect(rows()[0]).toContain('Only when I press “Prefer”, for the next message');
   });
 
   test('the switch stops all of it, and what stopped stands ready to be allowed again', async () => {
     const p = paying(PLAIN, rule('a'), rule('b'));
     const { policy } = await open(p);
     await flip();
-    expect([policy(), title(), rows()]).toEqual([PLAIN, 'Not used now. Nothing is charged.', []]);
+    expect([policy(), title(), rows()]).toEqual([PLAIN, 'Off. Nothing is charged.', []]);
     await flip();
     await wait(20);
     const chosen = [...document.querySelectorAll<HTMLInputElement>('dialog input:checked')];

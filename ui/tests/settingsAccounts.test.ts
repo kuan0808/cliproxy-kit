@@ -764,10 +764,21 @@ describe('a row in the hand', () => {
     await openSettings();
     await take('c', 3);
     expect([tagOf('c'), layout()]).toEqual(['Not for now', 'ab|c']);
+    expect(plain(status('c'))).toBe('Let go: 1 session moves with its next message');
     await drop();
     await until(note);
     expect(layout()).toBe('ab|c');
     expect(button('Leave out until Fri 16:00')).toBeTruthy();
+  });
+
+  test('the only one, below the last: its sessions have nowhere to move', async () => {
+    await openSettings();
+    await take('a', -3);
+    await drop();
+    await until(note);
+    await take('a', 3);
+    expect([layout(), plain(status('a'))]).toEqual(['|cab', 'Let go: not for now']);
+    await point('pointercancel', window, 0);
   });
 
   test('by key: up and down, first and last, and the focus stays on the row', async () => {
@@ -881,9 +892,9 @@ describe('the switch', () => {
 
   test('the order menu: his own order starts as the one that is shown', async () => {
     await openSettings();
-    await press(button('Order for Claude: Earliest reset first'));
+    await press(button('Order for Claude: Soonest weekly reset'));
     expect([...dialog()!.querySelectorAll('.item')].map(plain)).toEqual([
-      'Earliest reset first',
+      'Soonest weekly reset',
       'Most quota left first',
       'My own order',
     ]);

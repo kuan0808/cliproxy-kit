@@ -144,7 +144,8 @@ export function ExtraUsage(props: Props) {
                 <span>
                   {gone
                     ? t('quota_settings.payer_inactive')
-                    : (why ?? say(`extra_${payMode(rule)!}`))}
+                    : (why ??
+                      say(payMode(rule) === 'manual' ? 'extra_row_manual' : 'extra_automatic'))}
                   {amounts && (
                     <small>{old ? `${t('quota_ledger.extra_last')} · ${amounts}` : amounts}</small>
                   )}

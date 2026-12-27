@@ -389,7 +389,7 @@ describe('on the page', () => {
       [paid(PLAIN), {}, 'The account’s owner pays.'],
       [paid(without('a')), {}, 'No allowed account pays now.'],
       [paid(PLAIN), { rejection }, 'Permission suspended. Recheck settings.'],
-      [PLAIN, {}, 'Not used now. Nothing is charged.'],
+      [PLAIN, {}, 'Off. Nothing is charged.'],
     ] as const) {
       const { store } = deskOf(p, w, { schema: schemaWith(p, more) });
       const hits = findsBelow(voiceOf(i18n.t, 'en', NOW), store.get(), ONE, NOW);

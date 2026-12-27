@@ -79,6 +79,19 @@ test('keys are told only to those with a mouse and a keyboard', async () => {
   expect(all()).toContain(i18n.t('quota_help.how_drag'));
 });
 
+test('the gray column is explained only where the page draws it', async () => {
+  const words = i18n.t('quota_help.how_zone');
+  await open();
+  expect(all()).not.toContain(words);
+  page.unmount();
+  const column = document.body.appendChild(document.createElement('i'));
+  column.dataset.zone = '';
+  column.getClientRects = () => [{}] as never;
+  await open();
+  expect(all()).toContain(words);
+  column.remove();
+});
+
 test('copying says so for a moment; where it is not allowed the text is selected', async () => {
   await open();
   const button = document.querySelector<HTMLElement>('pre + button')!;

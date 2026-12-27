@@ -395,9 +395,19 @@ describe('on the page', () => {
     // The store takes the reminder out, which cannot stand beside "Off".
     expect(policy()).toEqual({ ...p, transfer: { mode: 'off', remind_below_percent: 20 } });
     await wait(400);
-    expect(steps()).toEqual(['gpt-6.3-astraSkipped']);
+    expect(steps()).toEqual(['gpt-6.3-astraSwitching is off']);
     await press('1. gpt-6.3-astra');
     expect(document.body.textContent).toContain('“Switching to Codex” is “Off” now');
+  });
+
+  test.each([
+    ['nobody is signed in there', [account('a')], 'No Codex account'],
+    ['its accounts are off', [account('a'), codex()], 'Accounts are off'],
+    ['its accounts have run out', [account('a'), codex(SPENT)], 'Used up'],
+  ])('a step says itself why it is skipped: %s', async (_, accounts, says) => {
+    const p = map({ [fable]: [to(ASTRA)] });
+    await open(says === 'Accounts are off' ? off(p, 'codex', 'x') : p, world(accounts));
+    expect(steps()).toEqual([`gpt-6.3-astra${says}`]);
   });
 
   test('who pays by itself comes first and leads to extra usage; on a press it is a line', async () => {
@@ -436,9 +446,9 @@ describe('on the page', () => {
       'has a client key that is gone',
       rule('a', { model: OPUS, payer_scope: OTHER }),
       false,
-      'Skipped',
+      'Used up',
     ],
-    ['stands in a refused file', rule('a', { model: OPUS }), true, 'Skipped'],
+    ['stands in a refused file', rule('a', { model: OPUS }), true, 'Used up'],
   ])('a used-up step whose permission %s', async (_, permission, rejected, says) => {
     const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
     const p = map({ [fable]: [to(OPUS)] }, { claude_extra_usage: [permission] });

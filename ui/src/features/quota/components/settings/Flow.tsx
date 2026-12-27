@@ -287,6 +287,15 @@ const LABELS: Record<StepState['says'], string> = {
   context: 'quota_settings.context_unknown',
 };
 
+/** Two or three words under the step: what it does, or why it is skipped. */
+function labelOf({ t }: ReturnType<typeof useSay>, step: Target, s: StepState, p: Policy) {
+  const { why } = s;
+  if (s.says !== 'skipped') return t(LABELS[s.says]);
+  if (why === 'mode') return t(`quota_rules.short_mode_${p.transfer.mode}`);
+  if (why !== 'none' && why !== 'off' && why !== 'spent') return t(LABELS.skipped);
+  return t(`quota_rules.short_${why}`, { provider: providerTitle(step.provider) });
+}
+
 const isPhone = () => document.documentElement.hasAttribute('data-mobile');
 
 function Path({
@@ -362,7 +371,8 @@ function Path({
 
   // Side by side while the whole way fits, else one below the other. The way is measured as it
   // would lie side by side, whichever it is now.
-  const words = [v.locale, ...itself, ...steps.map((s, i) => stepId(s) + states[i].says)].join();
+  const says = steps.map((step, i) => stepId(step) + labelOf(v, step, states[i], policy));
+  const words = [v.locale, ...itself, ...says].join();
   useLayoutEffect(() => {
     const el = frame.current!;
     const all = root.current!;
@@ -473,6 +483,7 @@ function Path({
             const state = states[by(ref)];
             const at = view.on.indexOf(ref) + 1;
             const label = modelName(step.model);
+            const said = labelOf(v, step, state, policy);
             return (
               <div
                 key={ref}
@@ -488,7 +499,7 @@ function Path({
                   data-step=""
                   data-says={state.says}
                   aria-haspopup="dialog"
-                  aria-label={`${at}. ${label}, ${t(LABELS[state.says])}`}
+                  aria-label={`${at}. ${label}, ${said}`}
                   aria-describedby={`${id}-hint`}
                   onPointerDown={down(ref)}
                   onKeyDown={keys(ref)}
@@ -509,7 +520,7 @@ function Path({
                   )}
                   <span>
                     <b>{label}</b>
-                    <small>{t(LABELS[state.says])}</small>
+                    <small>{said}</small>
                   </span>
                   <IconChevronDown size={13} aria-hidden="true" />
                 </button>

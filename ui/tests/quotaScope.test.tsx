@@ -253,6 +253,7 @@ test('the figures at the top leave out accounts that are not in use, and count e
   submitKey('fixture');
   const [first, second] = rawSnapshot.providers.claude.credentials;
   const rest = { until: '2099-01-01T00:00:00Z', moments: 2 };
+  const all = ['3 sessions active', '1 account unavailable', '1 account resting'];
   const top = async (a: string, b: string) => {
     const credentials = [
       { ...first, use: a },
@@ -266,14 +267,14 @@ test('the figures at the top leave out accounts that are not in use, and count e
     const page = await mount(<App />);
     const said = page.host.querySelector('header')!.textContent!;
     page.unmount();
-    return ['3 active', '1 unavailable', '1 resting'].filter((words) => said.includes(words));
+    return all.filter((words) => said.includes(words));
   };
   try {
-    expect(await top('on', 'on')).toEqual(['3 active', '1 unavailable', '1 resting']);
-    expect(await top('lent', 'filling')).toEqual(['3 active', '1 unavailable', '1 resting']);
-    expect(await top('off', 'on')).toEqual(['3 active', '1 resting']);
-    expect(await top('on', 'new')).toEqual(['3 active', '1 unavailable']);
-    expect(await top('off', 'off')).toEqual(['3 active']);
+    expect(await top('on', 'on')).toEqual(all);
+    expect(await top('lent', 'filling')).toEqual(all);
+    expect(await top('off', 'on')).toEqual([all[0], all[2]]);
+    expect(await top('on', 'new')).toEqual([all[0], all[1]]);
+    expect(await top('off', 'off')).toEqual([all[0]]);
   } finally {
     globalThis.fetch = original;
   }

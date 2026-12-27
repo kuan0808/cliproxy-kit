@@ -95,7 +95,7 @@ you left it.
   - Before a change that stops Claude or Codex, or starts paying, the page asks.
   - The search finds a setting and shows what it is set to now.
   - If a change is not saved, the page takes it back and says why. [More](configuration.md#configuration).
-- **Account order** stands beside the provider's name: **Earliest reset first**, **Most quota left
+- **Account order** stands beside the provider's name: **Soonest weekly reset**, **Most quota left
   first** or **My own order**. Drag an account to move it, or use the arrow keys. Drag it below the
   last one to leave it out, or well above the first to use only that one. Dragging makes the order
   your own. An account that is gone from the proxy can be removed from the list.

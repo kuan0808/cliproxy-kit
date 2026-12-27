@@ -69,7 +69,7 @@ describe('the search', () => {
   test('finds a setting by its name and goes there', async () => {
     await openSettings();
     await type(find(), 'claude choose');
-    expect(hits()).toEqual(['Claude Choose accountsEarliest reset first']);
+    expect(hits()).toEqual(['Claude Choose accountsSoonest weekly reset']);
     expect(document.querySelector('[data-part]')).toBeNull();
     await press(button(/^Claude Choose accounts/));
     await until(() => part());
