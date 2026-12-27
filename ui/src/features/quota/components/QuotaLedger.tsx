@@ -9,7 +9,7 @@
  */
 
 import { ScopeLink } from './ScopeLink';
-import { Navigation, useVisitState } from '../visit';
+import { Navigation, useVisitState, type SettingsPlace } from '../visit';
 import type { TFunction } from 'i18next';
 import { bumpUsageVersion } from '../usageRefresh';
 import { useContext, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
@@ -95,7 +95,7 @@ export interface QuotaLedgerProps {
   /** Opens the Forecast view on a window (`7d`, `7d_fable`), from a pool's "runs out" line. */
   onOpenForecast?: (kind: string, provider?: string) => void;
   /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
-  onOpenSettings?: (choice: string, permissions?: boolean) => void;
+  onOpenSettings?: (to: SettingsPlace) => void;
   /** A change on Settings is not saved yet, so leaving for a page of the panel asks first. */
   saving?: boolean;
   /** Opens the Usage view on a provider whose quota is not read. */
@@ -273,7 +273,7 @@ export function QuotaLedgerView({
           state={pickState}
           nameOf={nameOf}
           now={now}
-          onOpenSettings={onOpenSettings && (() => onOpenSettings(choice))}
+          onOpenSettings={onOpenSettings && (() => onOpenSettings({ choice }))}
         />
       )}
 
@@ -324,7 +324,9 @@ export function QuotaLedgerView({
             resolvedTheme={resolvedTheme}
             identityOf={identityOf}
             lasting={lasting?.[group.provider]}
-            onChooseAccounts={onOpenSettings && (() => onOpenSettings(''))}
+            onChooseAccounts={
+              onOpenSettings && (() => onOpenSettings({ accounts: group.provider }))
+            }
             onOpenForecast={onOpenForecast && ((kind) => onOpenForecast(kind, group.provider))}
           />
         ))
@@ -420,7 +422,7 @@ export function QuotaLedgerView({
                 onClick={() => {
                   const model = live.providers.claude.models[0];
                   const selected = choice.startsWith('claude|') ? choice : model ? 'claude|' + model : '';
-                  onOpenSettings(selected, true);
+                  onOpenSettings({ choice: selected, permissions: true });
                 }}
               >
                 {t('quota_ledger.extra_edit')}

@@ -440,9 +440,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               open({ view: 'forecast', provider: provider ?? tab, kind: next })
             }
             onClearSearch={() => setSearch('')}
-            onOpenSettings={(choice, permissions) =>
-              open({ view: 'settings', provider: tab, kind, choice, permissions })
-            }
+            onOpenSettings={(to) => open({ view: 'settings', provider: tab, kind, ...to })}
             onOpenUsage={openProductUsage}
             saving={unsaved(state)}
           />

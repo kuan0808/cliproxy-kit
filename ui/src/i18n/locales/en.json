@@ -678,7 +678,7 @@
     "size_help": "Only tells whether a session fits a replacement model. It does not limit a session.",
     "size_grey": "Grey is the built-in size.",
     "size_unknown": "Unknown",
-    "find_models": "replacement change provider Codex Fable Opus Sonnet Haiku used up runs out",
+    "find_models": "replacement change provider Codex Fable Opus Sonnet Haiku used up runs out run out",
     "find_extra": "pay charge money extra billing limit amount",
     "find_size": "long session context limit"
   },

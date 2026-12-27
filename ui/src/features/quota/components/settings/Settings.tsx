@@ -33,6 +33,9 @@ import styles from './settings.module.scss';
 /** Where a link of another view leads. */
 function asked(target: Destination | undefined): Goto | null {
   if (target?.permissions) return { part: 'extra' };
+  // The first one's accounts stand at the top already, under what the page has to say.
+  const accounts = PROVIDERS.slice(1).find((provider) => provider === target?.accounts);
+  if (accounts) return { part: accounts };
   const model = parseModelChoice(target?.choice ?? '');
   return model && { part: 'models', model: `${model.provider}:${model.model}` };
 }

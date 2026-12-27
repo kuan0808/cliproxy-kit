@@ -941,9 +941,9 @@ describe('the choice of accounts', () => {
     withDom();
 
     test("each provider's link opens Settings and changes nothing itself", async () => {
-      const opened: unknown[][] = [];
+      const opened: unknown[] = [];
       const { host, run, unmount } = await mount(
-        createElement(QuotaLedgerView, { ...baseProps, onOpenSettings: (...to) => opened.push(to) })
+        createElement(QuotaLedgerView, { ...baseProps, onOpenSettings: (to) => opened.push(to) })
       );
       const links = [...host.querySelectorAll('button')].filter(
         (button) => button.textContent === 'Choose accounts'
@@ -953,7 +953,8 @@ describe('the choice of accounts', () => {
         'Choose accounts · Codex',
       ]);
       await run(() => links[0].click());
-      expect(opened).toEqual([['']]);
+      await run(() => links[1].click());
+      expect(opened).toEqual([{ accounts: 'claude' }, { accounts: 'codex' }]);
       unmount();
     });
   });

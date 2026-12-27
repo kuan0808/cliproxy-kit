@@ -84,6 +84,7 @@ describe('the search', () => {
     expect(hits().map((hit) => hit.slice(0, 24))).toEqual([
       'If all in use run out, o',
       'If all in use run out, o',
+      'When a model runs out',
       'How to read this pageHel',
     ]);
     await press(document.querySelector<HTMLElement>('section ul button')!);
@@ -342,6 +343,14 @@ describe('the way in and out', () => {
     await press(button(/^Edit extra usage permissions/));
     await until(() => focused() === 'Extra usage');
     expect(tab('settings').getAttribute('aria-pressed')).toBe('true');
+    await press(button('Back to Ledger'));
+    await until(() => tab('ledger').getAttribute('aria-pressed') === 'true');
+
+    const accounts = (provider: string) =>
+      document.querySelector<HTMLElement>(`[aria-label="Choose accounts · ${provider}"]`)!;
+    await until(() => accounts('Codex'));
+    await press(accounts('Codex'));
+    await until(() => focused() === 'Codex');
     await press(button('Back to Ledger'));
     await until(() => tab('ledger').getAttribute('aria-pressed') === 'true');
 
