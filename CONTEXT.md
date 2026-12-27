@@ -370,8 +370,8 @@ The page's view of each provider's quota left over time, its burn rate and when 
 _Avoid_: timeline (the data behind it), projection, chart
 
 **Settings**:
-The page's fourth tab for drafting, previewing and saving policy and viewing examples of settings
-users apply locally.
+The page's fourth tab for choosing which accounts are used and changing the policy, where every
+change counts at once, and for viewing examples of settings users apply locally.
 _Avoid_: Routing (the proxy's page), preferences tab
 
 **Companion**:

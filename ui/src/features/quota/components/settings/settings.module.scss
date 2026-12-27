@@ -1,0 +1,1738 @@
+@use '../../../../styles/mixins' as *;
+
+/* Everything stands in a tray with its name on the rim. What counts now lies on the tray's white
+   plate; an account that is not used lies beside the plate, on the tray itself. Green stands once
+   per provider, on the one that new sessions go to. A bar is only ever what is left: dark for that
+   one, lighter for the others, and amber when little is left. */
+.settings,
+.help,
+.find {
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --tray: #f0eee8;
+  --plate: #fffefb;
+  --band: color-mix(in srgb, var(--text-primary) 2.6%, transparent);
+  --hair: #ebe8e0;
+  --track: #eae6dd;
+  --fill: #3f3a34;
+  --next: #938b7f;
+  --low: #d97706;
+  --on: #5c554c;
+  --dots: #c6c0b4;
+  --node: #f0ede6;
+  --mark: #0a7753;
+  --quiet-fill: #c3bcaf;
+  --stop-ink: #8c2a1b;
+  --edge: 0 0 0 1px rgba(45, 42, 38, 0.055), 0 1px 2px rgba(45, 42, 38, 0.04);
+  --press: color-mix(in srgb, var(--text-primary) 5%, transparent);
+  --ink: var(--text-primary);
+  --soft: var(--text-secondary);
+}
+:global([data-theme='dark']) :is(.settings, .help, .find) {
+  --tray: #1e1c19;
+  --plate: #292622;
+  --hair: #38332e;
+  --track: #3a352f;
+  --fill: #dcd5cb;
+  --next: #8f877b;
+  --low: #e08a24;
+  --on: #b9b1a6;
+  --dots: #5d564e;
+  --node: #37322d;
+  --mark: #17805b;
+  --quiet-fill: #6b645a;
+  --stop-ink: var(--warning-text);
+  --edge: 0 0 0 1px rgba(255, 255, 255, 0.045);
+}
+.settings {
+  --icon: 26px;
+  --who: 172px;
+  --lead: calc(16px + var(--icon) + var(--who));
+  --tail: 92px;
+  --row: 88px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 10px 0 96px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- the tray and its plate ---------- */
+
+.tray {
+  margin: 0;
+  padding: 6px;
+  border-radius: 22px;
+  background: var(--tray);
+  min-width: 0;
+}
+.sheet {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: 16px;
+  background: var(--plate);
+  box-shadow: var(--edge);
+}
+/* ---------- small things to press ---------- */
+
+.pick,
+.link,
+.strong,
+.help,
+.stop {
+  font: inherit;
+  cursor: pointer;
+  transition:
+    transform 140ms ease-out,
+    background-color 150ms ease;
+  &:active {
+    transform: scale(0.97);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ink, var(--text-primary));
+    outline-offset: 2px;
+  }
+}
+.pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  min-width: 0;
+  svg {
+    flex: none;
+    color: var(--soft);
+  }
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+.link {
+  min-height: 32px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: var(--border-hover);
+  text-underline-offset: 4px;
+  border-radius: 6px;
+}
+.strong {
+  min-height: 38px;
+  padding: 7px 17px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink, var(--text-primary));
+  color: var(--bg-secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+.stop {
+  min-height: 38px;
+  padding: 7px 17px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.help {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.help {
+  margin-right: -10px;
+}
+/* The search has a field of its own here, so it does not float between the views and the help. */
+.find.find {
+  flex: 0 1 240px;
+  background: var(--tray);
+  input {
+    padding-right: 12px;
+  }
+}
+.switch {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  width: 48px;
+  height: 44px;
+  margin: 0 -5px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 11px 5px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--soft) 42%, var(--tray));
+    transition: background-color 180ms ease;
+  }
+  span {
+    position: absolute;
+    top: 13px;
+    left: 7px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+    transition:
+      transform 220ms var(--ease),
+      width 140ms ease-out;
+  }
+  &[aria-checked='true']::before {
+    background: var(--on);
+  }
+  &[aria-checked='true'] span {
+    transform: translateX(16px);
+  }
+  &:active span {
+    width: 21px;
+  }
+  &[aria-checked='true']:active span {
+    transform: translateX(13px);
+  }
+  &:focus-visible {
+    outline: none;
+    &::before {
+      outline: 2px solid var(--ink);
+      outline-offset: 2px;
+    }
+  }
+}
+:global([data-theme='dark']) .switch {
+  span {
+    background: #a39b8f;
+  }
+  &[aria-checked='true'] span {
+    background: #1e1c19;
+  }
+}
+.noSwitch {
+  width: 38px;
+  flex: none;
+}
+
+/* ---------- the accounts ---------- */
+
+.queue {
+  transition: opacity 180ms ease;
+  &:has([data-held]) {
+    position: relative;
+    z-index: 2;
+  }
+}
+.accounts:has([data-held]) {
+  position: relative;
+  z-index: 2;
+}
+.queue + .queue {
+  margin-top: 4px;
+}
+/* While one is in the hand, only its own kind counts. */
+.accounts:has(.deck[data-lifted]) .queue:not(:has(.deck[data-lifted])) {
+  opacity: 0.4;
+}
+.head {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 18px 0 16px;
+}
+.name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  h2 {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.01em;
+    outline: none;
+  }
+}
+/* The same columns as a row, so the axis stands exactly over the lines. */
+.axis {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  margin-left: calc(var(--lead) - 16px);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--soft);
+  > span:first-child {
+    flex: 0 0 calc(var(--kind) + var(--figure) + var(--pill) + var(--space));
+    padding-left: calc(var(--kind) + var(--figure));
+    box-sizing: border-box;
+  }
+  > span:last-child {
+    flex: 0 0 var(--when);
+    box-sizing: border-box;
+    padding-left: 20px;
+  }
+}
+/* The next five hours, then the seven days after them, and a column for the times. */
+.accounts {
+  --lead: calc(16px + var(--icon) + var(--who));
+  --kind: 52px;
+  --figure: 76px;
+  --pill: 150px;
+  --space: 26px;
+  --when: 104px;
+  --zone: 30%;
+  --hours: calc(30% - 24px);
+  --week: calc(70% - 8px);
+}
+.accounts[data-many] {
+  --row: 78px;
+}
+.head:has(.axis) {
+  .name {
+    position: absolute;
+    left: 16px;
+    top: 0;
+    height: 100%;
+    max-width: calc(var(--lead) + var(--kind) + var(--figure) - 32px);
+  }
+  .axis {
+    margin-right: var(--tail);
+  }
+}
+
+/* Above the rim and the foot, so what is in the hand is never under a word of theirs. */
+.deck {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  isolation: isolate;
+  /* All that lies beside the plate is one place to put a row down: where in it does not matter. */
+  &::before {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    inset: 0 0 2px;
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    opacity: 0;
+    transition: opacity 160ms ease;
+  }
+  &[data-aim='off']::before {
+    opacity: 1;
+  }
+}
+.plate {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  border-radius: 16px;
+  background: var(--plate);
+  box-shadow: var(--edge);
+  transition: height 260ms var(--ease);
+}
+.row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  height: var(--row);
+  padding: 0 18px 0 16px;
+  min-width: 0;
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: calc(16px + var(--icon));
+    right: 18px;
+    height: 1px;
+    background: var(--hair);
+    transition: opacity 160ms ease;
+  }
+  &[data-first]::before {
+    opacity: 0;
+  }
+  &[data-held] {
+    z-index: 3;
+  }
+  > * {
+    transition: opacity 160ms ease;
+  }
+}
+/* In the hand it is one solid thing. */
+.row::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 2px 0;
+  border-radius: 14px;
+  background: var(--plate);
+  box-shadow:
+    0 0 0 1px rgba(45, 42, 38, 0.07),
+    0 18px 38px rgba(30, 24, 14, 0.17),
+    0 3px 9px rgba(30, 24, 14, 0.08);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+.row[data-held='up'] {
+  &::after {
+    opacity: 1;
+  }
+  &::before {
+    opacity: 0;
+  }
+}
+:global([data-theme='dark']) .row[data-held='up'] {
+  --track: #514a42;
+  --node: #4b453e;
+  &::after {
+    background: #3a352f;
+    box-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.13),
+      0 20px 44px rgba(0, 0, 0, 0.55);
+  }
+}
+.cover {
+  position: absolute;
+  z-index: 1;
+  inset: 3px 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  cursor: grab;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms ease;
+  > span {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 44px;
+    touch-action: none;
+  }
+  &:active {
+    background: var(--press);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -1px;
+  }
+  .row[data-fixed] & {
+    cursor: pointer;
+  }
+  .row[data-held='up'] & {
+    cursor: grabbing;
+    background: none;
+  }
+  .row[data-open] & {
+    background: var(--press);
+  }
+}
+.grip {
+  flex: none;
+  margin-right: calc(var(--icon) - 10px);
+  fill: var(--soft);
+  opacity: 0.5;
+  transition: opacity 140ms ease;
+  .row[data-fixed] & {
+    visibility: hidden;
+  }
+}
+.who {
+  flex: 0 0 var(--who);
+  min-width: 0;
+  padding-right: 14px;
+  box-sizing: border-box;
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.01em;
+  }
+  small {
+    display: -webkit-box;
+    margin-top: 5px;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 13px;
+    line-height: 1.3;
+    color: var(--soft);
+  }
+  small[data-tone='stop'] {
+    color: var(--stop-ink);
+    font-weight: 600;
+  }
+}
+/* Words in the place of a name, where the account itself is gone. */
+.row[data-nameless] .who strong {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.tag {
+  flex: none;
+  padding: 1px 8px 2px;
+  border-radius: 7px;
+  background: var(--node);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+  &[data-tag='first'],
+  &[data-tag='only'] {
+    background: var(--mark);
+    color: #fff;
+    font-weight: 600;
+  }
+}
+.lines {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+.line {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  min-width: 0;
+  > b {
+    flex: 0 0 var(--figure);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.025em;
+    i {
+      margin-left: 1px;
+      font-size: 0.55em;
+      font-style: normal;
+      font-weight: 600;
+      letter-spacing: 0;
+    }
+  }
+  &[data-minor] {
+    height: 22px;
+    > b {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0;
+      i {
+        font-size: 0.86em;
+      }
+    }
+  }
+  /* The name stands beside the first line, whichever of the two is the large one. */
+  &[data-kind='week'][data-minor] {
+    margin-top: 5px;
+  }
+  &[data-out] > b {
+    color: var(--stop-ink);
+  }
+}
+.kind {
+  flex: 0 0 var(--kind);
+  font-size: 13px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.bar {
+  flex: 0 0 var(--pill);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-right: var(--space);
+  small {
+    flex: none;
+    font-size: 12px;
+    line-height: 1.2;
+    color: var(--soft);
+    white-space: nowrap;
+  }
+}
+.pill {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 16px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--track);
+  transition: background-color 200ms ease;
+  i {
+    display: block;
+    height: 100%;
+    background: var(--next);
+    transform-origin: left;
+    transform: scaleX(var(--left));
+    transition:
+      background-color 200ms ease,
+      transform 420ms var(--ease);
+  }
+  .line[data-kind='five'] & {
+    height: 8px;
+    border-radius: 3px;
+  }
+}
+.lane {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  .line & > em {
+    flex: 0 0 var(--when);
+    box-sizing: border-box;
+    padding-left: 20px;
+    font-size: 14px;
+    font-weight: 600;
+    font-style: normal;
+    line-height: 1.3;
+    white-space: nowrap;
+  }
+  .line[data-minor] & > em {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--soft);
+  }
+  /* Words where a time would stand: they keep to its column. */
+  .line & > em[data-unknown] {
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.15;
+    white-space: normal;
+    color: var(--soft);
+  }
+}
+/* Dots until it is full again, and a ring at that moment. */
+.run {
+  position: relative;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+}
+.wait {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  background: radial-gradient(circle, var(--dots) 0.9px, transparent 1.15px) left center / 7px 2px
+    repeat-x;
+}
+.ring {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  border: 2.5px solid var(--next);
+  border-radius: 50%;
+  box-sizing: border-box;
+  transition: border-color 200ms ease;
+  .line[data-kind='five'] & {
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    border-width: 2px;
+  }
+}
+.axis .lane {
+  display: flex;
+  align-items: center;
+  em {
+    font-style: normal;
+    white-space: nowrap;
+    &[data-day] {
+      position: absolute;
+      text-align: center;
+    }
+  }
+}
+
+.days {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  bottom: 0;
+  right: var(--when);
+  left: calc(var(--kind) + var(--figure) + var(--pill) + var(--space));
+  i {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--hair);
+    opacity: 0.7;
+  }
+  i[data-zone] {
+    left: -12px;
+    width: var(--zone);
+    background: var(--band);
+    opacity: 1;
+  }
+  .row:not([data-on]):last-child & i[data-zone] {
+    border-radius: 0 0 9px 9px;
+  }
+}
+
+.row[data-state='now'] {
+  .pill i {
+    background: var(--fill);
+  }
+  .ring {
+    border-color: var(--fill);
+  }
+}
+.row .line[data-low] .pill i {
+  background: var(--low);
+}
+.row[data-state='off']:not([data-held='up']) {
+  .who strong,
+  .line > b,
+  .lane > em {
+    color: var(--soft);
+  }
+  .pill {
+    background: color-mix(in srgb, var(--track) 70%, var(--quiet-fill));
+  }
+  .grip {
+    opacity: 0.38;
+  }
+  &::before {
+    background: color-mix(in srgb, var(--ink) 9%, transparent);
+  }
+  .days i:not([data-zone]) {
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+  }
+}
+.row:not([data-on]):not([data-held='up']) .tag[data-tag='next'] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+.dots {
+  flex: none;
+  width: 16px;
+  margin: 0 20px 0 18px;
+  &[data-none] {
+    visibility: hidden;
+  }
+  fill: var(--soft);
+  opacity: 0.75;
+  transition: opacity 140ms ease;
+}
+.gone {
+  flex: 1 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--soft);
+  .link {
+    position: relative;
+    z-index: 2;
+  }
+}
+
+/* The plate stays, with the reason on it, when nothing is left to use. */
+.none {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  min-height: 60px;
+  padding: 10px 10px 10px 18px;
+  box-sizing: border-box;
+  p {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.5;
+    color: var(--stop-ink);
+  }
+  strong {
+    margin-right: 10px;
+    font-weight: 600;
+  }
+}
+.plate[data-empty] {
+  background: var(--warning-bg);
+  box-shadow: none;
+}
+.trouble {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 18px;
+  min-height: 60px;
+  margin: 0 0 6px;
+  padding: 8px 10px 8px 18px;
+  box-sizing: border-box;
+  border-radius: 16px;
+  background: var(--warning-bg);
+  p {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: var(--stop-ink);
+  }
+  strong {
+    margin-right: 10px;
+    font-weight: 600;
+  }
+}
+
+.trouble[data-tone='pay'] {
+  background: linear-gradient(var(--amber-10, #f7ecd6) 0 0), var(--plate);
+  box-shadow: inset 0 0 0 1.5px var(--amber-color);
+  p {
+    color: var(--ink);
+  }
+}
+
+/* Under the ones not used for now: what they are for. It opens and closes with them. */
+.foot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 260ms var(--ease),
+    opacity 180ms ease;
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  > div {
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 0 18px 0 calc(16px + var(--icon));
+  }
+  &[data-open] > div {
+    overflow: visible;
+  }
+  .link {
+    margin: 4px 0;
+  }
+  &[data-lifted] > div {
+    min-height: 46px;
+    > :not(.drop) {
+      opacity: 0;
+    }
+  }
+  > div > * {
+    transition: opacity 140ms ease;
+  }
+}
+.out {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 2px 8px 2px 11px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--ink) 7%, transparent);
+    color: var(--ink);
+    font-weight: 500;
+    white-space: nowrap;
+    box-sizing: border-box;
+    transition: background-color 150ms ease;
+  }
+  svg {
+    flex: none;
+    color: var(--soft);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+    border-radius: 9px;
+  }
+}
+.solo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+  margin: 0;
+  padding: 9px 18px 8px calc(16px + var(--icon));
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--soft);
+}
+
+/* While one is in the hand: above the first it stands alone, below the last it is left out. */
+.drop {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  left: calc(16px + var(--icon));
+  right: 18px;
+  top: 5px;
+  bottom: 5px;
+  padding: 0 12px;
+  margin-left: -12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms ease,
+    background-color 140ms ease,
+    color 140ms ease;
+  svg {
+    flex: none;
+  }
+  &[data-up] {
+    left: calc(var(--lead) + var(--kind) + var(--figure));
+  }
+  &[data-open] {
+    opacity: 1;
+  }
+  &[data-over] {
+    opacity: 0;
+  }
+}
+.head {
+  position: relative;
+}
+.queue:has(.deck[data-lifted]) .axis {
+  opacity: 0;
+}
+.axis {
+  transition: opacity 160ms ease;
+}
+@include mobile {
+  .queue:has(.deck[data-lifted]) .pick {
+    opacity: 0;
+  }
+}
+
+/* ---------- one line, its value on the right ---------- */
+
+.setting {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 18px 8px 16px;
+  border: 0;
+  border-radius: 16px;
+  box-sizing: border-box;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 16px;
+    right: 18px;
+    height: 1px;
+    background: var(--hair);
+  }
+  > span:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  strong {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.45;
+  }
+  small {
+    display: block;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--soft);
+  }
+  [data-value] {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 15px;
+    line-height: 1.45;
+    color: var(--soft);
+  }
+  &:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: -2px;
+  }
+}
+.sheet > li:first-child > .setting::before {
+  opacity: 0;
+}
+button.setting:active {
+  background: var(--press);
+}
+@media (hover: hover) and (pointer: fine) {
+  .help:hover {
+    background: var(--press);
+    color: var(--ink);
+  }
+  .pick:hover {
+    background: color-mix(in srgb, var(--ink) 11%, transparent);
+  }
+  .link:hover {
+    text-decoration-color: currentColor;
+  }
+  .strong:hover {
+    opacity: 0.88;
+  }
+  .out:hover span {
+    background: color-mix(in srgb, var(--ink) 11%, transparent);
+  }
+  button.setting:hover {
+    background: var(--press);
+  }
+  .deck:not([data-lifted]) .row:hover {
+    .grip,
+    .dots {
+      opacity: 1;
+    }
+  }
+  .deck:not([data-lifted]) .cover:hover {
+    background: color-mix(in srgb, var(--ink) 2.6%, transparent);
+  }
+}
+.deck[data-lifted] {
+  cursor: grabbing;
+}
+
+/* ---------- narrower windows ---------- */
+
+.settings {
+  container: qp / inline-size;
+}
+@container qp (max-width: 1060px) {
+  .accounts {
+    --who: 160px;
+    --pill: 104px;
+    --figure: 70px;
+    --space: 20px;
+  }
+  :global(:root:not([lang^='zh'])) .accounts {
+    --who: 170px;
+  }
+}
+@container qp (max-width: 900px) {
+  .accounts {
+    --who: 160px;
+    --pill: 120px;
+    --kind: 50px;
+    --tail: 80px;
+    --when: 108px;
+    .dots {
+      margin-inline: 14px 12px;
+    }
+  }
+  :global(:root:not([lang^='zh'])) .accounts {
+    --who: 170px;
+  }
+  /* No room for a line of time: the times stand in a column. */
+  .axis .lane,
+  .wait,
+  .days {
+    display: none;
+  }
+  .axis > span:first-child {
+    flex: 1 1 auto;
+  }
+  .axis > span:last-child {
+    padding-left: 17px;
+  }
+  .bar {
+    flex: 1 1 var(--pill);
+  }
+  .lane {
+    flex: 0 0 var(--when);
+    .line & > em {
+      flex: 1 1 auto;
+      padding: 0;
+    }
+  }
+  .run {
+    flex: 0 0 17px;
+  }
+  .ring {
+    left: 5px !important;
+  }
+}
+
+@include mobile {
+  .settings {
+    gap: 16px;
+    padding-top: 6px;
+    --row: auto;
+    --lead: 16px;
+  }
+  .tray {
+    border-radius: 20px;
+  }
+  .accounts,
+  .accounts[data-many] {
+    --row: 134px;
+    --kind: 44px;
+    --figure: 54px;
+    --when: 102px;
+    --space: 14px;
+  }
+  .find.find.find.find {
+    position: relative;
+    inset: auto;
+    flex: 1 1 auto;
+    margin: 0;
+    border-radius: 12px;
+    input::placeholder {
+      color: var(--soft) !important;
+    }
+  }
+  .help {
+    order: 2;
+    &[data-undo] {
+      order: 1;
+    }
+  }
+  .head {
+    min-height: 50px;
+    padding-right: 14px;
+  }
+  .head:has(.axis) {
+    flex-wrap: wrap;
+    .name {
+      position: static;
+      max-width: none;
+      flex: 1 1 100%;
+      min-height: 50px;
+    }
+    .axis {
+      flex: 1 1 100%;
+      margin: 0;
+      min-height: 28px;
+      padding: 3px 0 5px;
+      > span:first-child {
+        flex: 1 1 auto;
+        padding-left: calc(20px + var(--kind));
+      }
+      > span:last-child {
+        padding-left: 17px;
+      }
+    }
+  }
+  .name {
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+  .drop[data-up] {
+    left: 124px;
+    right: 14px;
+    margin: 0;
+    top: 5px;
+    bottom: auto;
+    height: 40px;
+    font-size: 13px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .pick,
+  .link,
+  .strong,
+  .stop,
+  .help {
+    min-height: 44px;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto auto;
+    grid-template-rows: 62px auto;
+    height: auto;
+    padding: 4px 14px 0 12px;
+    column-gap: 4px;
+  }
+  .row::before {
+    left: 38px;
+    right: 14px;
+  }
+  /* A finger that starts beside the dots scrolls the page. */
+  .cover > span {
+    bottom: auto;
+    width: 42px;
+    height: 56px;
+  }
+  .row > .grip {
+    margin: 0;
+  }
+  .who {
+    padding-right: 6px;
+  }
+  .dots {
+    margin: 0 6px 0 0;
+  }
+  .lines {
+    grid-area: 2 / 2 / auto / -1;
+    gap: 0;
+    padding-bottom: 7px;
+  }
+  .line {
+    height: 28px;
+    &[data-kind='week'][data-minor] {
+      margin-top: 0;
+    }
+    > b {
+      font-size: 20px;
+    }
+    &[data-minor] {
+      height: 25px;
+      > b {
+        font-size: 15px;
+      }
+    }
+  }
+  .days {
+    display: none;
+  }
+  .bar {
+    flex: 1 1 auto;
+    min-width: 40px;
+    margin-right: 12px;
+    /* No room for both: the figure beside it says how much is left. */
+    small + .pill {
+      display: none;
+    }
+  }
+  .pill {
+    height: 12px;
+    border-radius: 4px;
+  }
+  .line[data-kind='five'] .pill {
+    height: 7px;
+  }
+  .lane {
+    flex: 0 0 var(--when);
+    .line & > em {
+      flex: 1 1 auto;
+      padding: 0;
+      font-size: 13px;
+    }
+  }
+  .run {
+    flex: 0 0 17px;
+  }
+  .ring {
+    left: 5px !important;
+  }
+  .wait {
+    display: none;
+  }
+  .gone {
+    grid-area: 2 / 2 / auto / -1;
+    padding-bottom: 12px;
+  }
+  .none {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .foot > div {
+    flex-wrap: wrap;
+    padding: 0 14px 0 16px;
+    gap: 0 6px;
+  }
+  .out {
+    flex-wrap: wrap;
+    gap: 2px 5px;
+    min-height: 44px;
+    margin: 4px 0;
+    span {
+      padding: 2px 5px 2px 8px;
+    }
+  }
+  .trouble {
+    padding: 12px 14px;
+    .strong {
+      width: 100%;
+    }
+  }
+
+  .setting {
+    padding-inline: 16px 14px;
+    > span:first-child {
+      flex: 1 1 0;
+    }
+    [data-value] {
+      flex: 0 1 auto;
+      max-width: 56%;
+      text-align: right;
+    }
+  }
+}
+/* Longer words need other columns. */
+:global(:root[lang='ru']) .pick {
+  font-size: 13px;
+}
+:global(:root[lang='ru'][data-mobile]) .pick {
+  text-align: left;
+  > span {
+    white-space: normal;
+    line-height: 1.3;
+  }
+}
+:global(:root[lang='ru']:not([data-mobile])) {
+  .accounts {
+    --kind: 62px;
+  }
+  .head:has(.axis) .name {
+    max-width: calc(var(--lead) + var(--kind) + var(--figure) + var(--pill));
+  }
+  .axis > span:first-child {
+    visibility: hidden;
+  }
+}
+:global(:root[data-mobile]:not([lang^='zh'])) .accounts.accounts {
+  --kind: 50px;
+}
+:global(:root[data-mobile][lang='ru']) .accounts.accounts {
+  --kind: 56px;
+}
+/* The narrowest phones: the figures and the times stay, the bars between them do not fit. */
+@container qp (max-width: 310px) {
+  :global(:root[data-mobile]) .accounts.accounts {
+    --figure: 50px;
+    --when: 98px;
+    .bar {
+      display: none;
+    }
+    .lane {
+      margin-left: auto;
+    }
+    .pick {
+      text-align: left;
+      > span {
+        white-space: normal;
+        line-height: 1.3;
+      }
+    }
+    .who > span {
+      gap: 6px;
+    }
+    .tag {
+      padding: 1px 6px;
+      font-size: 11px;
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .plate,
+  .foot,
+  .drop,
+  .pill i,
+  .switch span,
+  .strong,
+  .link,
+  .pick {
+    transition: none;
+  }
+  .strong:active,
+  .link:active,
+  .stop:active,
+  .help:active,
+  .pick:active {
+    transform: none;
+  }
+}
+
+/* ---------- an account's choices ---------- */
+
+.plan {
+  margin-left: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.menuNote {
+  p {
+    margin: 0;
+  }
+  margin: 0;
+  padding: 4px 10px 10px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.place {
+  --fill: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 4px 3px 10px;
+  font-size: 15px;
+  font-weight: 500;
+  span {
+    flex: 1 1 auto;
+    font-variant-numeric: tabular-nums;
+  }
+  button {
+    min-height: 34px;
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--fill);
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  button[aria-disabled] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  button:not([aria-disabled]):active {
+    transform: scale(0.96);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--text-primary);
+    outline-offset: 1px;
+  }
+}
+@include mobile {
+  .place {
+    min-height: 48px;
+    font-size: 16px;
+    button {
+      min-height: 44px;
+      min-width: 64px;
+      font-size: 15px;
+    }
+  }
+}
+
+.empty {
+  padding: 56px 20px;
+  border-radius: 22px;
+  background: var(--tray);
+  text-align: center;
+  h2 {
+    margin: 0 0 6px;
+    font-size: 17px;
+  }
+  p {
+    margin: 0 auto;
+    max-width: 30em;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--soft);
+    text-wrap: balance;
+  }
+  .strong {
+    margin-top: 18px;
+  }
+}
+
+/* ---------- what the last change did ---------- */
+
+.note {
+  position: fixed;
+  z-index: 30;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  gap: 6px 14px;
+  width: max-content;
+  max-width: min(690px, calc(100vw - 32px));
+  padding: 9px 9px 9px 18px;
+  border-radius: 18px;
+  background: #2b2824;
+  color: #f8f6f2;
+  box-shadow: 0 14px 34px rgba(20, 16, 8, 0.28);
+  font-size: 14px;
+  line-height: 1.5;
+  transform: translateX(-50%);
+  transition:
+    opacity 180ms ease-out,
+    transform 260ms cubic-bezier(0.23, 1, 0.32, 1);
+
+  @starting-style {
+    opacity: 0;
+    transform: translate(-50%, 16px);
+  }
+  p {
+    margin: 0;
+    min-width: 0;
+  }
+  p span {
+    display: block;
+    text-wrap: pretty;
+  }
+  p span + span {
+    color: #cfc8bd;
+    font-size: 13px;
+  }
+  > div {
+    display: flex;
+    flex: none;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  button {
+    flex: none;
+    min-height: 38px;
+    padding: 6px 16px;
+    border: 0;
+    border-radius: 12px;
+    background: #4a453e;
+    color: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    &:active {
+      transform: scale(0.96);
+    }
+    &:focus-visible {
+      outline: 2px solid #fff;
+      outline-offset: -4px;
+    }
+  }
+  button[data-also] {
+    background: none;
+    box-shadow: inset 0 0 0 1.5px #7d766c;
+  }
+  &[data-tone='stop'] {
+    background: #7c2b1e;
+    button {
+      background: #a04333;
+    }
+    p span + span {
+      color: #f3d3cc;
+    }
+  }
+}
+:global([data-theme='dark']) .note {
+  background: #f2efe9;
+  color: #24211d;
+  p span + span {
+    color: #5d564d;
+  }
+  button {
+    background: #24211d;
+    color: #fff;
+    &[data-also] {
+      background: none;
+      color: #24211d;
+      box-shadow: inset 0 0 0 1.5px #97907f;
+    }
+  }
+  &[data-tone='stop'] {
+    background: #f3c5bc;
+    color: #4a140b;
+    button {
+      background: #7c2b1e;
+    }
+    p span + span {
+      color: #6b2a1f;
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .note button:hover {
+    filter: brightness(1.18);
+  }
+}
+@include mobile {
+  .note {
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    transform: none;
+    justify-content: space-between;
+    @starting-style {
+      transform: translateY(16px);
+    }
+    button {
+      min-height: 44px;
+    }
+    &:has([data-also]) {
+      flex-wrap: wrap;
+      p {
+        flex: 1 1 100%;
+      }
+      > div {
+        flex: 1 1 100%;
+      }
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .note {
+    transition: opacity 120ms linear;
+    @starting-style {
+      transform: translateX(-50%);
+    }
+  }
+}
+/* Out of the way while something is in the hand. */
+:global(body:has([data-lifted])) .note {
+  opacity: 0;
+  pointer-events: none;
+}
+/* A sheet says itself what changed, and would cover half of this. */
+:global(body:has(dialog[data-kind='sheet'][open])) .note {
+  opacity: 0;
+}
+
+.muted {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--soft);
+}
+.askEnd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@include mobile {
+  .askEnd > * {
+    flex: 1 1 100%;
+    min-height: 48px;
+  }
+}
+
+/* ---------- what would pay again, one line each ---------- */
+
+.again {
+  margin: 0 0 20px;
+  padding: 0;
+  list-style: none;
+  li {
+    padding: 10px 0;
+    + li {
+      border-top: 1px solid color-mix(in srgb, var(--text-primary) 10%, transparent);
+    }
+  }
+  strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.5;
+    span {
+      margin-left: 10px;
+      font-weight: 500;
+    }
+  }
+  small {
+    display: block;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+}

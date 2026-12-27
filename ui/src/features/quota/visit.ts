@@ -7,6 +7,8 @@ export type Destination = {
   kind: string;
   account?: string;
   session?: string;
+  /** For Settings: the model whose replacements were asked for, and whether it was who may pay. */
+  choice?: string;
   permissions?: boolean;
 };
 

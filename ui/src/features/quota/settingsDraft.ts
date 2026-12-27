@@ -1,9 +1,8 @@
 /**
- * Settings' draft: a policy staged in this page, edited here until Save. Every function
- * returns a new policy and leaves the one given unchanged, so the draft keeps its undo history and
- * the policy it started from stays as it was.
+ * What Settings reads from a policy and changes in it. Every function returns a new policy and
+ * leaves the one given unchanged, so a step that undo brings back stays as it was.
  *
- * Pure: no React and no request. It ranks no account: the plugin's own preview says what a draft
+ * Pure: no React and no request. It ranks no account: the plugin's own preview says what a policy
  * would pick (docs/architecture.md, "Policy operations").
  */
 

@@ -37,7 +37,7 @@ type Config struct {
 	Policy policy.Status
 	// Effective holds the last good settings for the editor, payer rules included while a rejected
 	// reload suspends them and the choice of accounts that counts, so a save from the editor never
-	// drops a rule or a choice the owner kept.
+	// drops a rule or a choice the owner kept. Before the first good load they are the shipped ones.
 	Effective *policy.Effective
 	// Rejected is the policy a rejected reload delivered, as the editor can hold it (policy.draft);
 	// nil when the editor cannot hold all of it, or when the latest load was accepted.
@@ -583,17 +583,18 @@ func (s *State) SetConfig(cfg Config) {
 func (s *State) RejectConfig(status policy.Status, problem *policy.Problem, rejected json.RawMessage, accounts map[string]policy.AccountsInUse) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	effective := shipped
+	if s.cfg.Effective != nil {
+		effective = *s.cfg.Effective
+	}
 	if accounts != nil {
 		s.cfg.AccountsInUse, s.cfg.AccountsUnread = accounts, false
 		// The editor falls back to Effective, and a save from it must not undo the choice.
-		if s.cfg.Effective != nil {
-			effective := *s.cfg.Effective
-			effective.AccountsInUse = accounts
-			s.cfg.Effective = &effective
-		}
+		effective.AccountsInUse = accounts
 	} else if s.loads == 0 {
 		s.cfg.AccountsUnread = true
 	}
+	s.cfg.Effective = &effective
 	status.Digest = s.cfg.Policy.Digest
 	status.Rejection = problem
 	s.loads++

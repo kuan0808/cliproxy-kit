@@ -19,23 +19,40 @@ export const account = (
   name: string,
   more: Partial<AccountFacts> = {},
   provider: Provider = 'claude'
-): AccountFacts => ({
-  id: `${provider}-${name}.json`,
-  reference: `acc_${name}`,
-  label: `${name}•••`,
-  provider,
-  cannot: null,
-  sessions: 0,
-  fiveLeft: provider === 'claude' ? 80 : null,
-  fiveResetAt: null,
-  week: { left: 50, resetAt: at('28T09:00') + name.charCodeAt(0) * 60_000 },
-  extra: null,
-  ...more,
-});
+): AccountFacts => {
+  const facts = {
+    id: `${provider}-${name}.json`,
+    reference: `acc_${name}`,
+    label: `${name}•••`,
+    provider,
+    cannot: null,
+    sessions: 0,
+    fiveLeft: provider === 'claude' ? 80 : null,
+    fiveResetAt: null,
+    week: { left: 50, resetAt: at('28T09:00') + name.charCodeAt(0) * 60_000 },
+    absent: provider === 'claude' ? [] : ['5h'],
+    plan: '',
+    extra: null,
+    ...more,
+  };
+  const { week, fiveLeft, fiveResetAt } = facts;
+  const limits = [
+    ...(week ? [{ kind: '7d', ...week, stale: false }] : []),
+    ...(fiveLeft === null
+      ? []
+      : [{ kind: '5h', left: fiveLeft, resetAt: fiveResetAt, stale: false }]),
+  ];
+  return { limits, ...facts };
+};
 export const SPENT: Partial<AccountFacts> = {
   cannot: { why: '5h', until: TONIGHT },
   fiveLeft: 0,
   fiveResetAt: TONIGHT,
+};
+export const REMOVED: Partial<AccountFacts> = {
+  cannot: { why: 'removed', until: null },
+  fiveLeft: null,
+  week: null,
 };
 export const SIGNED_OUT: Partial<AccountFacts> = { cannot: { why: 'login', until: null } };
 
@@ -45,6 +62,7 @@ export const worldWith = (accounts: AccountFacts[], ran: Policy | null = null): 
   accounts,
   models: { claude: [FABLE, OPUS], codex: ['gpt-6.3-astra'] },
   ran,
+  unread: false,
 });
 
 export const PLAIN: Policy = DEFAULTS;
