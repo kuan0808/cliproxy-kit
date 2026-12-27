@@ -1,0 +1,3 @@
+# Nobody is left out: the page as it is before the first choice.
+lab: { accounts: [ada, bo, cy, eve, fay] }
+policy: {}

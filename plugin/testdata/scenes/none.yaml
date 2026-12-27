@@ -1,0 +1,10 @@
+# Every Claude account is switched off.
+lab: { accounts: [ada, bo, cy, eve, fay] }
+policy:
+  accounts_in_use:
+    claude:
+      when_used_up: stop
+      accounts:
+        acc_ada: { in_use: false }
+        acc_bo: { in_use: false }
+        acc_cy: { in_use: false }

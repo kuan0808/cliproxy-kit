@@ -1,0 +1,13 @@
+# Eight accounts, one left out.
+lab: { accounts: [ada, bo, cy, dee, gil, hal, eve, fay] }
+policy:
+  accounts_in_use:
+    claude:
+      when_used_up: stop
+      accounts:
+        acc_ada: { in_use: true }
+        acc_bo: { in_use: true }
+        acc_cy: { in_use: true }
+        acc_dee: { in_use: false }
+        acc_gil: { in_use: true }
+        acc_hal: { in_use: true }

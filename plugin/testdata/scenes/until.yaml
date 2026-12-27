@@ -1,0 +1,10 @@
+# One is left out until its weekly reset.
+lab: { accounts: [ada, bo, cy, eve, fay] }
+policy:
+  accounts_in_use:
+    claude:
+      when_used_up: stop
+      accounts:
+        acc_ada: { in_use: true }
+        acc_bo: { in_use: true }
+        acc_cy: { in_use: false, back_at: "reset_cy" }

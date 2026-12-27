@@ -1,0 +1,10 @@
+# Only one is in use, and its 5 hours are used up: Claude has stopped.
+lab: { accounts: [ada, bo, cy, eve, fay], used_up: { ada: 5h } }
+policy:
+  accounts_in_use:
+    claude:
+      when_used_up: stop
+      accounts:
+        acc_ada: { in_use: true }
+        acc_bo: { in_use: false }
+        acc_cy: { in_use: false }

@@ -1,0 +1,12 @@
+# One switched off, one disabled on the proxy, one new, and one that has left the proxy.
+lab: { accounts: [ada, bo, cy, dee, eve, fay], disabled: [cy], removed: [zed] }
+policy:
+  account_order: { claude: { by: listed, accounts: [acc_ada, acc_bo, acc_cy, acc_zed] } }
+  accounts_in_use:
+    claude:
+      when_used_up: stop
+      accounts:
+        acc_ada: { in_use: true }
+        acc_bo: { in_use: false }
+        acc_cy: { in_use: true }
+        acc_zed: { in_use: false }

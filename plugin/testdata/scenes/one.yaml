@@ -1,0 +1,3 @@
+# One account in all.
+lab: { accounts: [ada] }
+policy: {}

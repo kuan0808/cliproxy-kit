@@ -1,0 +1,10 @@
+# The same as "out", but the others take over.
+lab: { accounts: [ada, bo, cy, eve, fay], used_up: { ada: 5h } }
+policy:
+  accounts_in_use:
+    claude:
+      when_used_up: others
+      accounts:
+        acc_ada: { in_use: true }
+        acc_bo: { in_use: false }
+        acc_cy: { in_use: false }
