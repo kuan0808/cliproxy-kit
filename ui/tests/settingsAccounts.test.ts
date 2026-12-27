@@ -20,6 +20,7 @@ import {
   run,
   show,
   toggle,
+  type,
   until,
   wait,
   windowOf,
@@ -198,25 +199,25 @@ describe('what a row says', () => {
       'lent until a time',
       abc({ sessions: 2 }),
       lent(TONIGHT),
-      { small: 'Until 22:30, 2 sessions', handles: 'menu, grip, switch on', lines: BOTH },
+      { small: 'Until 22:30, 2 sessions', handles: 'menu, grip, switch off', lines: BOTH },
     ],
     [
       'lent, without sessions',
       [a, b, c],
       lent(TONIGHT),
-      { small: 'Until 22:30', handles: 'menu, grip, switch on' },
+      { small: 'Until 22:30', handles: 'menu, grip, switch off' },
     ],
     [
       'filling in until the first one is back',
       [a, account('b', SPENT), account('c', SPENT)],
       filled,
-      { small: 'Until 22:30', handles: 'menu, grip, switch on' },
+      { small: 'Until 22:30', handles: 'menu, grip, switch off' },
     ],
     [
       'filling in, and nobody knows until when: its sessions',
       [account('a', { sessions: 1 }), account('b', SIGNED_OUT), account('c', SIGNED_OUT)],
       filled,
-      { small: 'In use by 1 session', handles: 'menu, grip, switch on' },
+      { small: 'In use by 1 session', handles: 'menu, grip, switch off' },
     ],
     [
       'rests after failures: it is no stop',
@@ -747,6 +748,27 @@ describe('the switch', () => {
     expect([layout(), proxy.file]).toEqual(['cab|', PLAIN]);
   });
 
+  test('of one that is lent or fills in: a press keeps it in use for good', async () => {
+    const spent = { windows: [windowOf('7d', 54, '28T09:00'), windowOf('5h', 0, '23T22:30')] };
+    const all = worldWith([a, b, c]);
+    for (const policy of [
+      lend(all, without('bc'), ['acc_b'], TONIGHT, NOW),
+      without('bc', 'others'),
+    ]) {
+      proxy.more = { a: spent };
+      elsewhere(policy);
+      await openSettings();
+      expect(layout().split('|')[0]).toContain('b');
+      expect(toggle('b').getAttribute('aria-checked')).toBe('false');
+      const before = proxy.writes.length;
+      await press(toggle('b'));
+      expect(toggle('b').getAttribute('aria-checked')).toBe('true');
+      await until(() => proxy.writes.length > before);
+      const { accounts } = proxy.writes[before].accounts_in_use!.claude;
+      expect(accounts.acc_b).toEqual({ in_use: true });
+    }
+  });
+
   test('on again', async () => {
     elsewhere(without('a'));
     await openSettings();
@@ -870,17 +892,22 @@ describe('a change that would stop a provider', () => {
 
 describe('what cannot be shown', () => {
   test('a choice that could not be read: the first change writes a whole new one', async () => {
+    // b is off in the file, beside a name that is none: the plugin reads no half of a choice.
+    proxy.file = without('b');
+    proxy.file.accounts_in_use!.claude.accounts['b@example.com'] = { in_use: false };
+    proxy.rejection = { path: 'policy.accounts_in_use.claude.accounts', code: 'invalid_name' };
     proxy.unread = true;
     await openSettings();
     expect(plain(document.querySelector('.trouble')!)).toStartWith('Your choice of accounts');
+    expect(layout()).toBe('cab|');
     await press(toggle('a'));
     await until(() => proxy.writes.length);
     expect(proxy.writes[0].accounts_in_use!.claude).toEqual({
       accounts: { acc_a: { in_use: false }, acc_b: { in_use: true }, acc_c: { in_use: true } },
       when_used_up: 'stop',
     });
-    proxy.unread = false;
     await until(() => !document.querySelector('.trouble'));
+    expect([layout(), proxy.running]).toEqual(['cb|a', proxy.writes[0]]);
   });
 
   test('loading, then failing, then there after Retry', async () => {
@@ -906,6 +933,22 @@ describe('what cannot be shown', () => {
     await press(button('Retry'));
     await until(() => part());
     expect(layout()).toBe('cab|');
+  });
+
+  test('a read that fails after another view had one: said here too, and to a search', async () => {
+    // Usage reads its snapshot without what Settings needs.
+    await openPage('usage');
+    await until(() => document.body.textContent!.includes('Updated'));
+    proxy.snapshotStatus = 503;
+    await press(document.getElementById('view-settings')!);
+    await until(() => button('Retry'));
+    expect(plain(document.querySelector('[role="alert"]'))).toStartWith('Couldn’t read settings');
+    await type(document.querySelector<HTMLInputElement>('[name="search"]')!, 'a•••');
+    expect(button('Retry')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('No setting matches');
+    proxy.snapshotStatus = 200;
+    await press(button('Retry'));
+    await until(() => document.querySelector('section ul li'));
   });
 
   test('no account at all: where to sign in', async () => {

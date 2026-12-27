@@ -5,7 +5,7 @@ import type { SettingsStore } from '../../settingsStore';
 export interface DeskValue {
   store: SettingsStore;
   now: number;
-  /** Opens a page of the panel. It asks first while a change is being saved. */
+  /** Opens a page of the panel. It asks first while a change is not saved. */
   leaveFor: (route: string) => void;
 }
 

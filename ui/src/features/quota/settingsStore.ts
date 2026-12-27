@@ -90,7 +90,7 @@ export interface SettingsState {
   policy: Policy | null;
   /** The accounts as last read; null before. */
   world: World | null;
-  /** A change waits, is being written or is not taken yet. The browser asks before it leaves. */
+  /** A change waits, is being written or is not taken yet. */
   writing: boolean;
   /** Another proxy answers: no press counts until the first one is back. */
   locked: boolean;
@@ -109,6 +109,9 @@ export interface SettingsState {
   consent: PayerRule[] | null;
 }
 
+/** A change of his is not in the file yet, or waits for his answer: leaving asks first. */
+export const unsaved = ({ writing, asking }: SettingsState) => writing || !!asking;
+
 /** A change whose message waits for the plugin. */
 interface Step {
   kind: 'done' | 'undone' | 'elsewhere';
@@ -119,7 +122,11 @@ interface Step {
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const baseOf = ({ schema }: Revision) => (schema.active.file ?? schema.active.effective!) as Policy;
+/** What the file holds. Of a refused one, the choice of accounts is the one the plugin goes by. */
+function baseOf({ schema }: Revision): Policy {
+  const { file, effective } = schema.active;
+  return file ? { ...file, accounts_in_use: effective!.accounts_in_use } : effective!;
+}
 const warn = (event: BeforeUnloadEvent) => event.preventDefault();
 
 export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {}) {
@@ -162,10 +169,11 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
 
   const set = (patch: Partial<SettingsState>) => {
     if (closed) return;
-    const { writing } = state;
+    const was = unsaved(state);
     state = { ...state, ...patch };
-    if (state.writing !== writing && typeof window !== 'undefined')
-      window[state.writing ? 'addEventListener' : 'removeEventListener']('beforeunload', warn);
+    const is = unsaved(state);
+    if (is !== was && typeof window !== 'undefined')
+      window[is ? 'addEventListener' : 'removeEventListener']('beforeunload', warn);
     listeners.forEach((listener) => listener());
   };
   const world = () => state.world ?? NOBODY;
@@ -678,7 +686,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     },
 
     close: () => {
-      set({ writing: false });
+      set({ writing: false, asking: null });
       closed = true;
       listeners.clear();
     },

@@ -2212,7 +2212,8 @@ Settings shows every account of both providers, one row each, and changes count 
   its menu: use it first, use only it, leave it out until a reset or until it is turned on, bring
   it back at one. Above the first place a dragged row stands alone; below the last it is left out.
   The button beside the provider's name sets the [account order](#account-order), which a drag
-  makes the owner's own.
+  makes the owner's own. The switch shows what the owner set: an account that is lent or takes over
+  lies on the plate with its switch off, and a press keeps it in use for good.
 - **While somebody is left out**, a line under the accounts says what happens when those in use
   have run out, and **Use all** brings everyone back. When nobody in use can serve, a strip says so,
   why, and who could take over until the reset, or who pays.
@@ -2227,7 +2228,7 @@ Settings shows every account of both providers, one row each, and changes count 
 
 The Ledger's likely pick and its line about extra usage open Settings at the top, with a way back;
 **Plugin settings** still opens the panel's own page. Leaving through it fires no `beforeunload`,
-so while a change is being saved the page asks first.
+so while a change is being saved, or waits for an answer, the page asks first.
 
 **Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
 retry and rest, and the model's context limit. Each number shows its unit, its effect or the
@@ -2321,7 +2322,8 @@ digest: two after 150 ms each, the rest 750 ms apart.
   since. The last 20 steps live in this page only. An account that has come since waits as new, and
   one that would let an account pay again asks first.
 - **A question** comes before a change after which nobody of a provider can serve, or somebody would
-  pay. It names the provider, what follows and who comes back first.
+  pay. It names the provider, what follows and who comes back first. When it comes up while another
+  view is open, that view says it and leads to Settings, where it is answered.
 - **A change of another page or of the file** is never overwritten blindly. A refused write reads the
   file again and puts on top only what this page changed: each account, order, model or rule by
   itself, never by its place in a list, which could let another caller pay. One message says what
@@ -2332,6 +2334,8 @@ digest: two after 150 ms each, the rest 750 ms apart.
   arrived, **Check again** only reads. A file that still carries its tag from before the write, on
   any boot, was never written. Another server's answer blocks changes until the first one is back. A
   policy the plugin rejects acts as under [Policy files](#policy-files), and the page shows what runs.
+  Of a rejected file found on opening it shows the file's values, but the choice of accounts the
+  plugin goes by, so a damaged choice is never written again.
 
 ### Stand-in screenshots
 

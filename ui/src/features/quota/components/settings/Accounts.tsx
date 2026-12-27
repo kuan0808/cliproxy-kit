@@ -52,6 +52,7 @@ import {
   keyOf,
   resetOf,
   rowOf,
+  someOut,
   soonBack,
   stopText,
   styleOf,
@@ -194,8 +195,7 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
 
   const rule = whenUsedUp(policy, provider);
   const free = s.rest.filter(there);
-  const lends = s.using.some((a) => standing(policy, a, now) === 'lent');
-  const foot = !solo && s.state !== 'none' && (free.length > 0 || s.state === 'filling' || lends);
+  const foot = !solo && s.state !== 'none' && someOut(policy, s, now);
   /** While somebody pays, that is the news, not the standstill of the rest. */
   const paid = s.state === 'out' && provider === 'claude' ? paidText(v, world, policy, now) : [];
   const soon = soonBack(policy, s.rest, now);
@@ -219,6 +219,8 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
     );
   };
 
+  /** The switch shows what he set: one that is lent or fills in was not turned on by him. */
+  const isOn = (a: AccountFacts) => standing(policy, a, now) === 'on';
   /** A row can move away under the hand that switched it. */
   const last = useRef({ key: '', t: -Infinity, x: 0, y: 0 });
   const flip = (key: string) => (event: ReactMouseEvent) => {
@@ -226,9 +228,10 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
     last.current = { key, t: event.timeStamp, x: event.clientX, y: event.clientY };
     const near = Math.hypot(event.clientX - was.x, event.clientY - was.y) < DOUBLE_PX;
     if (event.detail > 0 && was.key !== key && event.timeStamp - was.t < DOUBLE_MS && near) return;
-    const { reference } = all.get(key)!;
-    if (off.includes(key)) store.change(turnOn(world, policy, reference, now));
-    else store.change(leave(world, policy, reference, null, now), reference);
+    const account = all.get(key)!;
+    const { reference } = account;
+    if (isOn(account)) store.change(leave(world, policy, reference, null, now), reference);
+    else store.change(turnOn(world, policy, reference, now));
   };
   const press = (key: string) => (event: ReactMouseEvent<HTMLElement>) => {
     const row = event.currentTarget.parentElement!;
@@ -458,7 +461,7 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
               </svg>
               {row.able ? (
                 <Switch
-                  on={!off.includes(key)}
+                  on={isOn(account)}
                   label={say('switch_name', { account: v.label(account) })}
                   onPress={flip(key)}
                 />

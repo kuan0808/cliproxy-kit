@@ -22,6 +22,7 @@ import {
   type,
   until,
   wait,
+  windowOf,
   withSettingsPage,
 } from './setup/settingsPage';
 
@@ -31,6 +32,7 @@ import i18n from '@/i18n';
 import { PayAgain } from '@/features/quota/components/settings/Ask';
 import { DeskContext } from '@/features/quota/components/settings/context';
 import { submitKey } from '@/services/api/client';
+import { lend, type Policy } from '@/features/quota/accountChoice';
 import {
   account,
   EXTRA,
@@ -38,6 +40,7 @@ import {
   NOW,
   PLAIN,
   rule,
+  TONIGHT,
   without,
   worldWith,
 } from './fixtures/accountChoice';
@@ -85,6 +88,30 @@ describe('the search', () => {
     await type(find(), 'codex');
     await press([...document.querySelectorAll<HTMLElement>('section ul button')].pop()!);
     await until(() => focused() === 'Codex');
+  });
+
+  test('says what happens when they run out only where the page has that control', async () => {
+    const value = async (policy: Policy, more: typeof proxy.more) => {
+      elsewhere(policy);
+      proxy.more = more;
+      await openSettings();
+      const inert = part().querySelector('[data-foot]')!.hasAttribute('inert');
+      await type(find(), 'claude');
+      return [inert, hits().find((hit) => hit.startsWith('If all'))];
+    };
+    // Nobody is left out: c is off on the proxy itself.
+    expect(await value(PLAIN, { c: { reason: 'disabled', unavailable: true } })).toEqual([
+      true,
+      'If all in use run out, othersClaudeNo account is off',
+    ]);
+    // The others are lent, so they are off again at 22:30.
+    const all = worldWith(['a', 'b', 'c'].map((name) => account(name)));
+    const lent = lend(all, without('bc'), ['acc_b', 'acc_c'], TONIGHT, NOW);
+    const spent = { windows: [windowOf('7d', 54, '28T09:00'), windowOf('5h', 0, '23T22:30')] };
+    expect(await value(lent, { a: spent })).toEqual([
+      false,
+      'If all in use run out, othersClaudestay off',
+    ]);
   });
 
   test('finds an account by its masked name, and says when nothing matches', async () => {
@@ -200,6 +227,25 @@ describe('the message', () => {
     await until(() => !note());
   });
 
+  test.each(['the keyboard', 'the pointer'])(
+    'goes after an undo by key with %s in it',
+    async (by) => {
+      await openSettings();
+      await switchOff('b');
+      if (by === 'the keyboard') await run(() => button('Undo').focus());
+      else {
+        const over = new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' });
+        await run(() => void document.querySelector('.note')!.dispatchEvent(over));
+      }
+      await wait(STAYS_MS * 1.5);
+      expect(note()).not.toBe('');
+      await keyOn(document.activeElement!, 'z', { metaKey: true });
+      await until(() => note().startsWith('Undone.'));
+      await until(() => !note());
+      expect(layout()).toBe('cab|');
+    }
+  );
+
   test('its buttons give the focus back to the row they were reached from', async () => {
     await openSettings();
     await press(toggle('b'));
@@ -252,6 +298,39 @@ describe('the message', () => {
 });
 
 describe('the way in and out', () => {
+  test('a question that comes up on another view is said there, and leads to it', async () => {
+    await openPage('ledger');
+    await until(() => button(/^Plugin settings/));
+    await press(tab('settings'));
+    await until(() => part());
+    const leaves = () =>
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true })) === true;
+    expect(leaves()).toBe(true);
+    proxy.slow = 30;
+    proxy.fates.push(() => elsewhere(without('bc')));
+    await press(toggle('a'));
+    await press(tab('ledger'));
+    const banner = () => document.querySelector<HTMLElement>('.troubleBanner');
+    await until(banner);
+    expect(plain(banner())).toBe(
+      'Claude will stop Another page has just switched off the other accounts. ' +
+        'All accounts are off. New messages will fail and say why.Settings'
+    );
+    expect([dialog(), proxy.writes, leaves()]).toEqual([null, [], false]);
+    await until(() => button(/^Plugin settings/));
+    await press(button(/^Plugin settings/));
+    expect([ask.asked.length, ask.opened.length]).toEqual([1, 0]);
+
+    await press(button('Settings', banner()!));
+    await until(dialog);
+    expect([banner(), focused()]).toEqual([null, 'Leave it as it is']);
+    expect(plain(dialog()!)).toStartWith('Claude will stopAnother page has just switched off');
+    await press(button('Leave it as it is'));
+    await until(() => !dialog());
+    await wait(20);
+    expect([focused(), layout(), leaves(), proxy.writes]).toEqual(['Settings', 'a|cb', true, []]);
+  });
+
   test('the Ledger opens the settings at their top, and the way back is there', async () => {
     proxy.view = rawModelView;
     await openPage('ledger');

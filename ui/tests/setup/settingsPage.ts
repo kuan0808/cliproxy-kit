@@ -39,6 +39,8 @@ const start = () => ({
   /** What the snapshot says besides about one of them. */
   more: {} as Record<string, object>,
   unread: false,
+  /** Why the plugin refuses the file; what runs is `running`. */
+  rejection: null as null | { path: string; code: string },
   /** What the plugin lists as gone from the proxy. */
   removed: [] as { reference: string; label: string }[],
   /** Observed products beside the two providers. */
@@ -119,13 +121,13 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
   if (path.endsWith('/quota-pilot/snapshot')) {
     const status = proxy.snapshotStatus !== 200 ? proxy.snapshotStatus : proxy.status;
     if (status !== 200) return Response.json({ error: 'unavailable' }, { status });
-    const { claude, codex, running, load, observed } = proxy;
+    const { claude, codex, running, load, observed, rejection } = proxy;
     return Response.json({
       schema_version: 1,
       boot_id: 'boot',
       sequence: ++proxy.sequence,
       generated_at: new Date(NOW).toISOString(),
-      policy: { digest: digest(running), load },
+      policy: { digest: digest(running), load, ...(rejection && { rejection }) },
       providers: {
         ...(claude.length && { claude: providerOf('claude', [FABLE, OPUS]) }),
         ...(codex.length && { codex: providerOf('codex', ['gpt-6.3-astra']) }),
@@ -152,6 +154,8 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
     if (proxy.lag !== null)
       setTimeout(() => {
         mine.running = mine.file;
+        mine.rejection = null;
+        mine.unread = false;
         mine.load++;
       }, proxy.lag);
     return Response.json({ status: 'ok' }, { headers: { ...headers, ETag: proxy.tag } });
@@ -164,8 +168,8 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
           digest: digest(proxy.running),
           load: proxy.load,
           effective: proxy.running,
-          rejection: null,
-          file: null,
+          rejection: proxy.rejection,
+          file: proxy.rejection && proxy.file,
         },
         defaults: { policy: PLAIN },
         server: { boot_id: 'boot' },
@@ -174,7 +178,13 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
       { headers }
     );
   if (path.endsWith('/validate')) {
-    const { policy } = JSON.parse(String(init?.body));
+    const { policy } = JSON.parse(String(init?.body)) as { policy: Policy };
+    const names = Object.keys(policy.accounts_in_use?.claude?.accounts ?? {});
+    const wrong = names.find((name) => !name.startsWith('acc_'));
+    if (wrong) {
+      const errors = [{ path: 'policy.accounts_in_use.claude.accounts', code: 'invalid_name' }];
+      return Response.json({ valid: false, warnings: [], errors }, { status: 422 });
+    }
     return Response.json({ valid: true, digest: digest(policy), effective: policy, errors: [] });
   }
   return Response.json({ error: 'not_found' }, { status: 404 });
@@ -304,7 +314,7 @@ export async function show(element: ReactElement) {
   page.render(element);
   await until(() => document.getElementById('root')!.childElementCount);
 }
-export function openPage(view: 'settings' | 'ledger' = 'settings') {
+export function openPage(view: 'settings' | 'ledger' | 'usage' = 'settings') {
   localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view }));
   return show(createElement(App));
 }

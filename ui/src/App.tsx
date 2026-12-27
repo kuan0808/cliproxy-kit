@@ -37,7 +37,7 @@ import { observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { keepInPlace } from '@/features/quota/keepInPlace';
-import { useSettingsState } from '@/features/quota/settingsStore';
+import { unsaved, useSettingsState } from '@/features/quota/settingsStore';
 import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
 import headerStyles from '@/features/quota/components/QuotaHeader.module.scss';
@@ -77,7 +77,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     view === 'settings',
     snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null
   );
-  const { status: settings, writing: saving } = useSettingsState(store);
+  const state = useSettingsState(store);
 
   const { types, counts, sessions, attention, resting } = useMemo(() => {
     const providers = Object.entries(live?.providers ?? {}).filter(
@@ -257,7 +257,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       : refreshed && refreshMessage(t, refreshed);
 
   if (!key) return <KeyPrompt />;
-  const searches = view === 'settings' ? settings === 'ready' : types.length > 1 || search;
+  const searches = view === 'settings' ? state.status === 'ready' : types.length > 1 || search;
   const searchStyle =
     view === 'settings' ? `${pageStyles.search} ${settingsStyles.find}` : pageStyles.search;
   return (
@@ -378,7 +378,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           </div>
         )}
 
-        {view !== 'settings' && <Trouble className={pageStyles.troubleBanner} />}
+        {view !== 'settings' && (
+          <Trouble className={pageStyles.troubleBanner} onSettings={() => pickView('settings')} />
+        )}
 
         <Navigation.Provider value={{ visit, open }} key={trail.length}>
         {live?.observed[tab] && view === 'forecast' ? (
@@ -400,7 +402,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'settings' ? (
           <Settings
-            failure={snapshot.status === 'unavailable' ? snapshot.failure : null}
+            failure={snapshot.status === 'loading' ? null : snapshot.failure}
             search={search}
             onSearch={setSearch}
           />
@@ -437,7 +439,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               open({ view: 'settings', provider: tab, kind, choice, permissions })
             }
             onOpenUsage={openProductUsage}
-            saving={saving}
+            saving={unsaved(state)}
           />
         )}
         </Navigation.Provider>

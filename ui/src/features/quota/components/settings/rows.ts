@@ -21,8 +21,11 @@ import {
 } from '../../accountChoice';
 import { levelOf } from '../../constants';
 import { orderOf } from '../../settingsDraft';
-import type { Voice } from '../../settingsWords';
-import { kindLabel } from '../../usageFormat';
+import type { SettingsState } from '../../settingsStore';
+import { allPaid, paidText, type Voice } from '../../settingsWords';
+import { kindLabel, providerTitle } from '../../usageFormat';
+
+type Asking = NonNullable<SettingsState['asking']>;
 
 /** A style with custom properties in it, which React's type does not know. */
 export const styleOf = (style: Record<string, string | number>) => style as CSSProperties;
@@ -271,6 +274,31 @@ export const whoText = (v: Voice, accounts: AccountFacts[]) =>
   accounts.length > 2
     ? accountWords(v)('others_count', { count: accounts.length })
     : v.list(accounts.map(v.label));
+
+/** There is an account that stays off, or takes over, when all in use have run out. */
+export const someOut = (p: Policy, { state, using, rest }: Serving, now: number) =>
+  rest.some(there) || state === 'filling' || using.some((a) => standing(p, a, now) === 'lent');
+
+/** What the question before a stop says, wherever it is said. */
+export function askWords(v: Voice, w: World, asking: Asking, now: number) {
+  const say = accountWords(v);
+  const { next, provider, elsewhere } = asking;
+  const s = serving(w, next, provider, now);
+  /** All off: who comes back by itself first. */
+  const soon = s.state === 'none' ? soonBack(next, s.rest, now) : null;
+  /** Paying that starts with this change is the news, and what the yes says. */
+  const paid =
+    provider === 'claude' ? paidText(v, w, next, now, 'quota_accounts.ask_title_paid') : [];
+  const what = paid.length
+    ? say('ask_spent') + (allPaid(w, next, now) ? '' : say('ask_paid'))
+    : say(s.state === 'none' ? 'ask_none' : 'ask_out');
+  const back = soon && say('ask_soon', { account: v.label(soon.account), when: v.when(soon.at) });
+  return {
+    title: paid.length ? v.list(paid) : say('ask_title', { provider: providerTitle(provider) }),
+    lines: [...(elsewhere ? [v.say('ask_elsewhere')] : []), what + (back ?? '')],
+    pays: paid.length > 0,
+  };
+}
 
 /** With one account there is nothing to choose between. */
 export const isSolo = ({ using, rest }: Serving) => using.length + rest.length === 1;

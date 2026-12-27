@@ -83,8 +83,8 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
       ) : (
         <p className={styles.muted}>{t('quota_settings.loading')}</p>
       );
-    if (search.trim()) {
-      const hits = [...(world ? accountHits(v, world, policy, now) : [])];
+    if (search.trim() && world) {
+      const hits = accountHits(v, world, policy, now);
       return <Found search={search} hits={hits} onGo={go} />;
     }
     return <>{accounts()}</>;

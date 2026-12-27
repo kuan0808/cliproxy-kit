@@ -1,14 +1,14 @@
 /** A change that would stop everything asks first, and so does an undo that would pay again. */
 
-import { useRef } from 'react';
-import { accountOf, payerRules, payMode, serving, type Policy } from '../../accountChoice';
+import { Fragment, useRef } from 'react';
+import { accountOf, payerRules, payMode, type Policy } from '../../accountChoice';
 import { useSettingsState, type SettingsState } from '../../settingsStore';
-import { allPaid, amountsText, paidText, useSay } from '../../settingsWords';
+import { amountsText, useSay } from '../../settingsWords';
 import { modelName, providerTitle } from '../../usageFormat';
 import type { PayerRule } from '@/types/policy.gen';
 import { Layer } from '../Layer';
 import { useDesk } from './context';
-import { soonBack } from './rows';
+import { askWords } from './rows';
 import styles from './settings.module.scss';
 
 export function Ask({ asking }: { asking: NonNullable<SettingsState['asking']> }) {
@@ -17,32 +17,16 @@ export function Ask({ asking }: { asking: NonNullable<SettingsState['asking']> }
   const v = useSay(now);
   const say = v.words('quota_accounts');
   if (!world) return null;
-  const { next, provider, elsewhere } = asking;
-  const s = serving(world, next, provider, now);
-  const name = providerTitle(provider);
-  /** All off: who comes back by itself first. */
-  const soon = s.state === 'none' ? soonBack(next, s.rest, now) : null;
-  /** Paying that starts with this change is the news, and what the yes says. */
-  const paid =
-    provider === 'claude' ? paidText(v, world, next, now, 'quota_accounts.ask_title_paid') : [];
-  const what = paid.length
-    ? say('ask_spent') + (allPaid(world, next, now) ? '' : say('ask_paid'))
-    : say(s.state === 'none' ? 'ask_none' : 'ask_out');
+  const { title, lines, pays } = askWords(v, world, asking, now);
   return (
-    <Layer
-      kind="ask"
-      label={paid.length > 0 ? v.list(paid) : say('ask_title', { provider: name })}
-      onClose={() => store.answer(false)}
-    >
+    <Layer kind="ask" label={title} onClose={() => store.answer(false)}>
       <p>
-        {elsewhere && (
-          <>
-            {v.say('ask_elsewhere')}
-            <br />
-          </>
-        )}
-        {what}
-        {soon && say('ask_soon', { account: v.label(soon.account), when: v.when(soon.at) })}
+        {lines.map((line, i) => (
+          <Fragment key={line}>
+            {i > 0 && <br />}
+            {line}
+          </Fragment>
+        ))}
       </p>
       <div className={styles.askEnd}>
         <button
@@ -54,7 +38,7 @@ export function Ask({ asking }: { asking: NonNullable<SettingsState['asking']> }
           {say('ask_no')}
         </button>
         <button type="button" className={styles.stop} onClick={() => store.answer(true)}>
-          {say(paid.length > 0 ? 'ask_yes_paid' : 'ask_yes', { provider: name })}
+          {say(pays ? 'ask_yes_paid' : 'ask_yes', { provider: providerTitle(asking.provider) })}
         </button>
       </div>
     </Layer>

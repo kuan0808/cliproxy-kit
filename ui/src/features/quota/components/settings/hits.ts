@@ -11,6 +11,7 @@ import {
 import { orderOf } from '../../settingsDraft';
 import type { Voice } from '../../settingsWords';
 import { providerTitle } from '../../usageFormat';
+import { someOut } from './rows';
 
 export interface Hit {
   /** The `data-part` it leads to. */
@@ -45,7 +46,7 @@ export function accountHits(v: Voice, w: World, p: Policy, now: number): Hit[] {
       focus: '[data-foot]:not([inert]) [data-out]',
       label: v.say('when_out'),
       place: providerTitle(provider),
-      value: serving(w, p, provider, now).off.length
+      value: someOut(p, serving(w, p, provider, now), now)
         ? say(`out_${whenUsedUp(p, provider)}_short`)
         : say('find_all_on'),
       more: [say('out_stop'), say('out_others'), say('out_others_short')].join(' '),

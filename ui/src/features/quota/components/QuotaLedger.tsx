@@ -87,7 +87,7 @@ export interface QuotaLedgerProps {
   onOpenForecast?: (kind: string, provider?: string) => void;
   /** Opens Settings, on a model (`provider|model`) when one is chosen, else ''. */
   onOpenSettings?: (choice: string, permissions?: boolean) => void;
-  /** A change on Settings is being saved, so leaving for a page of the panel asks first. */
+  /** A change on Settings is not saved yet, so leaving for a page of the panel asks first. */
   saving?: boolean;
   /** Opens the Usage view on a provider whose quota is not read. */
   onOpenUsage?: (provider: string) => void;

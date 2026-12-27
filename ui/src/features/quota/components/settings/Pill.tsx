@@ -6,7 +6,7 @@ import { still } from '../../motion';
 import { useSettingsState, type Note } from '../../settingsStore';
 import { noteLines, OFFERS, useSay } from '../../settingsWords';
 import { useDesk } from './context';
-import { resetOf } from './rows';
+import { askWords, resetOf } from './rows';
 import styles from './settings.module.scss';
 
 const STAYS_MS = 9000;
@@ -97,6 +97,7 @@ export function Pill() {
   const inside = useRef(false);
   const back = useCallback(() => {
     inside.current = false;
+    setBusy(false);
     const to = came.current;
     if (to?.isConnected) to.focus({ preventScroll: true });
     if (!to || document.activeElement !== to) toTab();
@@ -105,10 +106,13 @@ export function Pill() {
     if (inside.current && !pill.current?.contains(document.activeElement)) back();
   }, [note, back]);
   const act = (run: () => void) => () => {
-    setBusy(false);
     run();
     back();
   };
+
+  const shown = note && (note.offers === 'undo' ? 'undo' : note.id);
+  // The pointer cannot leave what is not there any more.
+  useEffect(() => () => setBusy(false), [shown]);
 
   const left = note?.kind === 'done' ? note.left : undefined;
   const day = left && world && policy ? resetOf(accountOf(world, policy, left), '7d', now) : null;
@@ -118,7 +122,7 @@ export function Pill() {
       {note && (
         <div
           ref={pill}
-          key={note.offers === 'undo' ? 'undo' : note.id}
+          key={shown}
           className={styles.note}
           data-tone={failed(note) ? 'stop' : undefined}
           onPointerEnter={(event) => {
@@ -203,11 +207,39 @@ export function UndoButton() {
   );
 }
 
-/** On another view: a change made here that did not get through, or that nobody could confirm. */
-export function Trouble({ className }: { className: string }) {
+interface TroubleProps {
+  className: string;
+  onSettings: () => void;
+}
+
+/**
+ * On another view: a change made here that did not get through, that nobody could confirm, or that
+ * waits for his answer on Settings.
+ */
+export function Trouble({ className, onSettings }: TroubleProps) {
   const { store, now } = useDesk();
-  const { note, schema } = useSettingsState(store);
+  const { note, schema, asking, world } = useSettingsState(store);
   const v = useSay(now);
+  if (asking && world) {
+    const { title, lines } = askWords(v, world, asking, now);
+    return (
+      <p className={className} role="status">
+        <span>
+          <strong>{title}</strong> {lines.join(' ')}
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            // The question gives the focus back to what had it before.
+            document.getElementById('view-settings')?.focus({ preventScroll: true });
+            onSettings();
+          }}
+        >
+          {v.t('quota_ledger.view_settings')}
+        </button>
+      </p>
+    );
+  }
   // A file that somebody else broke is told on Settings and by the Ledger.
   if (!note || !failed(note) || (!note.offers && note.from === note.to)) return null;
   const { offers } = note;
