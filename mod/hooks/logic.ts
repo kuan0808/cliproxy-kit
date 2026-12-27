@@ -397,7 +397,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const next = view.credentials.find(c => c.id === session.next_auth_id)
     const reason = session.switch_reason ?? ''
     const why = reason.startsWith('resting') ? t('resting') : reason === 'got no answer' ? t('No answer')
-      : reason === 'disabled' ? t('disabled') : reason === 'not in use' ? t('not used for now') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
+      : reason === 'disabled' ? t('disabled') : reason === 'not in use' ? t(acct.cred?.disabled ? 'disabled' : 'not used for now') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
     const action = next ? `${t('Likely next')} ${next.label}` : t('No account ready')
     return { level: 'warn', text: `${label} · ${why} · ${action}` }
   }

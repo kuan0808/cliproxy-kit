@@ -316,6 +316,11 @@ describe('the rows above', () => {
     }
   })
 
+  test('a move off an account that is left out and disabled says that it is disabled', () => {
+    const gone: State = { ...leaving, creds: { ...leaving.creds, c: { ...OFF, disabled: true } } }
+    expect(facts(gone).top?.title).toBe('c••• · disabled · Likely next a•••')
+  })
+
   test('a move off an account that is left out says so, with no way back while it is off', () => {
     const moved = facts({ ...until, session: { blocked: ['claude-c'], last_switch: { from: 'claude-c', to: 'claude-a', at: iso(-MIN), kind: 'choice', cause: { reason: 'not in use' } } } }).top
     expect(moved?.title).toBe('Switched c••• → a••• · c••• not used for now')
