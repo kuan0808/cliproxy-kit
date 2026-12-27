@@ -3,7 +3,7 @@
  * and the message at the bottom says what it did.
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { accountsOf, PROVIDERS } from '../../accountChoice';
 import { useSettingsState } from '../../settingsStore';
 import { useSay } from '../../settingsWords';
@@ -13,6 +13,7 @@ import type { ReadFailure } from '@/services/api';
 import { Accounts, ToAccounts } from './Accounts';
 import { Ask, PayAgain } from './Ask';
 import { useDesk } from './context';
+import { useHandOver } from './focus';
 import { Found } from './Found';
 import { accountHits, type Hit } from './hits';
 import { Pill } from './Pill';
@@ -69,11 +70,11 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
     if (PROVIDERS.some((provider) => accountsOf(world, policy, provider).length > 0))
       return <Accounts world={world} policy={policy} />;
     return (
-      <div className={styles.empty}>
+      <Block>
         <h2>{v.words('quota_accounts')('empty_title')}</h2>
         <p>{v.words('quota_accounts')('empty_text')}</p>
         <ToAccounts route="/oauth" />
-      </div>
+      </Block>
     );
   };
   const parts = () => {
@@ -101,15 +102,25 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
   );
 }
 
+/** Stands in the place of the settings. */
+function Block({ role, children }: { role?: 'alert'; children: ReactNode }) {
+  const block = useHandOver<HTMLDivElement>();
+  return (
+    <div ref={block} className={styles.empty} role={role}>
+      {children}
+    </div>
+  );
+}
+
 function Unread({ failure, onRetry }: { failure: ReadFailure; onRetry: () => void }) {
   const { t } = useSay(0);
   return (
-    <div className={styles.empty} role="alert">
+    <Block role="alert">
       <h2>{t('quota_settings.unavailable')}</h2>
       <p>{failureText(t, failure)}</p>
       <button type="button" className={styles.strong} onClick={onRetry}>
         {t('quota_settings.retry')}
       </button>
-    </div>
+    </Block>
   );
 }

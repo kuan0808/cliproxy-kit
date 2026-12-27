@@ -60,6 +60,8 @@ async function switchOff(name: string) {
   await press(toggle(name));
   await until(note);
 }
+/** Whether the browser lets the page go without asking. */
+const leaves = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 /** The page as text and attributes, as somebody could copy it. */
 const everything = () => document.body.innerHTML;
 
@@ -303,8 +305,6 @@ describe('the way in and out', () => {
     await until(() => button(/^Plugin settings/));
     await press(tab('settings'));
     await until(() => part());
-    const leaves = () =>
-      window.dispatchEvent(new Event('beforeunload', { cancelable: true })) === true;
     expect(leaves()).toBe(true);
     proxy.slow = 30;
     proxy.fates.push(() => elsewhere(without('bc')));
@@ -376,6 +376,25 @@ describe('the way in and out', () => {
     ask.answer = true;
     await press(button(/^Plugin settings/));
     expect(ask.opened).toHaveLength(2);
+  });
+
+  test('a question before a change has saved nothing, so leaving does not ask', async () => {
+    elsewhere(without('ab'));
+    await openSettings();
+    await press(toggle('c'));
+    await until(dialog);
+    expect([leaves(), proxy.writes]).toEqual([true, []]);
+  });
+
+  test('a change that needs an answer after all is not saved, so leaving asks', async () => {
+    await openSettings();
+    proxy.fates.push(() => elsewhere(without('bc')));
+    await press(toggle('a'));
+    await until(dialog);
+    expect([leaves(), proxy.writes]).toEqual([false, []]);
+    await press(button('Leave it as it is'));
+    await until(() => !dialog());
+    expect(leaves()).toBe(true);
   });
 
   test('the way to the account page asks the same', async () => {

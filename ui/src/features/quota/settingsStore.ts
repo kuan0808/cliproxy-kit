@@ -109,8 +109,8 @@ export interface SettingsState {
   consent: PayerRule[] | null;
 }
 
-/** A change of his is not in the file yet, or waits for his answer: leaving asks first. */
-export const unsaved = ({ writing, asking }: SettingsState) => writing || !!asking;
+/** A change that counted is not in the file yet, or needs his answer after all: leaving asks first. */
+export const unsaved = ({ writing, asking }: SettingsState) => writing || !!asking?.elsewhere;
 
 /** A change whose message waits for the plugin. */
 interface Step {

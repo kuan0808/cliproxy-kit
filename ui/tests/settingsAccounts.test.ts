@@ -600,6 +600,29 @@ describe('the choices of an account', () => {
     expect(proxy.writes[0].accounts_in_use).toBeUndefined();
   });
 
+  test('removed from the list, with motion: the menu is gone for good, the focus is not', async () => {
+    const { matchMedia } = globalThis;
+    globalThis.matchMedia = ((query: string) => ({
+      ...matchMedia(query),
+      matches: false,
+    })) as never;
+    try {
+      proxy.removed = [{ reference: 'acc_z', label: 'z•••' }];
+      await setup(without('z', 'stop', 'abcz'));
+      await press(button('Remove from list', await menuOf('z')));
+      await until(() => !row('z'));
+      await until(() => focused() === 'Claude');
+      expect(dialog()).toBeNull();
+      await until(() => button('Undo'));
+      await press(button('Undo'));
+      await until(() => row('z'));
+      await wait(300);
+      expect(dialog()).toBeNull();
+    } finally {
+      globalThis.matchMedia = matchMedia;
+    }
+  });
+
   test('earlier and later: the menu stays open, and the press keeps its focus', async () => {
     await setup(PLAIN);
     await menuOf('a');
@@ -918,9 +941,20 @@ describe('what cannot be shown', () => {
     const said = plain(document.querySelector('[role="alert"]'));
     expect(said).toBe('Couldn’t read settingsService unavailableRetry');
     expect(document.querySelector('input[type="search"]')).toBeNull();
+    // One that fails again keeps the button, and the focus on it.
+    const asked = proxy.asked.length;
+    await press(button('Retry'));
+    await until(() => proxy.asked.length > asked);
+    await wait(100);
+    expect(focused()).toBe('Retry');
     proxy.status = 200;
     await press(button('Retry'));
     await until(() => document.querySelector('input[type="search"]'));
+    // The accounts are read by themselves, and have the same button until they are there.
+    expect(focused()).toBe('Retry');
+    await press(button('Retry'));
+    await until(() => part());
+    await until(() => focused() === 'Settings');
   });
 
   test('settings without the accounts: only this part says so', async () => {
@@ -933,6 +967,7 @@ describe('what cannot be shown', () => {
     await press(button('Retry'));
     await until(() => part());
     expect(layout()).toBe('cab|');
+    await until(() => focused() === 'Settings');
   });
 
   test('a read that fails after another view had one: said here too, and to a search', async () => {
@@ -949,6 +984,16 @@ describe('what cannot be shown', () => {
     proxy.snapshotStatus = 200;
     await press(button('Retry'));
     await until(() => document.querySelector('section ul li'));
+    await until(() => focused() === 'Settings');
+  });
+
+  test('a provider that goes away with the focus in it leaves it on the page', async () => {
+    await openSettings();
+    await run(() => cover('e').focus());
+    proxy.codex = [];
+    await run(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await until(() => !part('codex'));
+    await until(() => focused() === 'Settings');
   });
 
   test('no account at all: where to sign in', async () => {

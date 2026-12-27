@@ -5,6 +5,7 @@
  */
 
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -46,6 +47,7 @@ import { allPaid, paidText, useSay } from '../../settingsWords';
 import { planLabel, providerTitle } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { useDesk } from './context';
+import { useHandOver } from './focus';
 import { Axis, Days, Lane } from './lane';
 import {
   isSolo,
@@ -158,6 +160,7 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
   const { by } = orderOf(policy, provider);
   const queue = queueOf(s, by);
   const id = useId();
+  const section = useHandOver<HTMLElement>();
   const [open, setOpen] = useState<Opened>(null);
   const solo = isSolo(s);
   const name = providerTitle(provider);
@@ -202,7 +205,10 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
   const who = whoText(v, s.others);
   const until = s.spent?.until ?? null;
 
-  const toTitle = () => document.getElementById(`${id}-title`)?.focus({ preventScroll: true });
+  const toTitle = useCallback(
+    () => document.getElementById(`${id}-title`)?.focus({ preventScroll: true }),
+    [id]
+  );
   /** A button that goes away with its press hands the focus to the provider's name. */
   const then = (run: () => void) => () => {
     toTitle();
@@ -251,9 +257,21 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
   };
 
   const openAccount = open?.what === 'account' ? all.get(open.key) : undefined;
+  /** Its account has left the list, and the menu with it. */
+  const orphaned = open?.what === 'account' && !openAccount;
+  useEffect(() => {
+    if (!orphaned) return;
+    setOpen(null);
+    toTitle();
+  }, [orphaned, toTitle]);
   const orderText = t(`quota_settings.order_${shownBy}`);
   return (
-    <section className={styles.queue} data-part={provider} aria-labelledby={`${id}-title`}>
+    <section
+      ref={section}
+      className={styles.queue}
+      data-part={provider}
+      aria-labelledby={`${id}-title`}
+    >
       <header className={styles.head} data-row="">
         <div className={styles.name}>
           <h2 id={`${id}-title`} tabIndex={-1}>

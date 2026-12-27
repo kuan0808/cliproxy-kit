@@ -2228,7 +2228,8 @@ Settings shows every account of both providers, one row each, and changes count 
 
 The Ledger's likely pick and its line about extra usage open Settings at the top, with a way back;
 **Plugin settings** still opens the panel's own page. Leaving through it fires no `beforeunload`,
-so while a change is being saved, or waits for an answer, the page asks first.
+so the page asks first while a change is being saved, or needs an answer because another page
+changed something too. A question that comes before a change has saved nothing, so leaving is free.
 
 **Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
 retry and rest, and the model's context limit. Each number shows its unit, its effect or the

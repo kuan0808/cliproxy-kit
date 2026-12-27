@@ -6,6 +6,7 @@ import { still } from '../../motion';
 import { useSettingsState, type Note } from '../../settingsStore';
 import { noteLines, OFFERS, useSay } from '../../settingsWords';
 import { useDesk } from './context';
+import { toTab } from './focus';
 import { askWords, resetOf } from './rows';
 import styles from './settings.module.scss';
 
@@ -17,12 +18,6 @@ const SPACE_PX = 14;
 /** A change that does not count, as against one that does or an account that is back. */
 const failed = ({ kind }: Note) =>
   !['done', 'undone', 'elsewhere', 'unpaid', 'back'].includes(kind);
-
-/** The tab of the view that is open: where the focus goes when what had it is gone. */
-const toTab = () =>
-  document
-    .querySelector<HTMLElement>('[id^="view-"][aria-pressed="true"]')
-    ?.focus({ preventScroll: true });
 
 export function Pill() {
   const { store, now } = useDesk();
