@@ -79,6 +79,7 @@
     "stop_cooling": "代理让 {{account}} 暂时不能用，{{when}} 再试。",
     "stop_login": "{{account}} 登录失效，请在代理重新登录。",
     "use_others": "改用 {{who}}",
+    "use_stays": "改用 {{who}}，直到你改回来",
     "use_until": "先用 {{who}} 到 {{when}}",
     "others_count": "另外 {{count}} 个账号",
     "queue_empty": "拖一个账号过来，就会继续",

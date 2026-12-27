@@ -1,0 +1,123 @@
+[
+  {
+    "id": "a",
+    "auth_index": "a",
+    "label": "a•••",
+    "email": "a@example.com",
+    "order": 1,
+    "tier": 2,
+    "reason": "cooling down on some model",
+    "sessions": 0,
+    "windows": [
+      {
+        "kind": "5h",
+        "label": "5-hour",
+        "remaining": 0.5,
+        "reset_at": "2026-12-23T23:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "2594f60cebcd0441",
+        "metric": "share",
+        "duration_seconds": 18000,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      },
+      {
+        "kind": "7d",
+        "label": "Weekly",
+        "remaining": 0.5,
+        "reset_at": "2026-12-28T00:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "2594f60cebcd0441",
+        "metric": "share",
+        "duration_seconds": 604800,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      }
+    ],
+    "use": "on",
+    "reference": "acc_ZFyZ0BKGFaH9PDaPlfYjNlV9os5I_WXh3XSDXVlGLCw",
+    "held_until": "2026-12-23T20:35:00Z"
+  },
+  {
+    "id": "b",
+    "auth_index": "b",
+    "label": "b•••",
+    "email": "b@example.com",
+    "order": 2,
+    "tier": 1,
+    "reason": "weekly quota resets soonest",
+    "sessions": 0,
+    "windows": [
+      {
+        "kind": "5h",
+        "label": "5-hour",
+        "remaining": 0.5,
+        "reset_at": "2026-12-23T23:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "2d575673748e9c6a",
+        "metric": "share",
+        "duration_seconds": 18000,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      },
+      {
+        "kind": "7d",
+        "label": "Weekly",
+        "remaining": 0.5,
+        "reset_at": "2026-12-24T16:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "2d575673748e9c6a",
+        "metric": "share",
+        "duration_seconds": 604800,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      }
+    ],
+    "use": "off",
+    "reference": "acc_0w0RFnRyGtwlnKRfqQHtkt7RsMyEeD_NgdtFSnzMRrs"
+  },
+  {
+    "id": "c",
+    "auth_index": "c",
+    "label": "c•••",
+    "email": "c@example.com",
+    "order": 3,
+    "tier": 1,
+    "reason": "weekly quota resets soonest",
+    "sessions": 0,
+    "windows": [
+      {
+        "kind": "5h",
+        "label": "5-hour",
+        "remaining": 0.5,
+        "reset_at": "2026-12-23T23:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "ddefd241db7cd7a7",
+        "metric": "share",
+        "duration_seconds": 18000,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      },
+      {
+        "kind": "7d",
+        "label": "Weekly",
+        "remaining": 0.5,
+        "reset_at": "2026-12-25T12:05:00Z",
+        "observed_at": "2026-12-23T20:05:00Z",
+        "scope": "ddefd241db7cd7a7",
+        "metric": "share",
+        "duration_seconds": 604800,
+        "source": "",
+        "coverage": "measured",
+        "stale": false
+      }
+    ],
+    "use": "off",
+    "reference": "acc_bO58-01z0itQ-mDe3hk8O1Piu7B4LPpFtQWcacHtAF8"
+  }
+]

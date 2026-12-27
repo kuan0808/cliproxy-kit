@@ -85,6 +85,7 @@
     "stop_cooling": "The proxy holds {{account}} back. It is tried again {{when}}.",
     "stop_login": "{{account}} is signed out. Sign it in again on the proxy.",
     "use_others": "Use {{who}} instead",
+    "use_stays": "Use {{who}} until you change it back",
     "use_until": "Use {{who}} until {{when}}",
     "others_count": "the other {{count}}",
     "queue_empty": "Drag an account here to go on",

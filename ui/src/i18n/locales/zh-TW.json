@@ -79,6 +79,7 @@
     "stop_cooling": "proxy 讓 {{account}} 暫時不能用，{{when}} 再試。",
     "stop_login": "{{account}} 登入失效，請在 proxy 重新登入。",
     "use_others": "改用 {{who}}",
+    "use_stays": "改用 {{who}}，直到你改回來",
     "use_until": "先用 {{who}} 到 {{when}}",
     "others_count": "另外 {{count}} 個帳號",
     "queue_empty": "拖一個帳號過來，就會繼續",

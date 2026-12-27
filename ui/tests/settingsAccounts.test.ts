@@ -56,6 +56,7 @@ import {
   without,
   worldWith,
 } from './fixtures/accountChoice';
+import heldBack from './fixtures/heldBack.json';
 
 withSettingsPage();
 // These wait on real timers, which a loaded machine runs late.
@@ -382,7 +383,7 @@ describe('when a provider has stopped', () => {
       'held back, and nobody knows until when: no time is promised',
       { cannot: { why: 'cooling', until: null } },
       'a•••, Proxy cooldown',
-      'Use b•••, c••• instead',
+      'Use b•••, c••• until you change it back',
     ],
     [
       'signed out',
@@ -561,20 +562,42 @@ describe('the choices of an account', () => {
     expect(proxy.writes[1].accounts_in_use!.claude.accounts.acc_c).toEqual({ in_use: true });
   });
 
-  test('held back by the proxy: the others are lent until it is tried again', async () => {
-    const held = { reason: 'cooling down on some model', back_at: '2026-12-23T20:35:00Z' };
-    await setup(without('bc'), { a: held });
+  // The accounts as the plugin's own snapshot says them (plugin/core/accounts_test.go).
+  const [, bRef, cRef] = heldBack.map((one) => one.reference);
+  const held = async (credentials: object[]) => {
+    proxy.claude = ['a', 'b', 'c'];
+    const accounts = Object.fromEntries(
+      heldBack.map((one) => [one.reference, { in_use: one.use === 'on' }])
+    );
+    await setup(
+      { ...PLAIN, accounts_in_use: { claude: { accounts, when_used_up: 'stop' } } },
+      Object.fromEntries(heldBack.map((one, i) => [one.id, credentials[i]]))
+    );
+    return accounts;
+  };
+
+  test('held back, with a time: the others are lent until it is tried again', async () => {
+    const accounts = await held(heldBack);
     expect(plain(strip()!.querySelector('p')!)).toBe(
       'Claude has stoppedThe proxy holds a••• back. It is tried again 20:35.'
     );
-    await press(button('Use c•••, b••• until 20:35'));
+    await press(button('Use b•••, c••• until 20:35'));
     await until(() => proxy.writes.length);
     const until2035 = { in_use: false, used_until: '2026-12-23T20:35:00Z' };
     expect(proxy.writes[0].accounts_in_use!.claude.accounts).toEqual({
-      acc_a: { in_use: true },
-      acc_b: until2035,
-      acc_c: until2035,
+      ...accounts,
+      [bRef]: until2035,
+      [cRef]: until2035,
     });
+  });
+
+  test('held back, and an older plugin gives no time: the button says that it stays', async () => {
+    await held(heldBack.map((one) => ({ ...one, held_until: undefined })));
+    expect(plain(strip()!.querySelector('p')!)).toBe('Claude has stoppeda•••, Proxy cooldown');
+    await press(button('Use b•••, c••• until you change it back'));
+    await until(() => proxy.writes.length);
+    // Everyone is in use then, which needs no entry.
+    expect(proxy.writes[0].accounts_in_use?.claude).toBeUndefined();
   });
 
   test('filling in by the rule: keep using it as well', async () => {

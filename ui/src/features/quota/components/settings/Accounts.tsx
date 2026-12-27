@@ -317,9 +317,11 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
               className={styles.strong}
               onClick={then(() => store.change(lend(world, policy, refsOf(s.others), until, now)))}
             >
-              {until === null
-                ? say('use_others', { who })
-                : say('use_until', { who, when: short(until) })}
+              {until !== null
+                ? say('use_until', { who, when: short(until) })
+                : say(s.spent?.account.cannot?.why === 'cooling' ? 'use_stays' : 'use_others', {
+                    who,
+                  })}
             </button>
           )}
         </div>

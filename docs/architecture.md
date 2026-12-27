@@ -1041,10 +1041,6 @@ Every snapshot says which accounts are [in use](#accounts-in-use), for the page,
   | `off` | Not in use | Its `back_at`, when it has one |
   | `new` | Not named by the choice, or never verified. It waits to be turned on | None |
 
-- `back_at` stands on a credential when the end of what limits it is known: the reset of a used-up
-  or low window, the end of a rest, or the end of the cooldown the proxy holds it on
-  (`next_retry_after`). The settings page says by it when a held account is tried again, and lends
-  the others until then.
 - `filling` is decided without a model, so only a limit of the whole account counts there. When
   just one model's own week is used up, `use` stays as it is and the decision for that model shows
   who takes over. One the proxy has disabled never reads as `filling`.
@@ -1053,6 +1049,11 @@ Every snapshot says which accounts are [in use](#accounts-in-use), for the page,
   disabled ones. `accounts_unread: true` on the whole document says that every account is used
   only because no choice could be read.
 - Accounts outside the pool come last in `credentials`; each part keeps its order.
+- Only the management snapshot has `held_until`: on a credential the proxy holds back
+  (`next_retry_after`), when that hold ends. It is left out when nothing is held or no end lies
+  ahead, and where a used-up window or a rest is what limits the account. The settings page says by
+  it when the account is tried again, and lends the others until then. Without it the page names no
+  time, and its button says that the change stays.
 - Only the management snapshot has `reference` (the name of the account in the settings, as last
   verified), `choice.removed` (`{reference, label}` of each account the choice names that the proxy
   no longer holds, which alone is enough for a `choice` to appear) and `context_built_in` (the

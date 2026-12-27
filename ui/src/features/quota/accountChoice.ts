@@ -113,7 +113,7 @@ function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts[
     );
     return { why: last.kind === '5h' ? '5h' : '7d', until: last.resetAtMs };
   }
-  if (cred.reason === COOLING) return { why: 'cooling', until: cred.backAtMs };
+  if (cred.reason === COOLING) return { why: 'cooling', until: cred.heldUntilMs };
   if (!cred.rest) return null;
   return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
 }
