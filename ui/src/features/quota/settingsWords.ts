@@ -12,6 +12,7 @@ import {
   accountOf,
   accountsOf,
   backAt,
+  eachClient,
   forClient,
   lentUntil,
   payerRules,
@@ -164,18 +165,21 @@ export function paidText(
   now: number,
   key = 'quota_choice.paid_now'
 ) {
-  const by = new Map<string, string[]>();
+  const by = new Map<string, Set<string>>();
   for (const { account_reference: ref, model } of payingNow(w, p, now))
-    by.set(ref, [...(by.get(ref) ?? []), modelName(model)]);
+    by.set(ref, (by.get(ref) ?? new Set()).add(modelName(model)));
   return [...by].map(([ref, models]) =>
-    close(v.t(key, { account: nameOf(v, w, p, ref), model: v.list(models) }))
+    close(v.t(key, { account: nameOf(v, w, p, ref), model: v.list([...models]) }))
   );
 }
 
-/** Somebody pays for every Claude model, so none of them has stopped. */
+/** Whoever is paid for has every Claude model paid for, so none of them has stopped. */
 export function allPaid(w: World, p: Policy, now: number) {
-  const paid = payingNow(w, p, now).map((rule) => rule.model);
-  return w.models.claude.length > 0 && w.models.claude.every((model) => paid.includes(model));
+  const paid = eachClient(p)
+    .map((own) => payingNow(w, own, now).map((rule) => rule.model))
+    .filter((models) => models.length > 0);
+  const all = (models: string[]) => w.models.claude.every((model) => models.includes(model));
+  return w.models.claude.length > 0 && paid.length > 0 && paid.every(all);
 }
 
 // ---------- what a change did ----------
@@ -357,13 +361,15 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
         text: text(base, rule, 'eff_extra_off'),
       });
   // The order of the accounts is also the order in which they pay.
-  for (const model of new Set(has.map((rule) => rule.model))) {
+  for (const { model, payer_scope } of has) {
     const [was, is] = [base, next].map((p) =>
-      payersOf(w, p, model, now).map((rule) => rule.account_reference)
+      payersOf(w, forClient(p, payer_scope), model, now).map((rule) => rule.account_reference)
     );
+    const key = `t-${is[0]}-${model}`;
+    if (lines.some((line) => line.key === key)) continue;
     if (is.length > 1 && was[0] !== is[0] && sameValue([...was].sort(), [...is].sort()))
       lines.push({
-        key: `t-${model}`,
+        key,
         text: say('eff_turn', { model: modelName(model), account: nameOf(v, w, next, is[0]) }),
       });
   }
@@ -383,15 +389,17 @@ export function effects(v: Voice, w: World, base: Policy, next: Policy, now: num
     const model = name.endsWith('*') ? fallbackSource(t, from) : modelName(name);
     // Without its own way a model follows a pattern again.
     const steps = stepsTaken(w, next, ruleKey(next, from), now);
-    const [payer] = provider === 'claude' ? payersOf(w, next, name, now) : [];
+    const firsts = eachClient(next).flatMap((own) => payersOf(w, own, name, now).slice(0, 1));
+    const paid = provider === 'claude' ? firsts.map((rule) => rule.account_reference) : [];
     // Who pays by itself does so before any replacement, and then nothing stops.
-    if (payer) {
-      const account = nameOf(v, w, next, payer.account_reference);
-      lines.push({ key: `${from}-paid`, text: say('eff_extra_automatic', { account, model }) });
+    for (const ref of new Set(paid)) {
+      const account = nameOf(v, w, next, ref);
+      const line = say('eff_extra_automatic', { account, model });
+      lines.push({ key: `${from}-paid-${ref}`, text: line });
     }
     if (steps.length)
       lines.push({ key: from, text: say('eff_chain', { model, steps: stepsText(v, steps) }) });
-    else if (!payer) lines.push({ key: from, text: say('eff_chain_none', { model }) });
+    else if (!paid.length) lines.push({ key: from, text: say('eff_chain_none', { model }) });
   }
   if (base.transfer.mode !== next.transfer.mode)
     lines.push({

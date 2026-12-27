@@ -110,7 +110,8 @@ const typedNumber = (text: string, whole: boolean) => {
 };
 
 /**
- * What a typed number becomes. `held`: it was past the most and stops there, or at the other rest.
+ * What a typed number becomes. `held`: it was past the most and stops there, or at the other rest,
+ * where `max` is the longest rest that the first one would have been longer than.
  * With `code`, the plugin's word for what is wrong, nothing is written.
  */
 export function typed(
@@ -118,17 +119,23 @@ export function typed(
   path: string,
   field: QuotaPilotPolicyField,
   policy: Effective
-): { value: number; held?: 'most' | 'rest' } | { code: string; value: drafts.FieldValue } {
+):
+  | { value: number; held?: 'most' }
+  | { value: number; held: 'rest'; max: number }
+  | { code: string; value: drafts.FieldValue } {
   const whole = field.step >= 1;
   const value = typedNumber(text, whole);
   if (typeof value !== 'number')
     return { code: whole && value !== null ? 'expected_integer' : 'expected_number', value };
   const { low, high, pair } = boundsOf(path, field, policy);
-  if (value > high) return { value: high, held: pair === 'high' ? 'rest' : 'most' };
+  if (value > high)
+    return pair === 'high'
+      ? { value: high, held: 'rest', max: high }
+      : { value: high, held: 'most' };
   if (value < low && !(pair === 'low' && value >= (field.min ?? low)))
     return { code: 'out_of_range', value };
   if (whole && !Number.isInteger(value)) return { code: 'expected_integer', value };
-  if (value < low) return { value: low, held: 'rest' };
+  if (value < low) return { value: low, held: 'rest', max: value };
   if (Number(value.toFixed(Math.round(-Math.log10(field.step)))) !== value)
     return { code: 'precision', value };
   return { value };

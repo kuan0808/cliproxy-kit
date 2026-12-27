@@ -190,10 +190,6 @@ function NumberRow({
     setSaid(null);
     set(stepNumber(path, field, store.get().policy!, by));
   };
-  const rests = () =>
-    t('quota_settings.error_above_max_rest', {
-      max: amount(t, policy.recovery.max_rest_minutes, 'minutes', locale),
-    });
   const settle = () => {
     if (text === null) return;
     setText(null);
@@ -212,7 +208,9 @@ function NumberRow({
       now.held === 'most'
         ? say('number_max', { value: amount(t, high, field.unit, locale) })
         : now.held === 'rest'
-          ? rests()
+          ? t('quota_settings.error_above_max_rest', {
+              max: amount(t, now.max, 'minutes', locale),
+            })
           : '';
     setSaid(why ? { text: why, bad: false, at: now.value } : null);
     set(now.value);

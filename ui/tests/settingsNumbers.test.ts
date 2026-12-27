@@ -70,10 +70,10 @@ describe('the bounds are the plugin’s own', () => {
   });
 
   test('the two rests stop at each other', () => {
-    expect(typed('3', MOST, fields[MOST], PLAIN)).toEqual({ value: 5, held: 'rest' });
+    expect(typed('3', MOST, fields[MOST], PLAIN)).toEqual({ value: 5, held: 'rest', max: 3 });
     expect(typed('0', MOST, fields[MOST], PLAIN)).toMatchObject({ code: 'out_of_range' });
     const low = setValue(PLAIN, MOST, 20);
-    expect(typed('61', FIRST, fields[FIRST], low)).toEqual({ value: 20, held: 'rest' });
+    expect(typed('61', FIRST, fields[FIRST], low)).toEqual({ value: 20, held: 'rest', max: 20 });
     expect(stepNumber(FIRST, fields[FIRST], setValue(low, FIRST, 18), 1)).toBe(20);
     expect(stepNumber(FIRST, fields[FIRST], setValue(low, FIRST, 20), 1)).toBe(20);
   });
@@ -254,6 +254,12 @@ describe('on the page', () => {
     expect(helpOf(FIRST)).toBe(
       i18n.t('quota_settings.error_above_max_rest', { max: '20\u00a0minutes' }).replace(/\s/g, ' ')
     );
+    page!.unmount();
+    // The longest rest names what was typed, not the 60 minutes that it takes the place of.
+    const other = await open(PLAIN, { at: 'fail' });
+    await type(MOST, '3');
+    expect(other.policy().recovery.max_rest_minutes).toBe(5);
+    expect(helpOf(MOST)).toBe('First rest exceeds Longest rest (3 minutes).');
   });
 
   test('the reminder works only with "Asks first"', async () => {

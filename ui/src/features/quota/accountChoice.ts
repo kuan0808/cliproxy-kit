@@ -359,6 +359,9 @@ export const forClient = (p: Policy, client: string): Policy => ({
   ...p,
   claude_extra_usage: payerRules(p).filter((rule) => rule.payer_scope === client),
 });
+/** The settings once for each client key that a rule names. */
+export const eachClient = (p: Policy): Policy[] =>
+  [...new Set(payerRules(p).map((rule) => rule.payer_scope))].map((key) => forClient(p, key));
 
 /** Why an account does not pay, whatever was allowed before. */
 export type Unpaid = 'off' | 'lent' | 'disabled' | 'login' | 'gone' | 'spent';
@@ -402,15 +405,17 @@ export const payersOf = (w: World, p: Policy, model: string, now: number): Payer
       .slice(0, 1)
   );
 
-/** Who pays right now, the first per model: the quota of every account in use is read as used up. */
+/** Who pays right now, the first per client key and model: the quota of every account in use is read as used up. */
 export function payingNow(w: World, p: Policy, now: number): PayerRule[] {
   const s = serving(w, p, 'claude', now);
   const read = s.on.every((a) => a.cannot?.why === '5h' || a.cannot?.why === '7d');
   if (s.state !== 'out' || !read) return [];
-  return [...new Set(payerRules(p).map((r) => r.model))].flatMap((model) =>
-    payersOf(w, p, model, now)
-      .filter((r) => accountOf(w, p, r.account_reference).extra?.ready)
-      .slice(0, 1)
+  return eachClient(p).flatMap((own) =>
+    [...new Set(payerRules(own).map((r) => r.model))].flatMap((model) =>
+      payersOf(w, own, model, now)
+        .filter((r) => accountOf(w, p, r.account_reference).extra?.ready)
+        .slice(0, 1)
+    )
   );
 }
 
@@ -704,9 +709,9 @@ export const sameChoice = (w: World, a: Policy, b: Policy, now: number) =>
 export function stops(w: World, from: Policy, to: Policy, now: number): Provider | null {
   const bad = (p: Policy, provider: Provider) =>
     ['none', 'out'].includes(serving(w, p, provider, now).state);
-  const paid = (p: Policy) => payingNow(w, p, now).map((rule) => rule.model);
+  const paid = (p: Policy) => payingNow(w, p, now).map((r) => `${r.payer_scope} ${r.model}`);
   const untouched = sameValue(payerRules(from), payerRules(to));
-  const ends = () => untouched && paid(from).some((model) => !paid(to).includes(model));
+  const ends = () => untouched && paid(from).some((one) => !paid(to).includes(one));
   return (
     PROVIDERS.find(
       (provider) => bad(to, provider) && (!bad(from, provider) || (provider === 'claude' && ends()))

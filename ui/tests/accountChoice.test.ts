@@ -461,6 +461,16 @@ describe('a change that asks first', () => {
     expect(stops(w, p(''), p('b'))).toBeNull();
     expect(stops(w, p(''), { ...p(''), claude_extra_usage: [] })).toBeNull();
   });
+
+  test('when paying stops for one client key, also while another key goes on', () => {
+    const paid = (name: string) => account(name, { ...SPENT, extra: EXTRA });
+    const p = (off: string): Policy => ({
+      ...without(off, 'stop', 'ab'),
+      claude_extra_usage: [rule('a'), rule('b', { payer_scope: 'sel-ffffffffffffffffffffffff' })],
+    });
+    const w = worldWith([paid('a'), paid('b')]);
+    expect(stops(w, p(''), p('b'))).toBe('claude');
+  });
 });
 
 describe('two pages', () => {
