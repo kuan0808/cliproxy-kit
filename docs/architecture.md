@@ -387,7 +387,8 @@ mix with a resting account adds that starting now may still use it. Every surfac
 time rounded up to the whole minute, so it never names a minute before an account can serve;
 `retry_at` itself stays exact. `reason` is the page's English
 sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
-code it does not know. `qualified` says the request would stop before anything is sent. For the
+code it does not know, but the band and the terminal command say `Stopped` when it is qualified.
+`qualified` says the request would stop before anything is sent. For the
 codes above it is `false`: no client path qualifies for a stop while every account is in use
 ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the request still goes where the
 original order sends it, and no surface says that nothing was sent. This advisory leaves binding and
@@ -1862,7 +1863,9 @@ stale window here shows, or pending confirmation, and `stale_coverage` flags sta
 windows even when a different one limits the model. `served_model` and
 `served_auth_id` record actual service separately from `model` and `auth_id`. This projection
 does not create a forecast or treat a missing reading as zero. `stop` is the
-[stop reason](#stop-reasons) the session's next request meets, only with a session read.
+[stop reason](#stop-reasons) the session's next request meets, only with a session read. Of the
+choice of accounts it carries what `/band` does: `use`, `use_until`, `choice` while one is left out,
+`accounts_unread`, and the account of a stop.
 
 A command travels with a read in `X-Quota-Session-Command`, URL-escaped JSON
 `{command_id, action, account, generation}`. The companion also sends `session`, `boot_id`
@@ -1956,7 +1959,13 @@ no redirect, and a loopback address reached without `http_proxy`.
   and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
   past the deadline to start it. A resting account, selected or offered, says when it is tried
   again in the band's words. In the footer, as in the band, a certain move outranks low quota. Only
-  eligible targets have quoted commands.
+  eligible targets have quoted commands. What it says of the accounts in use has the rules and the
+  words of [the band](#quota-band): `mod/tests/shared-words.ts` lists the words both say, and the tests
+  of each hold it to that list. The count of them stands in `show`
+  and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
+  be read only without another warning, with the limiting reading still behind it. An answer with a
+  field of the choice in the wrong type is refused, as with any other field. A time on another day
+  reads `2026-12-25 16:00`.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -2428,7 +2437,27 @@ band restores a stored matching notice's expiry redraw, keeping its original dea
 The [preflight](#stop-reasons) is a warning for the requested model, including a new session.
 A held route note or replacement question takes priority. The warning precedes account moves
 and recent results and clears on a fresh decision. A narrow band can say
-`All resting · may still start`. It has no dismissal or stop control.
+`All resting · may still start`. It has no dismissal or stop control. With `qualified` true nothing is
+sent, so the row reads `Stopped: ` and the account, the cause and the time, each while it is known
+(`stoppedWords` in `wording.ts`), without the advice of the other form. Where to change it is the row's
+detail, the first thing to go without room. It is text, as the band knows the proxy's address but not
+the way to its panel.
+
+The band says which accounts the [choice](#accounts-in-use) uses and changes none of it.
+`inUse` in `logic.ts` alone reads `use`: `on`, `lent`, `filling` or none (an older plugin) is in use,
+and any other value is not. Whether an account can take the session stays the plugin's answer, in
+`blocked`. An account that is off can serve one model for the others, and it is in use while it does.
+`standing` in `logic.ts` (and in `quota-session.py`) alone decides that: with a session on its provider,
+an account that is off is left out only while `blocked` names it, and otherwise takes over. A new or a
+disabled one never does. Without such a session `use` alone decides. The cards, the pane, the switch
+list, the mean and the count all ask `standing`. Left out comes before rest, block and plan, as quota
+coming back does not turn an account on; disabled comes before all. The weekly mean is over the accounts
+in use, one seat each. The count is the plugin's `choice.in_use` and the accounts that are off and take
+over for this session, never above `choice.total`. The caption gives it once each of those in use has a
+reading, else it says how many readings there are. A certain move off an account that rests, is left
+out, is disabled or gave no answer makes the next turn cold, so the cache card says what it rewrites.
+`accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
+the rest still shows.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
 and stayed-note dismissals, including while `/model` suspends the route, while the eight most
 recent other keys are kept.
@@ -2462,6 +2491,10 @@ else, given seven rows, every tile in two rows of one width, Account and the quo
 else compact meters on one or two lines. A quota meter appears only for a window with a reading
 (`5h`, `7d`, `fable`, or the window's name in the other languages); when both do not fit, the week or Fable's with more left drops first. A figure
 reads `64% used` where every quota tile has room for it beside its label, else `64%` on every tile.
+Of the texts on the [accounts in use](#accounts-in-use), measured in cells with made-up accounts, the
+widest line in the 22-column card (room for 18) is 18 in English, 17 in Russian and 11 in both Chinese,
+in the 24-column account card (room for 20) 20, 20 and 19, and in the row above a 40-column band (room
+for 35 with its mark) 35, 32 and 29. No word is cut in any of the four languages.
 The desktop app's cards share one width per column: all in a row, else rows of three or two, the
 account card tall beside rows of gauges when there is a card too many.
 
@@ -2511,7 +2544,7 @@ report the same deadline error without another fetch; a completed or failed call
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
 An account listed as `blocked` for the session's model cannot be selected. The Accounts
-tile gives ordinary weekly coverage across independent accounts. Only a complete set on
+tile gives ordinary weekly coverage across independent accounts in use. Only a complete set on
 comparable plans gets a mean. No predicted switch target is promised. The menu shows a
 known recovery time beside a blocked account.
 For a blocked account the band counts down to the latest of `back_at` and the resets of spent
@@ -2561,7 +2594,8 @@ the band redraws every 2 s, and counts every live number on its own clock shifte
 time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
 connection · Retry succeeded; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
-got no answer reads `! d••• · No answer · Likely next k•••`. Of the
+got no answer reads `! d••• · No answer · Likely next k•••`, and one off an account that is not in use
+`! d••• · not used for now · Likely next k•••`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
 `wording.ts` holds the English text and short form of the live, move, retry and fallback rows, and
 `mod/tests/wording-cases.ts` what each says. The other languages build these rows from the shared

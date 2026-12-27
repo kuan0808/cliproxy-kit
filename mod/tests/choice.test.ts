@@ -1,0 +1,348 @@
+// What the band says of the accounts the reader chose: which are in use, which are left out and until
+// when, and why nothing is sent. a•••, b••• and c••• are made up, and every time is on the local clock.
+import { describe, expect, mock, test as kitTest } from 'claude-code/testing'
+import type { On } from 'claude-code'
+import type { Engine, FoundElement, TestBody } from 'claude-code/testing'
+
+import { cells, clausesOf, type Locale } from '../hooks/copy'
+import { parseSnap, settingsOf } from '../hooks/logic'
+import { bandFacts, cacheCaption, type BandInput } from '../hooks/view'
+import { localDeadline } from '../hooks/wording'
+import type { SessionInfo, Snap, SnapCred, SnapStop, UiState } from '../types'
+
+const test = (name: string, body: TestBody) => kitTest(name, { timeoutMs: 120_000 }, body)
+const MIN = 60_000
+const H = 60 * MIN
+const NOW = new Date(2026, 11, 23, 12, 0).getTime()
+/** Friday at 16:00, when c••• comes back. */
+const FRIDAY = new Date(2026, 11, 25, 16, 0).toISOString()
+/** The band's own words for it: how a day and a time are joined is the runtime's. */
+const BACK = localDeadline(Date.parse(FRIDAY), NOW, 'en')
+const TODAY = new Date(2026, 11, 23, 14, 30).toISOString()
+const iso = (ms: number) => new Date(NOW + ms).toISOString()
+const LANGS = ['en', 'zh-TW', 'zh-CN', 'ru'] as const
+
+const account = (name: string, order: number, week: number, more: Partial<SnapCred> = {}): SnapCred => ({
+  id: `claude-${name}`, auth_index: String(order), label: `${name}•••`, plan: 'Max 20x', order, tier: 1, reason: 'ready', sessions: 0, limiting_window: '7d',
+  windows: [
+    { kind: '5h', label: '5-hour', remaining: 0.6, reset_at: iso(3 * H), observed_at: iso(-MIN), stale: false },
+    { kind: '7d', label: 'Weekly', remaining: week, reset_at: iso(60 * H), observed_at: iso(-MIN), stale: false },
+  ],
+  ...more,
+})
+type State = { creds?: Partial<Record<'a' | 'b' | 'c', Partial<SnapCred>>>; choice?: [number, number]; on?: 'a' | 'c'; session?: Partial<Snap['sessions'][string]>; stop?: SnapStop; more?: Partial<Snap> }
+const snapOf = ({ creds = {}, choice, on = 'a', session, stop, more }: State = {}): Snap => ({
+  schema_version: 1, boot_id: 'b1', sequence: 7, generated_at: iso(0),
+  config: { fallback_map: {}, transfer: 'suggest', min_five_hour_left_percent: 10, idle_poll_minutes: 10 },
+  providers: { claude: {
+    health: 'healthy',
+    credentials: [account('a', 1, 0.8, creds.a), account('b', 2, 0.6, creds.b), account('c', 3, 0.1, creds.c)],
+    ...(choice && { choice: { limited: true, when_used_up: 'stop', in_use: choice[0], total: choice[1] } }),
+  } },
+  sessions: { s1: {
+    provider: 'claude', model: 'claude-opus-5-5', auth_id: `claude-${on}`, auth_label: `${on}•••`, binding_reason: 'ready', switch_imminent: false,
+    totals: { input: 0, output: 0, cache_read: 0, cache_creation: 0 }, last: { input: 0, output: 0, cache_read: 0, cache_creation: 0 }, last_seen: iso(-MIN), ...session,
+  } },
+  acks: [], context_lengths: {}, ...(stop && { stop }), ...more,
+})
+const stop = (code: string, more: Partial<SnapStop> = {}): SnapStop => ({ code, reason: 'the plugin sentence', provider: 'claude', model: 'claude-opus-5-5', qualified: true, ...more })
+
+const OFF = { use: 'off', use_until: FRIDAY }
+const until: State = { creds: { a: { use: 'on' }, b: { use: 'on' }, c: OFF }, choice: [2, 3], session: { blocked: ['claude-c'] } }
+const only: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: OFF }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }
+const leaving: State = { ...until, on: 'c', session: { blocked: ['claude-c'], switch_imminent: true, switch_reason: 'not in use', next_auth_id: 'claude-a' } }
+/** a••• has used up this model alone, and c••• serves it meanwhile. */
+const covering: State = { ...only, on: 'c', session: { blocked: ['claude-b'] } }
+const usedUp: State = { ...only, stop: stop('used_up', { account: 'claude-a', retry_at: TODAY }) }
+const allOff: State = {
+  creds: { a: { use: 'off' }, b: { use: 'off' }, c: OFF }, choice: [0, 3], session: { blocked: ['claude-a', 'claude-b', 'claude-c'] },
+  stop: stop('accounts_off', { account: 'claude-c', retry_at: FRIDAY }),
+}
+const unread: State = { more: { accounts_unread: true } }
+
+/** A band over `snap` as Claude Code mounts it, and what it sent the proxy. */
+const start = async ($: Engine, on: On, snap: Snap, surface: 'terminal' | 'desktop' = 'terminal', lang: string = 'en') => {
+  const clock = mock.clock(on, { now: NOW })
+  const live = { snap, commands: [] as string[] }
+  const env: Record<string, string> = { HOME: '/fixture', ANTHROPIC_AUTH_TOKEN: 'sk-made-up', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', LANG: lang }
+  on('env.get', (_$, e) => ({ value: env[e.name] }))
+  on('session.id', () => ({ value: 's1' }))
+  on('session.surfaces', () => ({ value: [surface] }) as never)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.cwd', () => ({ value: '/fixture' }))
+  on('session.root', () => ({ value: '/fixture' }))
+  on('session.repo', () => ({ value: null }))
+  on('session.usage', () => ({ value: { startedAt: NOW - H, context: { tokens: 90_000, window: 1_000_000, percent: 9 }, rateLimits: [], cost: { usd: 1 } } }) as never)
+  on('session.start', () => ({ cwd: '/fixture' }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('http.fetch', (_$, e) => {
+    const command = (e as { headers?: Record<string, string> }).headers?.['X-Band-Command']
+    if (command) live.commands.push(decodeURIComponent(command))
+    const body = e.url.endsWith('/band') ? { ...live.snap, generated_at: new Date(clock.now()).toISOString() } : { data: [] }
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify(body) } }
+  })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'engine', ref: 0 }))
+  await $.session.start({ cwd: '/fixture', surface, isInteractive: true } as never)
+  const mount = (bodyColumns: number, isWorking = false) => $.ui.mount({
+    plugin: 'quota-band', surface, component: 'AbovePrompt',
+    props: { hasSurvey: false, isCollapsed: false, isWorking, maxRows: 20, bodyColumns, scroll: { offset: 0, bodyRows: 20 }, view: {} },
+  })
+  const pane = (bodyColumns: number) => $.ui.mount({
+    plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
+    props: { title: 'Accounts and quota', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  } as never)
+  return { clock, live, mount, pane }
+}
+
+type Drawn = string | { type?: string; props?: Record<string, unknown>; children?: Drawn[] } | null | undefined
+const textOf = (n: Drawn): string => typeof n === 'string' ? n : (n?.children ?? []).map(textOf).join('')
+/** Each line of text under a node, controls left out. */
+const linesIn = (n: Drawn): string[] => !n || typeof n === 'string' || n.type === 'Button' ? []
+  : n.type === 'Text' ? [textOf(n)].filter(l => l.trim()) : (n.children ?? []).flatMap(linesIn)
+const lines = (found: FoundElement | undefined) => linesIn(found as never)
+/** The colour each piece of text under a node is drawn in, as [text, colour]. */
+const inks = (n: Drawn, color?: unknown): [string, unknown][] => typeof n === 'string' ? [[n, color]]
+  : (n?.children ?? []).flatMap(child => inks(child, n?.props?.color ?? color))
+
+describe('each state, on both surfaces', () => {
+  for (const surface of ['terminal', 'desktop'] as const) {
+    test(`${surface}: nobody left out reads as it did before there was a choice`, async ($, on) => {
+      const { mount, live, clock, pane } = await start($, on, snapOf(), surface)
+      await clock.advance(10_000)
+      const looks = async () => {
+        const out: unknown[] = []
+        for (const at of [mount(200), mount(200, true), mount(60), pane(72)]) {
+          const ui = await at
+          out.push(await ui.drawn())
+          await ui.unmount()
+        }
+        return JSON.stringify(out).replace(/"handle":\d+|\d+[sm] ago|just now/g, '') // a press and an age differ by themselves
+      }
+      const before = await looks()
+      expect(before).toContain('Weekly mean')
+      expect(before).not.toMatch(/in use|not used|Stopped/)
+      // The same accounts from a plugin that says each is in use.
+      live.snap = snapOf({ creds: { a: { use: 'on' }, b: { use: 'on' }, c: { use: 'on' } }, more: { accounts_unread: false } })
+      await clock.advance(10_000)
+      const after = await looks()
+      expect(after).toBe(before)
+    })
+
+    test(`${surface}: the card says how many are in use, or the only one, and its mean is of those`, async ($, on) => {
+      const { mount, live, clock } = await start($, on, snapOf(until), surface)
+      const card = async () => {
+        const ui = await mount(220)
+        const found = lines(await ui.find({ key: 'all' }))
+        await ui.unmount()
+        return found.join(' | ')
+      }
+      expect(await card()).toMatch(/^Weekly mean \| .*30%.*2 of 3 accounts in use$/) // 20% and 40% used
+      live.snap = snapOf(only)
+      await clock.advance(10_000)
+      expect(await card()).toMatch(/20%.*Only a••• is used$/)
+      live.snap = snapOf(allOff)
+      await clock.advance(10_000)
+      expect(await card()).toMatch(/^Accounts \| —.*0 of 3 accounts in use$/)
+      // A reading that is missing says why there is no mean, among those in use.
+      live.snap = snapOf({ ...until, creds: { ...until.creds, b: { use: 'on', windows: [] } } })
+      await clock.advance(10_000)
+      expect(await card()).toMatch(/^Accounts \| —.*Weekly · 1\/2$/)
+    })
+
+    test(`${surface}: a conversation on an account that is left out says so, above and in the card`, async ($, on) => {
+      const { mount, live, clock } = await start($, on, snapOf(leaving), surface)
+      const ui = await mount(200)
+      expect((await ui.find({ key: 'alert' }))?.text.trim()).toMatch(/^(! )?c••• · not used for now · Likely next a•••$/)
+      expect(lines(await ui.find({ key: 'account' })).join(' ')).toContain(`not used for now, back ${BACK}`)
+      expect(lines(await ui.find({ key: 'account' })).join(' ')).not.toContain('Max 20x')
+      await ui.unmount()
+      // One that serves this conversation's model for the ones in use is not left out of it.
+      live.snap = snapOf({ ...leaving, session: { blocked: [] } })
+      await clock.advance(10_000)
+      const serving = await mount(200)
+      expect(lines(await serving.find({ key: 'account' })).join(' ')).toContain('Max 20x')
+      await serving.unmount()
+    })
+
+    test(`${surface}: the menu names an account that is left out without a button, and drops one's button at the next read`, async ($, on) => {
+      const { mount, live, clock } = await start($, on, snapOf(), surface)
+      const ui = await mount(200)
+      await ui.press({ key: 'switch' })
+      expect(await ui.find({ key: 'to-claude-c' })).toBeDefined()
+      live.snap = snapOf(until)
+      await clock.advance(10_000)
+      expect(await ui.find({ key: 'to-claude-c' })).toBeUndefined()
+      expect(textOf((await ui.drawn()) as never)).toContain(`c••• not used for now, back ${BACK}`)
+      expect(await ui.find({ key: 'to-claude-b' })).toBeDefined()
+      await ui.unmount()
+      expect(live.commands).toEqual([])
+    })
+
+    test(`${surface}: the pane counts them in the head and puts the state first, in grey`, async ($, on) => {
+      const { pane, live, clock } = await start($, on, snapOf({ ...until, creds: { ...until.creds, b: { use: 'new' }, c: { ...OFF, tier: 3, unavailable: true, back_at: iso(3 * H) } }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }), surface)
+      const read = async (key: string, cols = 72) => {
+        const ui = await pane(cols)
+        const found = await ui.find({ key })
+        await ui.unmount()
+        return found
+      }
+      expect((await read('h-claude'))?.text).toBe('ClaudeOnly a••• is usedready')
+      const status = await read('s-claude-c')
+      expect(status?.text).toBe(`not used for now, back ${BACK} · Max 20x`)
+      expect(inks(status as never).map(([, color]) => color)).toEqual(['inactive'])
+      expect((await read('s-claude-b'))?.text).toBe('new, not used yet · Max 20x')
+      live.snap = snapOf({ ...until, creds: { ...until.creds, a: { use: 'on', disabled: true, tier: 3 }, b: { use: 'filling' } } })
+      await clock.advance(10_000)
+      expect((await read('h-claude'))?.text).toBe('Claude2 of 3 accounts in useready')
+      // Without room beside the health, which 36 columns do not have, the count has a line of its own.
+      expect((await read('h-claude', 37))?.text).toBe('Claudeready')
+      expect((await read('n-claude', 37))?.text).toBe('2 of 3 accounts in use')
+      expect((await read('s-claude-b'))?.text).toBe('taking over for now · Max 20x')
+      expect((await read('s-claude-a'))?.text).toBe('Max 20x · disabled')
+    })
+
+    test(`${surface}: a stop says who, why and until when, and where to change it`, async ($, on) => {
+      const { mount, live, clock } = await start($, on, snapOf(usedUp), surface)
+      const row = async (cols: number) => {
+        const ui = await mount(cols)
+        const found = await ui.find({ key: 'alert' })
+        await ui.unmount()
+        return found
+      }
+      const said = 'Stopped: a••• · Quota used up · Earliest retry 14:30'
+      const wide = await row(140)
+      expect(lines(wide).join(' ').replace(/\s+/g, ' ')).toBe(`${surface === 'terminal' ? '! ' : ''}${said} Change it in Quota Pilot, Settings`)
+      expect(inks(wide as never).find(([text]) => text.includes('Change it'))?.[1]).toBe(surface === 'terminal' ? 'inactive' : 'subtle')
+      // The place to change it goes first, then the row breaks between its parts.
+      expect((await row(74))?.text).not.toContain('Change it')
+      expect(lines(await row(40)).join(' · ').replace(/^! /, '')).toBe(said)
+      live.snap = snapOf(allOff)
+      await clock.advance(10_000)
+      expect((await row(140))?.text).toContain(`Stopped: All accounts are off · c••• back ${BACK}`)
+    })
+
+    test(`${surface}: a choice that could not be read is told last, with nothing to dismiss it, and comes back`, async ($, on) => {
+      const said = 'Your choice of accounts could not be read. Every account is used.'
+      const { mount, live, clock } = await start($, on, snapOf(unread), surface)
+      const row = async () => {
+        const ui = await mount(200)
+        const found = { text: (await ui.find({ key: 'alert' }))?.text.trim().replace(/^! /, ''), ok: await ui.find({ key: 'alert-ok' }) }
+        await ui.unmount()
+        return found
+      }
+      expect(await row()).toEqual({ text: said, ok: undefined })
+      live.snap = snapOf({ ...unread, session: { reminder: {
+        episode: 'one', provider: 'claude', model: 'claude-opus-5-5', window: '7d', remaining: 0.1, below_percent: 20, observed_at: iso(-MIN), reset_at: iso(3 * H), valid_until: iso(3 * H),
+      } } })
+      await clock.advance(10_000)
+      expect((await row()).text).toContain('Low quota')
+      live.snap = snapOf(unread)
+      await clock.advance(10_000)
+      expect((await row()).text).toBe(said)
+    })
+  }
+})
+
+describe('an account that is off and serves this conversation counts as in use', () => {
+  for (const [lang, count, covers, off] of [
+    ['en', '2 of 3 accounts in use', 'taking over for now', 'not used for now'],
+    ['zh-TW', '用 2 個，共 3 個帳號', '暫時接手', '先不用'],
+    ['zh-CN', '用 2 个，共 3 个账号', '暂时接手', '先不用'],
+    ['ru', 'Используется 2 из 3', 'временно заменяет', 'пока не используется'],
+  ] as const) {
+    test(`in ${lang}`, async ($, on) => {
+      const { mount, pane } = await start($, on, snapOf(covering), 'terminal', lang)
+      const cards = await mount(220)
+      const all = lines(await cards.find({ key: 'all' })).join(' | ')
+      expect(all).toContain('55%') // 20% and 90% used
+      expect(all).toContain(count)
+      const account = lines(await cards.find({ key: 'account' })).join(' ')
+      expect(account).toContain('Max 20x')
+      expect(account).not.toContain(off)
+      await cards.unmount()
+      const list = await pane(72)
+      expect((await list.find({ key: 'h-claude' }))?.text).toContain(count)
+      expect((await list.find({ key: 's-claude-c' }))?.text).toBe(`${covers} · Max 20x`)
+      expect((await list.find({ key: 's-claude-b' }))?.text).toBe(`${off} · Max 20x`)
+      await list.unmount()
+    })
+  }
+})
+
+const UI: UiState = {
+  switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null, pending: [], notice: '', noticeIsError: false,
+  busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [], noticeLife: null,
+}
+const SESSION: SessionInfo = { id: 's1', model: 'claude-opus-5-5', effort: 'high', cwd: '/fixture', contextTokens: 90_000, contextWindow: 1_000_000, rateLimits: [], proxied: true, home: '/fixture' }
+const facts = (state: State, over: Partial<BandInput> = {}, clientLocale: Locale = 'en') => bandFacts({
+  snap: parseSnap(JSON.stringify(snapOf(state))), bandError: null, now: NOW, sess: { ...SESSION, clientLocale }, ui: UI, models: [], working: false, settings: settingsOf({}),
+  cache: { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: '', route: '' }, live: { step: null, skew: 0 }, ...over,
+}, { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined })
+
+describe('the rows above', () => {
+  test('a running retry covers a choice that could not be read', () => {
+    const retry = { account: 'claude-a', cause: { kind: 'connection' }, first_failure_at: iso(-5_000), try: 1, try_started_at: iso(-5_000) }
+    const live = { step: { turnId: 't1', index: 0, startedAt: NOW - 10_000, contentAt: 0 }, skew: 0 }
+    expect(facts({ ...unread, session: { retry } }, { live, working: true }).top?.title).toContain('retrying it')
+    expect(facts(unread, { live: { step: null, skew: 0 }, working: true }).top?.title).toContain('could not be read')
+    // Claude Code signed in to Claude directly has no such choice.
+    expect(facts(unread, { sess: { ...SESSION, proxied: false } }).top).toBeNull()
+  })
+
+  test('a session the proxy cannot verify keeps the stop, where to change it and why no switch is offered', () => {
+    const row = facts({ ...usedUp, session: { ...usedUp.session, owner_unverified: true } }).top
+    expect(row?.title).toBe('Stopped: a••• · Quota used up · Earliest retry 14:30')
+    expect(row?.detail).toMatch(/^Change it in Quota Pilot, Settings · Can’t verify this session/)
+  })
+
+  test('a certain move makes the cache cold, whether the account rests, is left out or is disabled', () => {
+    const cache = { lastAt: NOW - MIN, prompt: 412_000, read: 400_000, creation: 12_000, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
+    for (const [reason, why] of [['resting after 2 failures', 'resting'], ['not in use', 'not used for now'], ['disabled', 'disabled']] as const) {
+      const moving = facts({ ...leaving, session: { ...leaving.session, switch_reason: reason } }, { cache })
+      expect([moving.top?.title, moving.cache.state, cacheCaption(moving)]).toEqual([`c••• · ${why} · Likely next a•••`, 'cold', 'rewrites 412k ≈$3.30'])
+    }
+    // With nobody to move to, nothing says that the next turn is cold.
+    expect(facts({ ...leaving, session: { ...leaving.session, next_auth_id: undefined } }, { cache }).cache.state).toBe('warm')
+  })
+
+  test('a move off an account that is left out says so, with no way back while it is off', () => {
+    const moved = facts({ ...until, session: { blocked: ['claude-c'], last_switch: { from: 'claude-c', to: 'claude-a', at: iso(-MIN), kind: 'choice', cause: { reason: 'not in use' } } } }).top
+    expect(moved?.title).toBe('Switched c••• → a••• · c••• not used for now')
+    expect(moved?.acts).toEqual([])
+  })
+})
+
+describe('a narrow band', () => {
+  /** The words of a line that are wider than its room: a terminal would cut inside them. */
+  const cutIn = (line: string, room: number) => line.split(' ').filter(word => cells(word) > room)
+  for (const lang of LANGS) {
+    test(`cuts inside no word in ${lang}, in the narrowest cards and in a row of 40 columns`, async ($, on) => {
+      const { mount, pane, live, clock } = await start($, on, snapOf(until), 'terminal', lang)
+      for (const state of [until, only, leaving, usedUp, allOff, unread, { ...only, stop: stop('signed_out', { account: 'claude-a' }) }]) {
+        live.snap = snapOf(state)
+        await clock.advance(10_000)
+        const cards = await mount(142)
+        for (const [key, room] of [['all', 18], ['account', 20]] as const) {
+          const tile = await cards.find({ key })
+          expect(Number((tile as { props?: { width?: number } })?.props?.width)).toBeLessThanOrEqual(room + 4)
+          for (const line of lines(tile)) expect([line, cutIn(line, room)]).toEqual([line, []])
+        }
+        await cards.unmount()
+        const narrow = await mount(40)
+        for (const line of lines(await narrow.find({ key: 'alert' }))) expect([line, cutIn(line.replace(/^! /, ''), 33)]).toEqual([line, []])
+        await narrow.unmount()
+        const list = await pane(37)
+        for (const key of ['h-claude', 'n-claude', 's-claude-c']) for (const line of lines(await list.find({ key }))) expect([line, cutIn(line, 36)]).toEqual([line, []])
+        await list.unmount()
+      }
+    })
+  }
+
+  test('a line breaks after its Chinese comma only without room for it', () => {
+    expect(clausesOf('用 2 個，共 3 個帳號', 20)).toEqual(['用 2 個，共 3 個帳號'])
+    expect(clausesOf('用 2 個，共 3 個帳號', 18)).toEqual(['用 2 個，', '共 3 個帳號'])
+    expect(clausesOf('2 of 3 accounts in use', 18)).toEqual(['2 of 3 accounts in use'])
+  })
+})

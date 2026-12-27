@@ -253,6 +253,45 @@ warning['session']['switch_imminent'] = False
 warning['session'].update(served_auth_id=Y, served_model='gpt-6.3-astra', route_note='private reason')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words.startswith('Quota Pilot No replacement available'), f'no paused route: {words}')
+
+# What the choice of accounts says here: why nothing is sent, that this account is left out, and that
+# the choice could not be read. How many are in use stands in show and watch.
+LATER = datetime.datetime(2099, 12, 25, 15, 59, 30).astimezone().isoformat()  # never today
+BACK = '2099-12-25 16:00'
+chosen = owned('codex:' + T1)
+chosen['pool'] = json.loads(json.dumps(POOL))
+chosen['pool']['codex']['choice'] = dict(limited=True, when_used_up='stop', in_use=1, total=2)
+for account, use in zip(chosen['pool']['codex']['credentials'], ('on', 'off')):
+    account['use'] = use
+chosen['session']['blocked'] = [Y]
+
+
+def footer_of(d):
+    answers[BASE + 'session'] = (200, d)
+    return flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
+
+
+plain = footer_of(owned('codex:' + T1))
+check(footer_of(chosen) == plain, f'no count here: {footer_of(chosen)}')
+for stop, words in [
+    (dict(code='used_up', account=X, retry_at=LATER), f'Stopped: x••• · Quota used up · {BACK}'),
+    (dict(code='signed_out', account=X), 'Stopped: x••• · Signed out · Sign in again on the proxy'),
+    (dict(code='accounts_off', account=Y, retry_at=LATER), f'Stopped: All accounts are off · y••• back {BACK}'),
+]:
+    said = footer_of({**chosen, 'stop': dict(stop, qualified=True, provider='codex', model='gpt-6.3-astra')})
+    check(said == f'Quota Pilot {words} x••• gpt-6.3-astra', f'stopped: {said}')
+unread = 'Your choice of accounts could not be read. Every account is used.'
+said = footer_of({**owned('codex:' + T1), 'accounts_unread': True})
+check(said == plain.replace('Quota Pilot ', f'Quota Pilot {unread} ', 1), f'could not be read, the limit behind it: {said}')
+said = footer_of({**warning, 'accounts_unread': True})
+check(unread not in said and 'No replacement available' in said, f'any other warning comes first: {said}')
+for account, use in zip(chosen['pool']['codex']['credentials'], ('off', 'on')):
+    account['use'] = use
+chosen['session'].update(blocked=[X], switch_imminent=True, switch_reason='not in use', next_auth_id=Y)
+said = footer_of(chosen)
+check(said == 'Quota Pilot x••• · not used for now · Likely next y••• x••• gpt-6.3-astra', f'left out: {said}')
+
+answers[BASE + 'session'] = (200, warning)
 changed = flat(qs.Statusline(ENV, Clock()).tree(snapshot(model='gpt-6.2-sol')))
 check(changed == 'Quota Pilot Last y••• gpt-6.3-astra · Next gpt-6.2-sol', f'changed model: {changed}')
 warning['session']['route'] = dict(model='claude-opus-5-5')

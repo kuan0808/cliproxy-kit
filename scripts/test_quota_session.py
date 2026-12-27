@@ -6,6 +6,7 @@ python3 scripts/test_quota_session.py
 Nothing of this machine is read and no proxy is reached: each run has an environment of its own,
 with a made-up key and session."""
 import datetime
+import importlib.util
 import json
 import os
 import pty
@@ -243,6 +244,132 @@ for s, line in cases:
     check(f"quota-session switch {C} --session '{SESSION}'" in out, f'switch hint: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
+
+
+# The choice of accounts (docs/band.md): which are in use, which are left out and until when, and why
+# nothing is sent. Every line of it is the band's.
+LATER = datetime.datetime(2099, 12, 25, 15, 59, 30).astimezone().isoformat()  # never today
+BACK = '2099-12-25 16:00'
+
+
+def chosen(uses=('on', 'on', 'off'), in_use=2, blocked=(C,), until=None, on=A, stop=None, limited=True, **session):
+    d = json.loads(json.dumps(doc(on=on, stop=stop)))
+    d['pool']['claude']['choice'] = {'limited': limited, 'when_used_up': 'stop', 'in_use': in_use, 'total': 3}
+    for c, use in zip(d['pool']['claude']['credentials'], uses):
+        c['use'] = use
+        if until and use == 'off':
+            c['use_until'] = until
+    d['session'].update(blocked=list(blocked), **session)
+    return d
+
+
+def shown(d, **env):
+    answers[BASE + 'session'] = (200, d)
+    code, out, err = run('show', '--session', SESSION, env={**ENV, **env})
+    check(code == 0 and not err, f'show: {code} {err!r}')
+    return out.splitlines()
+
+
+before = shown(doc())
+check(shown(chosen(('on', 'on', 'on'), 3, (), limited=False)) == before, 'nobody left out reads as before')
+lines = shown(chosen())
+check(lines[:2] == before[:2] and lines[2] == '2 of 3 accounts in use' and lines[3:] == [l for l in before[2:] if C not in l],
+      f'one left out: {lines}')
+check(shown(chosen(('on', 'off', 'new'), 1, (B, C)))[2] == 'Only a••• is used', 'the only one')
+check(shown(chosen(('off', 'off', 'new'), 0, (A, B, C)))[2] == '0 of 3 accounts in use', 'nobody')
+leaving = dict(on=C, switch_imminent=True, switch_reason='not in use', next_auth_id=A)
+check(f'c••• · not used for now, back {BACK} · Likely next a•••' in shown(chosen(until=LATER, **leaving)), 'on the one left out until then')
+check('c••• · not used for now · Likely next a•••' in shown(chosen(**leaving)), 'on the one left out')
+check('c••• · new, not used yet · Likely next a•••' in shown(chosen(('on', 'on', 'new'), **leaving)), 'on a new one')
+# One that is off and rests says that it is off; the plugin lets it serve one model for the others, and then it rests.
+resting = chosen(**leaving)
+resting['pool']['claude']['credentials'][2]['rest'] = {'until': iso(245), 'moments': 2}
+check('c••• · not used for now · Likely next a•••' in shown(resting), 'off before resting')
+resting['session']['blocked'] = []
+check('c••• · resting · back in 4m · Likely next a•••' in shown(resting), 'resting while it serves')
+# Who can be switched to is the plugin's answer; one that fills in says so.
+targets = [l.strip().split(' · quota-session switch ')[0] for l in shown(chosen(('on', 'lent', 'filling'), 3, ())) if 'quota-session switch' in l]
+check(targets == ['b••• · taking over for now', 'c••• · taking over for now'], f'taking over: {targets}')
+targets = [l for l in shown(chosen(('on', 'on', 'off'), 2, ())) if 'quota-session switch' in l]
+check(len(targets) == 2 and targets[1].startswith('  c••• · taking over for now · '), f'off, and serving this model: {targets}')
+# While it serves this session it is in use, and the count says so too.
+for lang, count, covers in (('en', '2 of 3 accounts in use', 'taking over for now'), ('zh-TW', '用 2 個，共 3 個帳號', '暫時接手'),
+                            ('zh-CN', '用 2 个，共 3 个账号', '暂时接手'), ('ru', 'Используется 2 из 3', 'временно заменяет')):
+    lines = shown(chosen(('on', 'off', 'off'), 1, (B,)), LANG=lang)
+    check(lines[2] == count and [l for l in lines if 'quota-session switch' in l] ==
+          [f"  c••• · {covers} · quota-session switch {C} --session '{SESSION}'"], f'taking over in {lang}: {lines}')
+    lines = shown(chosen(('on', 'off', 'off'), 1, (B,), on=C), LANG=lang)
+    check(lines[2] == count and len(lines) == 4 and A in lines[3], f'on the one that takes over in {lang}: {lines}')
+check(shown(chosen(('on', 'off', 'off'), 3, ()))[2] == '3 of 3 accounts in use', 'never more than there are')
+check(shown(chosen(('off', 'off', 'new'), 0, (A, C)))[2] == 'Only b••• is used', 'the only one takes over')
+twice = chosen(('on', 'off', 'off'), 1, ())
+twice['pool']['claude']['credentials'][2]['same_as'] = B
+check(shown(twice)[2] == '2 of 3 accounts in use', 'two sign-ins of one account count once')
+off = chosen(('on', 'on', 'off'), 2, (), **leaving)
+off['pool']['claude']['credentials'][2]['disabled'] = True
+lines = shown(off)
+check(lines[2] == '2 of 3 accounts in use' and 'c••• · disabled · Likely next a•••' in lines, f'a disabled one never takes over: {lines}')
+code, out, _ = (answers.update({BASE + 'session': (200, chosen())}), run('switch', C, '--session', SESSION, tty_answer=b'y\n'))[1]
+check(code == 1 and len(seen) == 1 and '[y/N]' not in out, f'no switch to one left out: {out!r}')
+
+CHANGE = ' · Change it in Quota Pilot, Settings'
+for s, line in [
+    (stop('used_up', qualified=True, account=A, retry_at=LATER), f'a••• · Quota used up · Earliest retry {BACK}'),
+    (stop('used_up', qualified=True), 'Quota used up'),
+    (stop('retry_unknown', qualified=True, account=A), 'a••• · Quota used up · Reset time unknown'),
+    (stop('cooling', qualified=True, account=A, retry_at=LATER), f'a••• · Proxy cooldown · Earliest retry {BACK}'),
+    (stop('rate_limited', qualified=True, account=A, retry_at=iso(-5)), 'a••• · Rate limited'),
+    (stop('disabled', qualified=True, account=A), 'a••• · Check account settings'),
+    (stop('signed_out', qualified=True, account=A), 'a••• · Signed out · Sign in again on the proxy'),
+    (stop('unserved', qualified=True), 'Model unavailable · choose another'),
+    (stop('accounts_off', qualified=True, account=C, retry_at=LATER), f'All accounts are off · c••• back {BACK}'),
+    (stop('accounts_off', qualified=True), 'All accounts are off'),
+    (stop('accounts_off', qualified=True, retry_at=LATER), f'All accounts are off · Earliest retry {BACK}'),
+    (stop('later', qualified=True, account=A), ''),
+]:
+    lines = shown(chosen(('on', 'off', 'off'), 1, (B, C), stop=s))
+    expected = ('Stopped: ' + line if line else 'Stopped') + CHANGE
+    check(expected in lines, f'{expected!r} not in {lines}')
+    check('may still start' not in str(lines) and 'Check again' not in str(lines), f'nothing is sent: {lines}')
+
+unread = doc()
+unread['accounts_unread'] = True
+said = 'Your choice of accounts could not be read. Every account is used.'
+check([l for l in shown(unread) if l not in before] == [said], 'the choice could not be read')
+
+# A field of the choice of the wrong type is refused, as every other.
+for where, key, wrong in [
+    *(('account', 'use', v) for v in (1, None, [])), *(('account', 'use_until', v) for v in ('Friday', 5, None)),
+    *(('choice', None, v) for v in ('two', None, [])), *(('choice', 'limited', v) for v in (1, None)),
+    *(('choice', 'in_use', v) for v in ('2', True, -1, 4)), ('choice', 'total', None),
+    ('doc', 'accounts_unread', 'yes'), ('stop', 'account', 5), ('stop', 'qualified', 'true'),
+]:
+    bad = chosen(stop=stop('used_up', qualified=True, account=A))
+    provider = bad['pool']['claude']
+    if key is None:
+        provider['choice'] = wrong
+    else:
+        {'account': provider['credentials'][2], 'choice': provider['choice'], 'doc': bad, 'stop': bad['stop']}[where][key] = wrong
+    answers[BASE + 'session'] = (200, bad)
+    code, out, err = run('show', '--session', SESSION)
+    check(code == 3 and not out and 'Traceback' not in err, f'{where} {key} {wrong!r}: {code} {out!r} {err!r}')
+
+# The words said here and in the band are the approved ones: the band's tests hold it to the same table.
+spec = importlib.util.spec_from_file_location('quota_session', SCRIPT)
+qs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qs)
+with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'mod', 'tests', 'shared-words.ts')) as f:
+    shared_words = json.loads('{' + f.read().split('= {', 1)[1])
+for en, others in shared_words.items():
+    said = [row[1:] for row in qs.COPY.values() if row[0] == en]
+    check(said == [tuple(others)], f'{en}: {said}, not {others}')
+
+# A time on the local clock, up to the minute, with the day when it is another.
+noon = datetime.datetime(2026, 12, 23, 12, 0).timestamp()
+for at, said in [((2026, 12, 23, 14, 29, 30), '14:30'), ((2026, 12, 25, 15, 59, 30), '2026-12-25 16:00'),
+                 ((2026, 12, 23, 23, 59, 30), '2026-12-24 00:00'), ((2026, 12, 23, 11, 59), '')]:
+    said_here = qs.clock(datetime.datetime(*at).astimezone().isoformat(), noon)
+    check(said_here == said, f'{at}: {said_here!r}, not {said!r}')
 
 # The session resource already decided the limiting window. No account in
 # the ordinary pool below supplies that figure. No client command is needed.

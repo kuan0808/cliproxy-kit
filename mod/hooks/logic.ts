@@ -3,7 +3,7 @@ import { duration, translate, type Locale } from './copy'
 import { offerFailure } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
-import { localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
+import { localDeadline, localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -205,13 +205,65 @@ export function untilIso(iso: string | undefined, now: number): string {
   return fmtDuration(t - now)
 }
 
+/** Whether the choice of accounts has it in use. A plugin older than the choice says nothing and uses every account. */
+export const inUse = (c: SnapCred): boolean => !c.use || ['on', 'lent', 'filling'].includes(c.use)
+
+type Serving = Pick<SnapSession, 'blocked'>
+
 /**
- * Weekly quota left across a provider's accounts, as one percentage, and per account. Disabled
- * accounts stay out, and an account without a reading is unknown (null), not empty; while one is,
- * so is the whole.
+ * How the choice sees an account now: in use, not used, or taking over for the ones in use. `use` is
+ * of the whole account, and the plugin can let one that is off, never a new one, serve a single
+ * model. So with a session on its provider, one that is off takes over unless `blocked` has it.
  */
-export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
-  const seats = view.credentials.filter(c => !c.disabled && !c.same_as && !c.absent?.includes('7d'))
+export function standing(view: SnapProvider, c: SnapCred, session?: Serving): 'in use' | 'not used' | 'taking over' {
+  if (!inUse(c) && (c.use !== 'off' || c.disabled || !session || session.blocked?.includes(c.id))) return 'not used'
+  return view.choice?.limited && !c.disabled && c.use && c.use !== 'on' ? 'taking over' : 'in use'
+}
+
+/** That in words, with when an account that is not used comes back by itself; '' for one simply in use. */
+export function standingText(view: SnapProvider, c: SnapCred, now: number, locale: Locale = 'en', session?: Serving): string {
+  const t = translate(locale)
+  const at = standing(view, c, session)
+  if (at !== 'not used') return at === 'taking over' ? t('taking over for now') : ''
+  if (c.disabled) return t('disabled')
+  if (c.use === 'new') return t('new, not used yet')
+  const back = localDeadline(Date.parse(c.use_until ?? ''), now, locale)
+  return back ? t('not used for now, back {0}', back) : t('not used for now')
+}
+
+/** The accounts of a provider that serve now: in use or taking over, and not disabled. */
+const serving = (view: SnapProvider, session?: Serving) => view.credentials.filter(c => !c.disabled && standing(view, c, session) !== 'not used')
+
+/**
+ * How many of a provider's accounts are in use, or the name of the only one; '' while none is left out.
+ * The plugin's count is of `use` alone, so one that is off and takes over for the session comes on top,
+ * once however often it is signed in.
+ */
+export function choiceText(view: SnapProvider, locale: Locale = 'en', session?: Serving): string {
+  const { choice } = view
+  if (!choice?.limited) return ''
+  const t = translate(locale)
+  const seat = (c: SnapCred) => view.credentials.find(x => x.id === c.same_as)?.id ?? c.id
+  const now = serving(view, session)
+  const counted = new Set(now.filter(inUse).map(seat))
+  const more = new Set(now.map(seat).filter(id => !counted.has(id))).size
+  const used = Math.min(choice.in_use + more, choice.total)
+  return used === 1 && now[0] ? t('Only {0} is used', now[0].label) : t('{0} of {1} accounts in use', used, choice.total)
+}
+
+/**
+ * Weekly quota left across a provider's accounts in use, as one percentage, and per account.
+ * Disabled accounts stay out, and an account without a reading is unknown (null), not empty; while
+ * one is, so is the whole.
+ */
+export function pooled(view: SnapProvider, session?: Serving): { left: number | null; parts: (number | null)[]; stale: boolean } {
+  const used = serving(view, session)
+  // One seat an account: the sign-in it counts under, or its first in use where that one is off.
+  const seats = used.filter(c => {
+    if (!c.same_as) return true
+    const under = view.credentials.find(x => x.id === c.same_as)
+    return under !== undefined && standing(view, under, session) === 'not used' && used.find(x => x.same_as === c.same_as) === c
+  }).filter(c => !c.absent?.includes('7d'))
   const plan = seats[0]?.plan?.trim()
   const comparable = seats.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && seats.every(c => c.plan?.trim() === plan)
   const weekly = seats.map(c => windowOf(c, '7d'))
@@ -305,12 +357,14 @@ export function switchTargets(view: SnapProvider, current: string, blocked: read
 }
 
 /**
- * Why the switch list cannot offer an account: what stops it for every model, else what stops it
- * for the session's model alone (that model's own weekly quota used up).
+ * Why the switch list cannot offer an account: that it is not in use, which its quota coming back
+ * does not change, else what stops it for every model, else what stops it for the session's model
+ * alone (that model's own weekly quota used up).
  */
-export function cannotTake(c: SnapCred, model: string, now: number, locale: Locale = 'en'): string {
+export function cannotTake(c: SnapCred, model: string, now: number, locale: Locale = 'en', session?: Serving): string {
   const t = translate(locale)
   const view = { health: '', credentials: [c] }
+  if (standing(view, c, session) === 'not used') return `${c.label} ${standingText(view, c, now, locale, session)}`
   const back = recovery(view, '', now, { model, blocked: [c.id] }, locale)
   return back || `${c.label} ${t(c.disabled ? 'disabled' : 'unavailable')}`
 }
@@ -328,11 +382,17 @@ export function missingText(cred: SnapCred | undefined, kind: string) {
  * `key` names what a dismissal hides, for alerts that can be dismissed; `short` is the whole row in
  * fewer words, for a row too narrow for it; `back` the account `switch back` returns to.
  */
-export type Alert = { level: 'warn' | 'info'; text: string; short?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
+export type Alert = { level: 'warn' | 'info'; text: string; short?: string; detail?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
 
-/** Whether the session's move is certain at its next turn: its account rests, or its retry got no answer. */
-const movesNextTurn = (s: SnapSession | undefined): boolean =>
-  Boolean(s?.switch_imminent && (s.switch_reason?.startsWith('resting') || s.switch_reason === 'got no answer'))
+/**
+ * Why the session's move is certain at its next turn: its account rests, is left out or disabled, or
+ * its retry got no answer. '' for one that is not: a used-up account often answers a while longer.
+ */
+const certainMove = (s: SnapSession | undefined): string => {
+  const reason = s?.switch_imminent ? s.switch_reason ?? '' : ''
+  if (reason.startsWith('resting')) return 'resting'
+  return reason === 'not in use' ? 'not used for now' : reason === 'got no answer' || reason === 'disabled' ? reason : ''
+}
 
 /**
  * The single alert the band shows, most important first.
@@ -343,7 +403,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
   // The stop reason the next request meets (C3), for the model the band asks about: after the
   // session's own warnings, before the notes.
   const stopFor = (model: string): Alert | null => {
-    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now, locale) : null
+    const words = snap.stop && sameModel(modelKey(snap.stop.model), modelKey(model)) ? stopWords(snap.stop, now, locale, snap.providers[snap.stop.provider ?? '']?.credentials) : null
     return words && { level: 'warn', ...words, stop: true }
   }
   if (!acct) return stopFor(asked)
@@ -361,7 +421,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const next = view.credentials.find(c => c.id === session.next_auth_id)
     const reason = session.switch_reason ?? ''
     const why = reason.startsWith('resting') ? t('resting') : reason === 'got no answer' ? t('No answer')
-      : reason === 'disabled' ? t('disabled') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
+      : reason === 'disabled' ? t('disabled') : reason === 'not in use' ? t('not used for now') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
     const action = next ? `${t('Likely next')} ${next.label}` : t('No account ready')
     return { level: 'warn', text: `${label} · ${why} · ${action}` }
   }
@@ -407,6 +467,14 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
+/** Leaves out a field of the wrong type, so the rest still shows. */
+const dropUnless = (from: Record<string, unknown>, key: string, ok: (v: unknown) => boolean) => {
+  if (key in from && !ok(from[key])) delete from[key]
+}
+const isText = (v: unknown) => typeof v === 'string'
+const isCount = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
+const isChoice = (v: unknown) => isObject(v) && typeof v.limited === 'boolean' && isCount(v.in_use) && isCount(v.total) && v.in_use <= v.total
+
 /** Parse the snapshot; null when missing, unreadable, of another schema or missing a part the band reads. */
 export function parseSnap(text: string): Snap | null {
   try {
@@ -426,6 +494,15 @@ export function parseSnap(text: string): Snap | null {
         for (const w of c.windows) if (isObject(w) && !(Date.parse(String(w.reset_at)) > 0)) delete w.reset_at
       }
     }
+    for (const p of Object.values(s.providers) as Record<string, unknown>[]) {
+      dropUnless(p, 'choice', isChoice)
+      for (const c of p.credentials as Record<string, unknown>[]) {
+        dropUnless(c, 'use', isText)
+        dropUnless(c, 'use_until', v => isText(v) && Date.parse(v as string) > 0)
+      }
+    }
+    dropUnless(s, 'accounts_unread', v => typeof v === 'boolean')
+    if (isObject(s.stop)) dropUnless(s.stop, 'account', isText)
     return s as unknown as Snap
   } catch {
     return null
@@ -673,12 +750,11 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, selectio
   // A route to another model of the same account moves nothing the proxy tells, but what the
   // last reply's route was, as the band saw it then.
   const rerouted = s && cache.route !== null && (route?.model ?? '') !== cache.route && changed && (route || sameModel(asked, cache.model))
-  // A move the plugin expects at the next turn (its account rests, or got no answer) is as cold as
-  // one made.
-  const next = movesNextTurn(s) ? acct?.view.credentials.find(c => c.id === s!.next_auth_id) : undefined
+  // A move that is certain at the next turn is as cold as one made.
+  const why = certainMove(s)
+  const next = why ? acct?.view.credentials.find(c => c.id === s!.next_auth_id) : undefined
   if (s && next && !nextTurnMoves(acct)) {
     const label = acct?.cred?.label ?? 'its account'
-    const why = s.switch_reason!.startsWith('resting') ? 'resting' : 'got no answer'
     return { reason: 'moved', why: `moves to ${next.label}, ${label} ${why}`, key: movedKey(cache, next.id), tokens }
   }
   if (s && (nextTurnMoves(acct) || rerouted)) {

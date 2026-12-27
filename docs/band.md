@@ -16,7 +16,7 @@ Cards while Claude waits, one line while it works:
 | **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
 | **Context** | How full the conversation is. |
 | **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
-| **Accounts** or **Weekly mean** | Ordinary week coverage, such as 2/3 independent accounts read. A mean appears only for complete readings on comparable plans. Open **Quota** for individual windows. |
+| **Accounts** or **Weekly mean** | Ordinary week coverage, such as 2/3 independent accounts read. A mean appears only for complete readings on comparable plans. While you [leave an account out](#accounts-you-leave-out) it is of the accounts in use, and says how many those are. Open **Quota** for individual windows. |
 | **The rows above** | A warning stays in the first row while it holds. A question you opened, or an action still running or refused, shows under it. Without a warning, one row has the question, the result or a note (warnings and notes: the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
 
 ![Weekly Fable on a Claude account with no five-hour limit](images/fable.png)
@@ -55,6 +55,22 @@ read.
 The optional [reminder](configuration.md#low-quota-reminders) shows the limiting window,
 remaining percentage and age of the reading. `ok` hides this warning on the band.
 It sends no command. More urgent alerts take precedence. It follows the process locale.
+
+### Accounts you leave out
+
+With an account [switched off](configuration.md#accounts-in-use), the band says so. It changes
+nothing itself: that place is **Quota Pilot**, **Settings**.
+
+| Where | What it says |
+| --- | --- |
+| **Weekly mean** | `2 of 3 accounts in use`, or `Only a••• is used` |
+| The row above, while this conversation is on an account you left out | `c••• · not used for now · Likely next a•••` |
+| **Account**, and the switch menu, where it has no button | `not used for now, back Dec 25, 16:00`. A new account waits as `new, not used yet`. |
+| `quota` | How many are in use beside the provider's name, and the same words first at each account left out. One that serves for them meanwhile says `taking over for now` and counts as in use. |
+| The row above, when nothing is sent | [`Stopped: ...`](#when-an-account-fails) with the cause and the time |
+
+`Your choice of accounts could not be read. Every account is used.` stays until the choice can be
+read again. Any other warning comes before it. With no account left out, the band says none of this.
 
 ### Choosing another provider
 
@@ -139,6 +155,16 @@ request does it stop.
 | Proxy cooldown | `Proxy cooldown` |
 | No registration | `Model unavailable · choose another` |
 | Quota used up without a reset time | `Quota used up · Reset time unknown` |
+
+When the request does stop, the line starts with `Stopped`, names the account and never says that
+something may still start. `Change it in Quota Pilot, Settings` stands behind it where there is room.
+
+| Why nothing is sent | The band and `quota-session` |
+| --- | --- |
+| The accounts in use are used up | `Stopped: a••• · Quota used up · Earliest retry 14:30` |
+| Their sign-in no longer works | `Stopped: a••• · Signed out · Sign in again on the proxy` |
+| They are on proxy cooldown, rate limited or disabled | `Stopped: a•••` with the words above, or `Check account settings` |
+| Every account is off | `Stopped: All accounts are off · c••• back Dec 25, 16:00` |
 
 A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
 before starting a session to check availability without sending a model request.

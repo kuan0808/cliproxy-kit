@@ -92,6 +92,20 @@ const labels = {
   'unavailable': ['無法使用', '不可用', 'недоступен'],
   'disabled': ['已停用', '已停用', 'отключён'],
   '{0} not used for now': ['{0} 先不用', '{0} 先不用', '{0} пока не используется'],
+  'not used for now': ['先不用', '先不用', 'пока не используется'],
+  'not used for now, back {0}': ['先不用，{0} 恢復', '先不用，{0} 恢复', 'пока не используется, вернётся {0}'],
+  'new, not used yet': ['新帳號，還沒使用', '新账号，还没使用', 'новый, не включён'],
+  'taking over for now': ['暫時接手', '暂时接手', 'временно заменяет'],
+  '{0} of {1} accounts in use': ['用 {0} 個，共 {1} 個帳號', '用 {0} 个，共 {1} 个账号', 'Используется {0} из {1}'],
+  'Only {0} is used': ['只用 {0}', '只用 {0}', 'Используется только {0}'],
+  'Stopped': ['停下來了', '停下来了', 'Остановлено'],
+  'Stopped: {0}': ['停下來了：{0}', '停下来了：{0}', 'Остановлено: {0}'],
+  'Signed out': ['登入失效', '登录失效', 'Вход недействителен'],
+  'Sign in again on the proxy': ['請在 proxy 重新登入', '请在代理重新登录', 'Войдите снова на прокси'],
+  'All accounts are off': ['帳號全部先不用了', '账号全部先不用了', 'Все аккаунты выключены'],
+  '{0} back {1}': ['{0} 在 {1} 恢復', '{0} 在 {1} 恢复', '{0} вернётся {1}'],
+  'Change it in Quota Pilot, Settings': ['到 Quota Pilot 的「設定」更改', '到 Quota Pilot 的“设置”更改', 'Изменить: Quota Pilot, «Настройки»'],
+  'Your choice of accounts could not be read. Every account is used.': ['讀不到你選的帳號，現在每個帳號都會用。', '读不到你选的账号，现在每个账号都会用。', 'Не удалось прочитать ваш выбор аккаунтов. Сейчас используются все.'],
   'removed': ['已移除', '已移除', 'удалён'],
   'previous account': ['原帳號', '原账号', 'прежний аккаунт'],
   'another account': ['其他帳號', '其他账号', 'другой аккаунт'],
@@ -188,6 +202,9 @@ export function linesOf(parts: string[], room: number): string[] {
   }
   return lines
 }
+
+/** `text` on one line of `room` cells, else broken after its Chinese commas: Chinese would wrap inside a word. */
+export const clausesOf = (text: string, room: number) => cells(text) <= room ? [text] : text.split(/(?<=，)/)
 
 /** A time as a language writes it. Each number keeps its unit on its line, except in a name, which every surface writes alike. */
 export function duration(value: string, locale: Locale = 'en', gap = '\u00a0') {

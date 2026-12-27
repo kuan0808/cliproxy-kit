@@ -433,7 +433,7 @@ export interface QuotaPilotDecision {
 /**
  * Why a request for the model cannot be served as asked now (C3), one code for the page, the band
  * and the terminal. The code distinguishes a rest from a cooldown or a quota limit.
- * `qualified` holds only where the request would stop before it is sent, which no path does.
+ * `qualified` is true only when the choice of accounts stops the request before anything is sent.
  * `route_suspended` and `route_unfit` come with a `stop` outcome: the session's held route cannot
  * run the turn, which is stopped.
  */
