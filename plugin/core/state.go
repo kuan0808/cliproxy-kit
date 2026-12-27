@@ -2141,7 +2141,7 @@ func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 	offer := s.splitOfferLocked(in, now)
 	if offer.limited {
 		if d := s.decideLocked(in, now, false); d.Outcome == OutcomeStop {
-			return now.Sub(d.asOf) >= stopEvidenceAge
+			return !d.asOf.IsZero() && now.Sub(d.asOf) >= stopEvidenceAge
 		}
 	} else if in.Canonical == "" || len(offer.unmanaged) > 0 {
 		return false

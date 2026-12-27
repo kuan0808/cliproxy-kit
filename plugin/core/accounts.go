@@ -177,6 +177,9 @@ type hold struct {
 
 func (h hold) able() bool { return h.code == "" }
 
+// passes says that the proxy holds the account back for a while, which ends by itself.
+func (h hold) passes() bool { return h.code == StopCooling || h.code == StopRateLimited }
+
 // heldLocked judges one account for the pool. One that is low, unread, stale or resting is able:
 // nothing proves that it cannot serve. offered says the proxy offers it now, which only a used-up
 // limit speaks against.
@@ -209,10 +212,22 @@ func (s *State) heldLocked(c *Cred, model string, now time.Time, offered bool) h
 		cooling.until = c.NextRetryAfter
 		return cooling
 	}
-	if wasRefused && s.refusedSinceLocked(c.ID, model) {
+	if wasRefused && s.refusedSinceLocked(c.ID, model) && (!refused.passes() || now.Sub(refused.at) < passingHold) {
 		return cooling
 	}
 	return hold{}
+}
+
+// passingHold is how long the proxy leaves an account out after a failure that says nothing about its
+// quota or its sign-in (a server error, a timeout), as it is set up by itself.
+const passingHold = time.Minute
+
+func (r refusal) passes() bool {
+	switch r.kind {
+	case FailHang, FailConnection, FailTimeout, FailOverloaded, FailServer:
+		return true
+	}
+	return false
 }
 
 // withFalls is c with each fall that waits for its confirmation taken as it was read. It changes

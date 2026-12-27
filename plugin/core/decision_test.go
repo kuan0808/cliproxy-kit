@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // stateDump writes out everything a State holds, following pointers, so two dumps differ when
@@ -471,4 +473,231 @@ func TestEveryCodeComesWithASentence(t *testing.T) {
 			}
 		}
 	}
+}
+
+// One session on b, which a pick without a choice keeps it on, and then the choice of a alone: every
+// way in which the session, or a request without one, could still reach another account.
+func TestAPickObeysTheChoice(t *testing.T) {
+	onB := func(t *testing.T) *chosen {
+		f := newChosen(t)
+		if d := f.decide("claude:s1", opus, fourOffered...); d.AuthID != "b" {
+			t.Fatalf("without a choice: %+v", d)
+		}
+		served(f.State, f.c, "claude:s1", "b", false)
+		f.TakeLog()
+		return f
+	}
+	picks := func(t *testing.T, d Decision, want string) {
+		t.Helper()
+		if d.Outcome != OutcomePick || d.AuthID != want {
+			t.Fatalf("%s %q %s, want %s", d.Outcome, d.AuthID, d.Reason, want)
+		}
+	}
+	stops := func(t *testing.T, d Decision, code string, status int) {
+		t.Helper()
+		if d.Outcome != OutcomeStop || d.AuthID != "" || d.ReasonCode != code || d.status != status || d.Stop == nil || !d.Stop.Qualified {
+			t.Fatalf("%s %q %s %d %+v, want a stop %s %d", d.Outcome, d.AuthID, d.ReasonCode, d.status, d.Stop, code, status)
+		}
+	}
+	t.Run("a session leaves with its next request, and the row and the move say why", func(t *testing.T) {
+		f := onB(t)
+		back := f.c.t.Add(24 * time.Hour)
+		f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "b": {BackAt: back.Format(time.RFC3339)}, "c": {}})
+		d := f.decide("claude:s1", opus, fourOffered...)
+		picks(t, d, "a")
+		if d.why.kind != MoveChoice || d.ReasonCode != DecisionLeft || rowOrder(d) != "a,b,c,d" {
+			t.Fatalf("%s %s, rows %s", d.why.kind, d.ReasonCode, rowOrder(d))
+		}
+		for _, r := range d.Rows[1:] {
+			if r.Offered || r.ReasonCode != DecisionNotInUse || r.Reason != "not in use" || !r.BackAt.Equal(map[string]time.Time{"b": back}[r.AuthID]) {
+				t.Fatalf("row %+v", r)
+			}
+		}
+		served(f.State, f.c, "claude:s1", "a", false)
+		if moved := moveLines(f.TakeLog()); len(moved) != 1 || moved[0].Move != MoveChoice || moved[0].From != "b" || moved[0].Cause == nil || moved[0].Cause.Reason != "not in use" {
+			t.Fatalf("log %+v", moved)
+		}
+		if v := f.Build().Sessions["s1"]; v.AuthID != "a" || v.LastSwitch == nil || v.LastSwitch.Kind != MoveChoice || v.LastSwitch.From != "b" {
+			t.Fatalf("%+v %+v", v, v.LastSwitch)
+		}
+	})
+	t.Run("also when its account is not even offered", func(t *testing.T) {
+		f := onB(t)
+		f.only("stop", "a")
+		d := f.decide("claude:s1", opus, fourOffered[0])
+		picks(t, d, "a")
+		if d.why.kind != MoveChoice || rowOrder(d) != "a,b" || d.Rows[1].ReasonCode != DecisionNotInUse {
+			t.Fatalf("%s %+v", d.why.kind, d.Rows)
+		}
+	})
+	t.Run("a session the user moved there by hand", func(t *testing.T) {
+		f := onB(t)
+		if ack := f.press("s1", "c"); ack.Status != "applied" {
+			t.Fatalf("%+v", ack)
+		}
+		served(f.State, f.c, "claude:s1", "c", false)
+		f.only("stop", "a")
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
+	})
+	t.Run("its retry ends", func(t *testing.T) {
+		f := onB(t)
+		f.c.add(135 * time.Second)
+		failed(f.State, f.c, "b", "", 0, `Post "http://x": EOF`, 135*time.Second, 0)
+		if d := f.decide("claude:s1", opus, fourOffered[0], fourOffered[2]); d.Outcome != OutcomeDecline {
+			t.Fatalf("without a choice: %+v", d)
+		}
+		f.only("stop", "a")
+		picks(t, f.decide("claude:s1", opus, fourOffered[0], fourOffered[2]), "a")
+		if len(f.episodes) != 0 {
+			t.Fatalf("%+v", f.episodes)
+		}
+	})
+	t.Run("nothing waits for the record of its last attempt", func(t *testing.T) {
+		f := onB(t)
+		f.decide("claude:s1", opus, fourOffered...)
+		f.only("stop", "a")
+		picks(t, f.decide("claude:s1", opus, fourOffered[0]), "a")
+	})
+	t.Run("lent time and a take-over end", func(t *testing.T) {
+		f := newChosen(t)
+		f.use("claude", "others", map[string]policy.AccountUse{"a": {InUse: true}, "b": {UsedUntil: f.c.t.Add(time.Hour).Format(time.RFC3339)}, "c": {}})
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "b")
+		served(f.State, f.c, "claude:s1", "b", false)
+		f.c.add(time.Hour)
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
+		served(f.State, f.c, "claude:s1", "a", false)
+		f.left("a", 0)
+		// As ever, a session stays on an account read as used up until that turns a request away.
+		if d := f.decide("claude:s1", opus, fourOffered...); d.Outcome != OutcomeKeep || d.AuthID != "a" {
+			t.Fatalf("%+v", d)
+		}
+		f.refusedIn("claude:s1", "a", 429)
+		d := f.decide("claude:s1", opus, fourOffered...)
+		picks(t, d, "b")
+		if d.why.kind != MoveQuota {
+			t.Fatalf("left a used-up account as %s", d.why.kind)
+		}
+		served(f.State, f.c, "claude:s1", "b", false)
+		if d := f.decide("claude:s1", opus, fourOffered...); d.Outcome != OutcomeKeep || d.AuthID != "b" {
+			t.Fatalf("the take-over does not hold: %+v", d)
+		}
+		f.c.add(3 * time.Hour)
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
+	})
+	t.Run("a new account is never used", func(t *testing.T) {
+		f := newChosen(t)
+		f.only("others", "a")
+		f.left("a", 0)
+		f.left("b", 0)
+		f.left("c", 0)
+		stops(t, f.decide("claude:s1", opus, fourOffered...), RankUsedUp, 400)
+	})
+	t.Run("only accounts that are not in use are offered", func(t *testing.T) {
+		f := onB(t)
+		f.only("stop", "a")
+		d := f.decide("claude:s1", opus, fourOffered[1:]...)
+		stops(t, d, StopNoOffer, 503)
+		if d.Reason != "quota-pilot: The proxy offered only accounts that are not in use. Send the message again." {
+			t.Fatal(d.Reason)
+		}
+	})
+	t.Run("nothing is offered", func(t *testing.T) {
+		f := onB(t)
+		f.only("stop", "a")
+		if d := f.decide("claude:s1", opus); d.Outcome != OutcomeHost {
+			t.Fatalf("%+v", d)
+		}
+		f.left("a", 0)
+		stops(t, f.decide("claude:s1", opus), RankUsedUp, 400)
+	})
+	t.Run("a request without a session", func(t *testing.T) {
+		f := newChosen(t)
+		if d := f.decide("", opus, fourOffered...); d.Outcome != OutcomeHost || d.Params["why"] != "no_session" {
+			t.Fatalf("without a choice: %+v", d)
+		}
+		f.only("stop", "a")
+		picks(t, f.decide("", opus, fourOffered...), "a")
+		f.left("a", 0)
+		stops(t, f.decide("", opus, fourOffered...), RankUsedUp, 400)
+		if len(f.bindings) != 0 || len(f.sessions) != 0 {
+			t.Fatalf("kept %+v %+v", f.bindings, f.sessions)
+		}
+	})
+	t.Run("an offer with a provider Quota Pilot does not manage", func(t *testing.T) {
+		f := newChosen(t)
+		mixed := append([]Candidate{{ID: "z", Provider: "gemini"}, {ID: "w", Provider: "gemini"}}, fourOffered...)
+		if d := f.decide("claude:s1", opus, mixed...); d.Outcome != OutcomeHost || d.Params["why"] != "unsupported_provider" {
+			t.Fatalf("without a choice: %+v", d)
+		}
+		f.only("stop", "a")
+		picks(t, f.decide("claude:s1", opus, mixed...), "a")
+		f.left("a", 0)
+		picks(t, f.decide("claude:s1", opus, mixed...), "w")
+		if f.creds["w"] != nil {
+			t.Fatal("an account of another provider is kept")
+		}
+	})
+	t.Run("low, unread and resting ones in use are tried, nobody steps in", func(t *testing.T) {
+		for name, adjust := range map[string]func(*chosen){
+			"low":     func(f *chosen) { f.left("a", .01) },
+			"unread":  func(f *chosen) { f.creds["a"].Windows = nil },
+			"resting": func(f *chosen) { restOn(f.State, f.c, "a") },
+		} {
+			f := newChosen(t)
+			f.only("others", "a")
+			adjust(f)
+			if d := f.decide("claude:s1", opus, fourOffered...); d.AuthID != "a" {
+				t.Fatalf("%s: %+v", name, d)
+			}
+		}
+	})
+	t.Run("a subagent and its own thread", func(t *testing.T) {
+		f := onB(t)
+		child := "claude:s1" + agentMarker + "x"
+		served(f.State, f.c, child, "b", false)
+		f.only("stop", "a")
+		picks(t, f.decide(child, opus, fourOffered...), "a")
+	})
+	t.Run("the choice for Claude leaves Codex alone, and the other way round", func(t *testing.T) {
+		f := newChosen(t)
+		codex := []Candidate{{ID: "x", Provider: "codex"}, {ID: "y", Provider: "codex"}}
+		in := PickInput{Provider: "codex", Model: astra, Canonical: "codex:c1", Candidates: codex}
+		first := checkedPick(f.State, in).AuthID
+		f.only("stop", "a")
+		if got := checkedPick(f.State, in).AuthID; got != first {
+			t.Fatalf("picked %s, then %s", first, got)
+		}
+		f = newChosen(t)
+		other := map[string]string{"x": "y", "y": "x"}[first]
+		f.use("codex", "stop", map[string]policy.AccountUse{first: {}, other: {InUse: true}})
+		if got := checkedPick(f.State, in).AuthID; got != other {
+			t.Fatalf("picked %s", got)
+		}
+		picks(t, f.decide("claude:s1", opus, fourOffered...), "b")
+	})
+}
+
+// A pick whose decision panicked answers by the setting alone.
+func TestAPanickedPickObeysTheChoice(t *testing.T) {
+	f := newChosen(t)
+	gemini := Candidate{ID: "0", Provider: "gemini"}
+	check := func(step, session string, offer []Candidate, want PickResult) {
+		t.Helper()
+		if got := f.PanicPick(PickInput{Provider: "claude", Model: opus, Canonical: session, Candidates: offer}); got != want {
+			t.Errorf("%s: %+v, want %+v", step, got, want)
+		}
+	}
+	refusal := PickResult{Handled: true, Reject: true, Reason: offeredOthers, Status: 503, Code: StopNoOffer}
+	check("no choice", "claude:s1", fourOffered, PickResult{Handled: true, AuthID: "a"})
+	check("no choice, no session", "", fourOffered, PickResult{})
+	f.only("stop", "c")
+	check("in use", "claude:s1", fourOffered, PickResult{Handled: true, AuthID: "c"})
+	check("without a session", "", fourOffered, PickResult{Handled: true, AuthID: "c"})
+	check("not offered", "claude:s1", fourOffered[:2], refusal)
+	check("an account never seen", "claude:s1", []Candidate{{ID: "ghost", Provider: "claude"}}, refusal)
+	check("nothing offered", "claude:s1", nil, PickResult{})
+	check("beside another provider", "", append([]Candidate{gemini}, fourOffered[:2]...), PickResult{Handled: true, AuthID: "0"})
+	f.only("others", "c")
+	check("others", "claude:s1", fourOffered[:2], PickResult{Handled: true, AuthID: "a"})
+	check("others, and only a new one", "claude:s1", fourOffered[3:], refusal)
 }

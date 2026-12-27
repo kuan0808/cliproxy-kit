@@ -3,6 +3,8 @@ package core
 import (
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // tiedState is Codex thread t1 on codex-a, with codex-b as ready, after a compact on its connection
@@ -134,5 +136,64 @@ func TestAnUnusedConnectionIsForgotten(t *testing.T) {
 	s.Sweep()
 	if len(s.connections) != 0 {
 		t.Fatalf("%d connections kept", len(s.connections))
+	}
+}
+
+// A connection that compacted on an account that is not in use any more is asked for anew, and a
+// socket the proxy keeps on such an account is freed, once with a choice and never without one.
+func TestATurnLeavesAConnectionWhoseAccountIsNotInUse(t *testing.T) {
+	for _, tc := range []struct{ limited, want bool }{{false, false}, {true, true}} {
+		s, _ := tiedState(t)
+		for _, id := range []string{"codex-a", "codex-b"} {
+			if ref, _ := s.SetLoginIdentity(CredInfo{ID: id, Provider: "codex"}, "codex:Workspace-"+id, "member", true); ref == "" {
+				t.Fatalf("%s has no reference", id)
+			}
+		}
+		if tc.limited {
+			s.SetConfig(Config{AccountsInUse: map[string]policy.AccountsInUse{"codex": usedAccounts(map[string]policy.AccountUse{
+				s.identities["codex-a"].Reference: {}, s.identities["codex-b"].Reference: {InUse: true}})}})
+		}
+		in := RouteInput{Session: "codex:t1", RequestedModel: sol, Socket: true, Identity: RouteIdentity{Scope: "scope-a", Protocol: "codex", Root: "codex:t1", Purpose: PurposeMain}}
+		if d := s.Route(in); d.Handled != tc.want || tc.want && (d.Provider != "codex" || d.Model != sol) {
+			t.Errorf("limited %v: %+v", tc.limited, d)
+		}
+		if d := codexFrame(s, "next", sol, PurposeMain); d.Reconnect != tc.want || d.Terminate != tc.want {
+			t.Errorf("limited %v: the next turn %+v", tc.limited, d)
+		}
+	}
+}
+
+// A Claude message thread lives on one account. Once that is not in use the turn is sent back once, to
+// be sent whole, also after a restart that forgot whose thread it is.
+func TestAThreadLeavesAnAccountThatIsNotInUse(t *testing.T) {
+	turn := func(f *chosen, thread string) InterceptDecision {
+		return f.Intercept(InterceptInput{Session: "s1", TraceID: "t-" + thread, Format: "claude", Model: opus, RequestedModel: opus, Thread: thread, Tools: 20})
+	}
+	f := newChosen(t)
+	served(f.State, f.c, "claude:s1", "b", true)
+	if d := turn(f, "continue"); d.Terminate {
+		t.Fatalf("without a choice: %+v", d)
+	}
+	f.only("stop", "a")
+	if d := turn(f, "continue"); !d.Terminate || d.ErrorCode != "thread_unsupported_request" {
+		t.Fatalf("%+v", d)
+	}
+	if d := turn(f, ""); d.Terminate {
+		t.Fatalf("the whole turn: %+v", d)
+	}
+	if d := f.decide("claude:s1", opus, fourOffered...); d.AuthID != "a" {
+		t.Fatalf("%+v", d)
+	}
+	served(f.State, f.c, "claude:s1", "a", true)
+	if d := turn(f, "continue"); d.Terminate {
+		t.Fatalf("the thread on a: %+v", d)
+	}
+	f = newChosen(t)
+	if d := turn(f, "continue"); d.Terminate {
+		t.Fatalf("a thread nobody knows, without a choice: %+v", d)
+	}
+	f.only("stop", "a")
+	if d := turn(f, "continue"); !d.Terminate || d.ErrorCode != "thread_unsupported_request" {
+		t.Fatalf("a thread nobody knows: %+v", d)
 	}
 }

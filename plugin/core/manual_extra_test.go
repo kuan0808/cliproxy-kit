@@ -567,3 +567,34 @@ func TestRefusedPreferenceAnswersItsCommand(t *testing.T) {
 		t.Fatal("refused command made a choice")
 	}
 }
+
+// Paying by hand is for an account that is on. Switching it off closes a choice already made, for
+// good, and one that is off, lent or taking over cannot be chosen.
+func TestAManualChoiceNeedsAnAccountThatIsOn(t *testing.T) {
+	on := policy.AccountUse{InUse: true}
+	f, cmd := manualFixture(t)
+	f.chooses("stop", map[string]policy.AccountUse{"a": {}, "b": on, "c": on})
+	f.press(cmd)
+	if d, _ := f.turn(abc, stateless); d.AuthID != xc.ID || d.ExtraUsagePermission != ExtraUsageManual {
+		t.Fatalf("on: %+v", d)
+	}
+	for name, entry := range map[string]policy.AccountUse{"off": {}, "lent": {UsedUntil: "2026-10-05T12:00:00Z"}} {
+		f, cmd := manualFixture(t)
+		f.press(cmd)
+		f.chooses("stop", map[string]policy.AccountUse{"a": {}, "b": on, "c": entry})
+		if c := f.band(nil).Sessions["s1"].ExtraChoice; c == nil || c.Status != "closed" || c.ReasonCode != OwnedUnavailable {
+			t.Fatalf("%s: %+v", name, c)
+		}
+		if d, _ := f.turn(abc, stateless); d.Outcome != OutcomeStop {
+			t.Fatalf("%s: %+v", name, d)
+		}
+		cmd.CommandID = "again"
+		if a := f.band(&cmd).Acks; len(a) == 0 || a[len(a)-1].Status == "applied" {
+			t.Fatalf("%s: chosen again: %+v", name, a)
+		}
+		f.s.SetConfig(Config{ClaudeExtraUsage: f.s.Config().ClaudeExtraUsage})
+		if c := f.band(nil).Sessions["s1"].ExtraChoice; c != nil && c.Status != "closed" {
+			t.Fatalf("%s: open again: %+v", name, c)
+		}
+	}
+}

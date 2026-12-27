@@ -1000,3 +1000,48 @@ func TestRecheckBeforeReplacementDispatch(t *testing.T) {
 		t.Fatalf("target disappeared before dispatch: %+v", d)
 	}
 }
+
+// A replacement step has the pool of its own provider: one whose accounts are all off is skipped, one
+// with an account in use runs there, and the requested model goes on where another account takes over
+// for it alone.
+func TestAReplacementObeysTheChoice(t *testing.T) {
+	order := map[string][]policy.Target{"claude:claude-fable*": {auto(opus), auto(sonnet)}}
+	spent := func(whenUsedUp string) *chosen {
+		f := newChosen(t)
+		f.SetConfig(Config{ReplacementOrder: order})
+		f.only(whenUsedUp, "a")
+		fableLeft(f.State, f.c, "a", 0)
+		return f
+	}
+	f := spent("stop")
+	if w := walk(f.State, fable, 0); outcomes(w) != opus+" chosen replacement_chosen, "+sonnet+" not_reached not_reached" {
+		t.Fatalf("%s %s", w.ReasonCode, outcomes(w))
+	}
+	in := RouteInput{Session: "s1", RequestedModel: fable, Identity: mainTurn("scope-a")}
+	if d := f.Route(in); !d.Handled || d.Model != opus {
+		t.Fatalf("%+v", d)
+	}
+	if d := f.Intercept(InterceptInput{Session: "s1", TraceID: "t1", Format: "claude", Model: opus, RequestedModel: fable, Tools: 1, Identity: mainTurn("scope-a")}); d.Terminate {
+		t.Fatalf("stopped on the way to its replacement: %+v", d)
+	}
+	if d := f.decide("claude:s1", opus, fourOffered...); d.AuthID != "a" {
+		t.Fatalf("%+v", d)
+	}
+	f = spent("others")
+	if d := f.Route(in); d.Handled {
+		t.Fatalf("replaced although another account takes over: %+v", d)
+	}
+	if d := f.decide("claude:s1", fable, fourOffered...); d.AuthID != "b" {
+		t.Fatalf("%+v", d)
+	}
+	f = spent("stop")
+	f.SetConfig(Config{AccountsInUse: f.Config().AccountsInUse, ReplacementOrder: map[string][]policy.Target{"claude:claude-fable*": {ask(sol), auto(opus)}}})
+	f.use("codex", "stop", map[string]policy.AccountUse{"x": {}, "y": {}})
+	if w := walk(f.State, fable, 0); outcomes(w) != sol+" skipped target_unserved, "+opus+" chosen replacement_chosen" {
+		t.Fatalf("%s %s", w.ReasonCode, outcomes(w))
+	}
+	f.use("codex", "stop", map[string]policy.AccountUse{"x": {}, "y": {InUse: true}})
+	if w := walk(f.State, fable, 0); !strings.HasPrefix(outcomes(w), sol+" stopped mapped_alert") {
+		t.Fatalf("%s %s", w.ReasonCode, outcomes(w))
+	}
+}

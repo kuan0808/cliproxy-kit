@@ -609,3 +609,81 @@ func TestTheBandSeesNoEmailInTheNewFields(t *testing.T) {
 		t.Fatalf("an email in /band: %s", raw)
 	}
 }
+
+// A session on an account that is not in use says that its next request leaves it and for which
+// account, whatever else holds there, and no account outside the pool can be chosen for it by hand.
+func TestASessionSaysItLeavesAnAccountThatIsNotInUse(t *testing.T) {
+	session := func(f *chosen) *SessionView { return f.Build().Sessions["s1"] }
+	on := func(id string) *chosen {
+		f := newChosen(t)
+		served(f.State, f.c, "claude:s1", id, false)
+		if v := session(f); v.SwitchImminent || len(v.Blocked) != 0 {
+			t.Fatalf("without a choice: %+v", v)
+		}
+		return f
+	}
+	for name, adjust := range map[string]func(*chosen){
+		"ready":   func(*chosen) {},
+		"resting": func(f *chosen) { restOn(f.State, f.c, "b") },
+		"used up": func(f *chosen) { f.left("b", 0) },
+	} {
+		f := on("b")
+		adjust(f)
+		f.only("stop", "a")
+		v := session(f)
+		if !v.SwitchImminent || v.SwitchReason != "not in use" || v.NextAuthID != "a" || strings.Join(v.Blocked, ",") != "b,c,d" {
+			t.Errorf("%s: imminent %v %q next %q, blocked %v", name, v.SwitchImminent, v.SwitchReason, v.NextAuthID, v.Blocked)
+		}
+		if d := f.decide("claude:s1", opus, fourOffered...); d.AuthID != "a" {
+			t.Errorf("%s: went to %s", name, d.AuthID)
+		}
+	}
+	f := on("a")
+	f.only("others", "a")
+	for _, id := range []string{"b", "d"} {
+		if ack := f.press("s1", id); ack.Status != "rejected" || ack.Reason != "account is not in use" {
+			t.Errorf("moved to %s by hand: %+v", id, ack)
+		}
+	}
+	f.left("a", 0) // b takes over, and can be chosen; the new d still cannot
+	if ack := f.press("s1", "b"); ack.Status != "applied" {
+		t.Errorf("%+v", ack)
+	}
+	if ack := f.press("s1", "d"); ack.Status != "rejected" {
+		t.Errorf("%+v", ack)
+	}
+	f = on("b")
+	f.only("stop")
+	if v := session(f); !v.SwitchImminent || v.SwitchReason != "not in use" || v.NextAuthID != "" {
+		t.Errorf("all off: %+v", v)
+	}
+}
+
+// What the page and the quota line expect of the next session, the health of a provider and the
+// account a failover takes are the pool's.
+func TestWhatIsExpectedComesFromTheAccountsInUse(t *testing.T) {
+	f := newChosen(t)
+	expected := func() string { return f.expectedLocked(opus, f.c.t)["claude"] }
+	if expected() != "b" || f.takeoverLocked(f.creds["b"], opus, f.c.t) != "" {
+		t.Fatalf("without a choice: %q", expected())
+	}
+	f.decide("claude:s1", opus, fourOffered...) // the proxy has listed all four
+	if got := f.takeoverLocked(f.creds["b"], opus, f.c.t); got != "c" {
+		t.Fatalf("takes over: %q", got)
+	}
+	f.only("stop", "a")
+	if got := f.takeoverLocked(f.creds["b"], opus, f.c.t); expected() != "a" || got != "a" {
+		t.Fatalf("expected %q, takes over %q", expected(), got)
+	}
+	f.left("a", 0)
+	if got := f.Health("claude", opus); got != "exhausted" {
+		t.Fatalf("health %s", got)
+	}
+	if got := f.BuildForModel("claude", opus, "").Serving; got.Status != "exhausted" && got.Health != "exhausted" {
+		t.Fatalf("serving %+v", got)
+	}
+	f.only("others", "a")
+	if got := f.Health("claude", opus); got != "healthy" || expected() != "b" {
+		t.Fatalf("others: health %s, expected %q", got, expected())
+	}
+}

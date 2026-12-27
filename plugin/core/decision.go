@@ -670,6 +670,9 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 	var cands []Candidate
 	var left []DecisionRow
 	var uncertain []string
+	// While an account is not in use, one the proxy has just turned away is not taken to be offered:
+	// the request would stop, or go to the account that takes over.
+	limited := s.limitedLocked(provider, now)
 	for _, row := range v.Rows {
 		if _, held := s.inventory[row.ID]; !held {
 			continue
@@ -689,6 +692,10 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 					at = r.BackAt
 				}
 				left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: StopCooling, Reason: "proxy cooldown", BackAt: at, blocked: r.Blocked})
+			} else if limited && c != nil && s.heldLocked(c, model, now, false).code == StopSignedOut {
+				left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: StopSignedOut, Reason: "signed out"})
+			} else if limited && c != nil && s.heldLocked(c, model, now, false).passes() {
+				left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: StopCooling, Reason: "proxy cooldown"})
 			} else {
 				cands = append(cands, Candidate{ID: row.ID, Provider: provider})
 			}

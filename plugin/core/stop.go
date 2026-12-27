@@ -380,7 +380,7 @@ func (a chosenAccount) before(b chosenAccount, now time.Time) bool {
 		switch {
 		case !x.until.IsZero():
 			return 1, x.until
-		case x.code == StopCooling || x.code == StopRateLimited:
+		case x.passes():
 			return 1, now
 		case x.code == "":
 			return 0, now

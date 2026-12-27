@@ -2,7 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
+	"maps"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,4 +205,255 @@ func TestTheChoiceRemembersAnAccount(t *testing.T) {
 	keeps("another member of the workspace", restarted, second)
 	restarted.SetLoginIdentity(cred, "codex:Workspace-Y", "", true)
 	keeps("another workspace, its member unproven", restarted, "")
+}
+
+// chosen is the made-up Claude accounts a, b, c and d and the Codex accounts x and y, each signed in,
+// registered and half full; b's week resets first, then c's, d's and a's, so a pick without a choice
+// takes b.
+type chosen struct {
+	*State
+	t    *testing.T
+	c    *clock
+	list []CredInfo
+	reg  []Registered
+	// fiveReset is when every 5-hour window resets, three hours after the first reading.
+	fiveReset, start time.Time
+	presses          int
+}
+
+var fourOffered = []Candidate{{ID: "a", Provider: "claude"}, {ID: "b", Provider: "claude"}, {ID: "c", Provider: "claude"}, {ID: "d", Provider: "claude"}}
+
+func newChosen(t *testing.T) *chosen {
+	t.Helper()
+	s, c := newTestState()
+	f := &chosen{State: s, t: t, c: c, start: c.t}
+	for i, id := range []string{"a", "b", "c", "d", "x", "y"} {
+		provider, models := "claude", []string{opus, fable, sonnet}
+		if i > 3 {
+			provider, models = "codex", []string{astra, sol}
+		}
+		f.list = append(f.list, CredInfo{ID: id, Index: id, Provider: provider, Email: id + "@example.com"})
+		f.reg = append(f.reg, Registered{ID: id, Provider: provider, Models: models})
+	}
+	s.UpdateInventory(f.list)
+	s.UpdateRegistry(f.reg)
+	for i, info := range f.list {
+		if info.Provider == "claude" {
+			s.SetIdentity(info.ID, madeUpSeat(i+1))
+		} else {
+			s.SetLoginIdentity(info, "codex:Workspace-"+info.ID, "member", true)
+			codexWeek(s, c, info.ID, 50)
+		}
+		f.left(info.ID, .5)
+	}
+	return f
+}
+
+// weekResets is when each account's week resets, from the fixture's first moment.
+var weekResets = map[string]time.Duration{"a": 100 * time.Hour, "b": 20 * time.Hour, "c": 40 * time.Hour, "d": 60 * time.Hour}
+
+// left reads a Claude account's 5-hour window now, half its week being left.
+func (f *chosen) left(id string, five float64) { f.leftOf(id, five, .5) }
+
+func (f *chosen) leftOf(id string, five, week float64) {
+	if weekResets[id] == 0 {
+		return
+	}
+	if !f.fiveReset.After(f.c.t) {
+		f.fiveReset = f.c.t.Add(3 * time.Hour)
+	}
+	f.MergeWindows(id, "claude", []Window{{Kind: KindFiveHour, Remaining: five, ResetAt: f.fiveReset, ObservedAt: f.c.t},
+		{Kind: KindWeekly, Remaining: week, ResetAt: f.start.Add(weekResets[id]), ObservedAt: f.c.t}})
+}
+
+func (f *chosen) reference(id string) string { return f.identities[id].Reference }
+
+// use sets a provider's choice by account id; the ones it leaves out are not named.
+func (f *chosen) use(provider, whenUsedUp string, entries map[string]policy.AccountUse) {
+	named := map[string]policy.AccountUse{}
+	for id, entry := range entries {
+		reference := f.reference(id)
+		if reference == "" {
+			f.t.Fatalf("%s has no reference", id)
+		}
+		named[reference] = entry
+	}
+	cfg := f.Config()
+	cfg.AccountsInUse = maps.Clone(cfg.AccountsInUse)
+	if cfg.AccountsInUse == nil {
+		cfg.AccountsInUse = map[string]policy.AccountsInUse{}
+	}
+	cfg.AccountsInUse[provider] = policy.AccountsInUse{Accounts: named, WhenUsedUp: whenUsedUp}
+	f.SetConfig(cfg)
+}
+
+// only uses the accounts on, and switches the other Claude accounts off but d, which stays new.
+func (f *chosen) only(whenUsedUp string, on ...string) {
+	entries := map[string]policy.AccountUse{}
+	for _, id := range []string{"a", "b", "c"} {
+		entries[id] = policy.AccountUse{InUse: slices.Contains(on, id)}
+	}
+	f.use("claude", whenUsedUp, entries)
+}
+
+// change edits what the proxy says of one account.
+func (f *chosen) change(id string, edit func(*CredInfo)) {
+	f.list = slices.Clone(f.list)
+	for i := range f.list {
+		if f.list[i].ID == id {
+			edit(&f.list[i])
+		}
+	}
+	f.UpdateInventory(f.list)
+}
+
+func (f *chosen) remove(id string) {
+	f.list = slices.DeleteFunc(slices.Clone(f.list), func(c CredInfo) bool { return c.ID == id })
+	f.reg = slices.DeleteFunc(slices.Clone(f.reg), func(r Registered) bool { return r.ID == id })
+	f.UpdateInventory(f.list)
+	f.UpdateRegistry(f.reg)
+}
+
+// refused is a request of another session that the account answers with status.
+func (f *chosen) refused(id string, status int) { f.refusedIn("claude:other", id, status) }
+
+func (f *chosen) refusedIn(session, id string, status int) {
+	attemptEnds(f.State, f.c, session, id, status, "", time.Second, time.Second)
+}
+
+func (f *chosen) decide(session, model string, offer ...Candidate) Decision {
+	f.t.Helper()
+	in := PickInput{Provider: "claude", Model: model, Canonical: session, Parent: parentOf(session), Candidates: offer}
+	d, _ := explainChanged(f.State, in)
+	if got := checkedPick(f.State, in); got.AuthID != d.AuthID {
+		f.t.Fatalf("explained %q, picked %q", d.AuthID, got.AuthID)
+	}
+	return d
+}
+
+// The accounts a request may go to: all without a choice, the ones in use with one, and the ones that
+// are off beside them only while none in use can take the request and they are to take over.
+func TestTheAccountsARequestMayGoTo(t *testing.T) {
+	hold := func(edit func(*chosen, *CredInfo)) func(*chosen) {
+		return func(f *chosen) { f.change("a", func(c *CredInfo) { edit(f, c) }) }
+	}
+	empty := func(f *chosen) { f.left("a", 0) }
+	for _, tc := range []struct {
+		name   string
+		choice string // when_used_up; "" for no choice
+		on     string // the accounts switched on, "a" for ""
+		model  string // opus for ""
+		adjust func(*chosen)
+		want   string
+	}{
+		{name: "no choice", want: "abcd"},
+		{name: "no choice and a is used up", adjust: empty, want: "abcd"},
+		{name: "stop", choice: "stop", want: "a"},
+		{name: "stop, used up", choice: "stop", adjust: empty, want: "a"},
+		{name: "others, able", choice: "others", want: "a"},
+		{name: "others, used up: the new one stays out", choice: "others", adjust: empty, want: "abc"},
+		{name: "others, one of two used up", choice: "others", on: "ab", adjust: empty, want: "ab"},
+		{name: "others, both used up", choice: "others", on: "ab", adjust: func(f *chosen) { f.left("a", 0); f.left("b", 0) }, want: "abc"},
+		{name: "low is able", choice: "others", adjust: func(f *chosen) { f.left("a", .01) }, want: "a"},
+		{name: "unknown is able", choice: "others", adjust: func(f *chosen) { f.creds["a"].Windows = nil }, want: "a"},
+		{name: "read too long ago is able", choice: "others", want: "a", adjust: func(f *chosen) {
+			f.MergeWindows("a", "claude", []Window{{Kind: KindFiveHour, ResetAt: f.c.t.Add(3 * time.Hour), ObservedAt: f.c.t}})
+			f.c.add(f.cfg.staleAfter() + time.Minute)
+		}},
+		{name: "a reset that passed is able", choice: "others", want: "a", adjust: func(f *chosen) { empty(f); f.c.add(3 * time.Hour) }},
+		{name: "a server error a moment ago", choice: "others", adjust: func(f *chosen) { f.refused("a", 503) }, want: "abc"},
+		{name: "resting is able", choice: "others", adjust: func(f *chosen) { restOn(f.State, f.c, "a"); f.c.add(time.Minute) }, want: "a"},
+		{name: "empty for Fable alone", choice: "others", model: fable, adjust: func(f *chosen) { fableLeft(f.State, f.c, "a", 0) }, want: "abc"},
+		{name: "able for the other models", choice: "others", adjust: func(f *chosen) { fableLeft(f.State, f.c, "a", 0) }, want: "a"},
+		{name: "disabled on the proxy", choice: "others", want: "abc", adjust: hold(func(_ *chosen, c *CredInfo) { c.Disabled = true })},
+		{name: "the proxy's cooldown", choice: "others", want: "abc", adjust: hold(func(f *chosen, c *CredInfo) {
+			c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(time.Minute)
+		})},
+		{name: "a cooldown that ended", choice: "others", want: "a", adjust: func(f *chosen) {
+			f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(time.Minute) })
+			f.c.add(time.Minute)
+		}},
+		{name: "a refusal by rate since it was last offered", choice: "others", adjust: func(f *chosen) { f.refused("a", 429) }, want: "abc"},
+		{name: "signed out", choice: "others", adjust: func(f *chosen) { f.refused("a", 401) }, want: "abc"},
+		{name: "not registered for the model", choice: "others", want: "abc", adjust: func(f *chosen) {
+			f.reg[0].Models = []string{sonnet}
+			f.UpdateRegistry(f.reg)
+		}},
+		{name: "removed from the proxy", choice: "others", adjust: func(f *chosen) { f.remove("a") }, want: "bc"},
+		{name: "all off, others", choice: "others", on: "-", want: "abc"},
+		{name: "all off, stop", choice: "stop", on: "-", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChosen(t)
+			if tc.choice != "" {
+				on := tc.on
+				if on == "" {
+					on = "a"
+				}
+				f.only(tc.choice, strings.Split(on, "")...)
+			}
+			if tc.adjust != nil {
+				tc.adjust(f)
+			}
+			model := tc.model
+			if model == "" {
+				model = opus
+			}
+			got := ""
+			pool := f.usableLocked("claude", model, f.c.t, nil)
+			for _, id := range []string{"a", "b", "c", "d"} {
+				if f.creds[id] != nil && pool.has(id) {
+					got += id
+				}
+			}
+			if got != tc.want {
+				t.Fatalf("may go to %q, want %q", got, tc.want)
+			}
+			if other := f.usableLocked("codex", astra, f.c.t, nil); other.limited || !other.has("x") || !other.has("y") {
+				t.Fatal("the choice for Claude reached Codex")
+			}
+		})
+	}
+	t.Run("an account the proxy offers can take the request unless it is used up", func(t *testing.T) {
+		f := newChosen(t)
+		f.only("others", "a")
+		f.refused("a", 401)
+		if f.usableLocked("claude", opus, f.c.t, fourOffered[:1]).has("b") {
+			t.Fatal("b takes over from an account that is offered")
+		}
+		f.left("a", 0)
+		if !f.usableLocked("claude", opus, f.c.t, fourOffered[:1]).has("b") {
+			t.Fatal("nobody takes over from a used-up account")
+		}
+	})
+	t.Run("lent until a time", func(t *testing.T) {
+		f := newChosen(t)
+		f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "b": {UsedUntil: f.c.t.Add(time.Hour).Format(time.RFC3339)}, "c": {}})
+		for _, want := range []string{"ab", "a"} {
+			got := ""
+			for _, id := range []string{"a", "b", "c", "d"} {
+				if f.usableLocked("claude", opus, f.c.t, nil).has(id) {
+					got += id
+				}
+			}
+			if got != want {
+				t.Fatalf("%s: may go to %q, want %q", fmt.Sprint(f.c.t), got, want)
+			}
+			f.c.add(time.Hour)
+		}
+	})
+}
+
+// press moves a session by hand.
+func (f *chosen) press(session, id string) Ack {
+	f.presses++
+	return f.Apply(Command{CommandID: fmt.Sprint("press-", f.presses), Session: session, BootID: "boot-1", CreatedAt: f.c.t, Action: "switch", AuthID: id})
+}
+
+// heldAs is why an account cannot take a request for model, "" when it can or is gone.
+func (f *chosen) heldAs(id, model string) string {
+	if c := f.creds[id]; c != nil {
+		return f.heldLocked(c, model, f.c.t, false).code
+	}
+	return ""
 }

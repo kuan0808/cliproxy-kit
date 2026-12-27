@@ -756,3 +756,84 @@ func TestAFastModeRuleAssumesNoPayerOfAStandardTurn(t *testing.T) {
 		t.Fatalf("a fast-mode rule assumed a payer: %+v", draft.Decision)
 	}
 }
+
+// chooses keeps the payer rules and sets which accounts are in use, by id.
+func (f *extraFix) chooses(whenUsedUp string, entries map[string]policy.AccountUse) {
+	named := map[string]policy.AccountUse{}
+	for id, entry := range entries {
+		named[f.ref[id]] = entry
+	}
+	cfg := f.s.Config()
+	cfg.AccountsInUse = map[string]policy.AccountsInUse{"claude": {Accounts: named, WhenUsedUp: whenUsedUp}}
+	f.s.SetConfig(cfg)
+}
+
+// Only an account that is on pays by itself, and only after every account that may serve on its
+// included quota, one that takes over among them. The rule lets the request past the front door.
+func TestOnlyAnAccountThatIsOnPays(t *testing.T) {
+	on := policy.AccountUse{InUse: true}
+	for _, tc := range []struct {
+		name       string
+		used       []float64 // of a, b and c; all used up for nil
+		whenUsedUp string
+		entries    map[string]policy.AccountUse
+		want       string // "" for a stop
+		permission string
+		stopsFirst bool // before a pick
+	}{
+		{name: "on", whenUsedUp: "stop", entries: map[string]policy.AccountUse{"a": on, "b": {}, "c": on}, want: "c", permission: ExtraUsageAutomatic},
+		{name: "on, with others", whenUsedUp: "others", entries: map[string]policy.AccountUse{"a": on, "b": {}, "c": on}, want: "c", permission: ExtraUsageAutomatic},
+		{name: "off", whenUsedUp: "stop", entries: map[string]policy.AccountUse{"a": on, "b": on, "c": {}}, stopsFirst: true},
+		{name: "new", whenUsedUp: "stop", entries: map[string]policy.AccountUse{"a": on, "b": {}}, stopsFirst: true},
+		{name: "lent", whenUsedUp: "stop", entries: map[string]policy.AccountUse{"a": on, "b": {}, "c": {UsedUntil: "2026-10-05T12:00:00Z"}}, stopsFirst: true},
+		{name: "taking over", whenUsedUp: "others", entries: map[string]policy.AccountUse{"a": on, "b": {}, "c": {}}, stopsFirst: true},
+		{name: "another takes over first", used: []float64{100, 10, 100}, whenUsedUp: "others",
+			entries: map[string]policy.AccountUse{"a": on, "b": {}, "c": on}, want: "b", permission: ExtraUsageUnavailable},
+		{name: "another in use comes first", used: []float64{100, 10, 100}, whenUsedUp: "stop",
+			entries: map[string]policy.AccountUse{"a": {}, "b": on, "c": on}, want: "b", permission: ExtraUsageUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newExtraFix(t, tc.used...)
+			f.rules(f.rule("c", xOpus))
+			f.chooses(tc.whenUsedUp, tc.entries)
+			d, _ := f.turn(abc, nil)
+			if tc.want == "" {
+				if d.Outcome != OutcomeStop || d.AuthID != "" || !d.Stop.Qualified {
+					t.Fatalf("%+v", d)
+				}
+			} else if d.AuthID != tc.want || d.ExtraUsagePermission != tc.permission {
+				t.Fatalf("%s %s, want %s %s", d.AuthID, d.ExtraUsagePermission, tc.want, tc.permission)
+			}
+			door := f.s.Intercept(InterceptInput{Session: "s2", TraceID: "door", Format: "claude", Model: xOpus, RequestedModel: xOpus, RequestID: "door"})
+			if door.Terminate != tc.stopsFirst {
+				t.Fatalf("the front door: %+v", door)
+			}
+		})
+	}
+	t.Run("a proxy whose picks carry no request id cannot pay, so the front door stops", func(t *testing.T) {
+		f := newExtraFix(t)
+		f.rules(f.rule("c", xOpus))
+		f.chooses("stop", map[string]policy.AccountUse{"a": on, "b": {}, "c": on})
+		in := InterceptInput{Session: "s2", TraceID: "door", Format: "claude", Model: xOpus, RequestedModel: xOpus}
+		if f.s.Intercept(in).Terminate {
+			t.Fatal("stopped before any pick told which proxy it is")
+		}
+		if r := f.s.Pick(PickInput{Provider: "claude", Model: xOpus, Canonical: "claude:s2", Candidates: abc}); !r.Reject || r.Status != 400 {
+			t.Fatalf("%+v", r)
+		}
+		if !f.s.Intercept(in).Terminate {
+			t.Fatal("not stopped")
+		}
+	})
+	t.Run("a session on a payer that is switched off", func(t *testing.T) {
+		f := newExtraFix(t)
+		f.rules(f.rule("c", xOpus))
+		d, id := f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageAutomatic, "")
+		f.serve(id, "c")
+		f.chooses("stop", map[string]policy.AccountUse{"a": on, "b": on, "c": {}})
+		if d, _ := f.turn(abc, nil); d.Outcome != OutcomeStop {
+			t.Fatalf("%+v", d)
+		}
+	})
+}

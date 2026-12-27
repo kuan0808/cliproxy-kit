@@ -2,8 +2,12 @@ package core
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // stopOf is the stop reason the model snapshot's preview and a band's snapshot give a new session
@@ -479,4 +483,238 @@ func TestRecoveryTimelineThroughPreflight(t *testing.T) {
 	if failures != 6 {
 		t.Fatalf("%d of six failures remain in history", failures)
 	}
+}
+
+// Every sentence a request that no account in use can take is stopped with, its cause, its time and
+// how it is answered. The front door, the pick, the page and the quota line say the same.
+func TestStopsOfTheChoice(t *testing.T) {
+	const change = " Change it on the Quota Pilot page, Settings."
+	five := func(f *chosen) time.Time { return f.start.Add(3 * time.Hour) }
+	week := func(id string) func(*chosen) time.Time {
+		return func(f *chosen) time.Time { return f.start.Add(weekResets[id]) }
+	}
+	disable := func(f *chosen, ids ...string) {
+		for _, id := range ids {
+			f.change(id, func(c *CredInfo) { c.Disabled = true })
+		}
+	}
+	for _, tc := range []struct {
+		name    string
+		on      string // the accounts in use; "" for none
+		others  bool
+		model   string // opus for ""
+		adjust  func(*chosen)
+		code    string
+		account string
+		back    func(*chosen) time.Time
+		reason  string
+		pick    bool // decided at the pick alone, and answered with 503
+	}{
+		{name: "one, 5 hours empty", on: "a", adjust: func(f *chosen) { f.left("a", 0) }, code: RankUsedUp, account: "a", back: five,
+			reason: "Claude has stopped. Only a••• is used, and its 5-hour quota is used up until Oct 4, 15:00 UTC."},
+		{name: "one, week empty", on: "a", adjust: func(f *chosen) { f.leftOf("a", .5, 0) }, code: RankUsedUp, account: "a", back: week("a"),
+			reason: "Claude has stopped. Only a••• is used, and its weekly quota is used up until Oct 8, 16:00 UTC."},
+		{name: "one, both empty: the later one counts", on: "a", adjust: func(f *chosen) { f.leftOf("a", 0, 0) }, code: RankUsedUp, account: "a", back: week("a"),
+			reason: "Claude has stopped. Only a••• is used, and its weekly quota is used up until Oct 8, 16:00 UTC."},
+		{name: "two, all empty", on: "ab", adjust: func(f *chosen) { f.leftOf("a", .5, 0); f.left("b", 0) }, code: RankUsedUp, account: "b", back: five,
+			reason: "Claude has stopped. The 2 accounts in use are used up. b••• is back first, Oct 4, 15:00 UTC."},
+		{name: "two, one signed out", on: "ab", adjust: func(f *chosen) { f.refused("a", 401); f.left("b", 0) }, code: RankUsedUp, account: "b", back: five,
+			reason: "Claude has stopped. None of the 2 accounts in use can serve now. b••• is back first, Oct 4, 15:00 UTC."},
+		{name: "empty for one model", on: "a", model: fable, adjust: func(f *chosen) { fableLeft(f.State, f.c, "a", 0) }, code: RankUsedUp, account: "a",
+			back:   func(f *chosen) time.Time { return f.start.Add(72 * time.Hour) },
+			reason: "Fable 5.2 has stopped. Only a••• is used, and its weekly Fable quota is used up until Oct 7, 12:00 UTC."},
+		{name: "reset not known", on: "a", adjust: func(f *chosen) {
+			clear(f.creds["a"].Windows)
+			clear(f.creds["a"].tracks)
+			f.ReadUsage("a", "claude", []byte(`{"five_hour":{"utilization":100},"seven_day":{"utilization":10}}`), f.c.t.Add(time.Second))
+			f.c.add(time.Second)
+		}, code: RankUsedUp, account: "a", reason: "Claude has stopped. Only a••• is used, and its 5-hour quota is used up. Check again later."},
+		{name: "signed out", on: "a", adjust: func(f *chosen) { f.refused("a", 401) }, code: StopSignedOut, account: "a",
+			reason: "Claude has stopped. a••• is signed out. Sign it in again on the proxy."},
+		{name: "signed out before disabled", on: "ab", adjust: func(f *chosen) { disable(f, "a"); f.refused("b", 401) }, code: StopSignedOut, account: "b",
+			reason: "Claude has stopped. b••• is signed out. Sign it in again on the proxy."},
+		{name: "disabled", on: "a", adjust: func(f *chosen) { disable(f, "a") }, code: DecisionDisabled, account: "a",
+			reason: "Claude has stopped. a••• is off on the proxy."},
+		{name: "removed", on: "a", adjust: func(f *chosen) { f.remove("a") }, code: StopRemoved, account: "a",
+			reason: "Claude has stopped. a••• is no longer on the proxy."},
+		{name: "nobody", code: StopAccountsOff, reason: "Claude has stopped. All its accounts are off."},
+		{name: "nobody until a time", code: StopAccountsOff, account: "b", back: func(f *chosen) time.Time { return f.start.Add(20*time.Hour + 30*time.Second) },
+			adjust: func(f *chosen) {
+				f.use("claude", "stop", map[string]policy.AccountUse{"a": {}, "c": {BackAt: f.start.Add(30 * time.Hour).Format(time.RFC3339)},
+					"b": {BackAt: f.start.Add(20*time.Hour + 30*time.Second).Format(time.RFC3339)}})
+			}, reason: "Claude has stopped. All its accounts are off. b••• is back Oct 5, 08:01 UTC."},
+		{name: "others, everybody empty: the new one is not counted", on: "a", others: true, adjust: func(f *chosen) {
+			f.left("a", 0)
+			f.leftOf("b", .5, 0)
+			f.leftOf("c", .5, 0)
+		}, code: RankUsedUp, account: "a", back: five, reason: "Claude has stopped. The 3 accounts in use are used up. a••• is back first, Oct 4, 15:00 UTC."},
+		{name: "the proxy holds it back", on: "a", adjust: func(f *chosen) {
+			f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(3*time.Minute) })
+		}, code: StopCooling, account: "a", back: func(f *chosen) time.Time { return f.start.Add(3 * time.Minute) }, pick: true,
+			reason: "Claude has stopped. The proxy holds a••• back until Oct 4, 12:03 UTC."},
+		{name: "a rate limit", on: "a", adjust: func(f *chosen) { f.refused("a", 429) }, code: StopRateLimited, account: "a", pick: true,
+			reason: "Claude has stopped. The proxy holds a••• back for a short time. Send the message again later."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChosen(t)
+			whenUsedUp := map[bool]string{false: "stop", true: "others"}[tc.others]
+			f.only(whenUsedUp, strings.Split(tc.on, "")...)
+			if tc.adjust != nil {
+				tc.adjust(f)
+			}
+			model := tc.model
+			if model == "" {
+				model = opus
+			}
+			want := StopReason{Code: tc.code, Reason: "quota-pilot: " + tc.reason + change, Provider: "claude", Model: model, Account: tc.account, Qualified: true}
+			if tc.back != nil {
+				want.RetryAt = tc.back(f)
+			}
+			same := func(where string, got *StopReason, want StopReason) {
+				t.Helper()
+				if got == nil || *got != want {
+					t.Errorf("%s says\n%+v, want\n%+v", where, got, want)
+				}
+			}
+			// The proxy offers what is not in use, and of the rest what is only used up.
+			var offer []Candidate
+			for _, c := range fourOffered {
+				if code := f.heldAs(c.ID, model); !strings.Contains(tc.on, c.ID) || code == RankUsedUp {
+					offer = append(offer, c)
+				}
+			}
+			for _, session := range []string{"claude:s1", ""} {
+				d := f.decide(session, model, offer...)
+				same("the pick", d.Stop, want)
+				if status := map[bool]int{false: 400, true: 503}[tc.pick]; d.status != status || !d.RetryAt.Equal(want.RetryAt) {
+					t.Errorf("answered with %d, again at %v", d.status, d.RetryAt)
+				}
+			}
+			door := f.Intercept(InterceptInput{Session: "s1", TraceID: "t1", Format: "claude", Model: model, RequestedModel: model})
+			if tc.pick != !door.Terminate || !tc.pick && (door.Message != want.Reason || door.StopCode != tc.code) {
+				t.Errorf("the front door: %+v", door)
+			}
+			same("the page", f.BuildForModel("claude", model, "").Preview.Stop, want)
+			want.Account = opaqueID(tc.account)
+			same("the quota line", f.BuildForBand("", model, "").Stop, want)
+		})
+	}
+}
+
+// What the front door lets through while a provider is limited.
+func TestTheFrontDoorLetsThrough(t *testing.T) {
+	stopped := func(f *chosen, model string) bool {
+		return f.Intercept(InterceptInput{Session: "s1", TraceID: "t", Format: "claude", Model: model, RequestedModel: model}).Terminate
+	}
+	empty := func(whenUsedUp string) *chosen {
+		f := newChosen(t)
+		f.only(whenUsedUp, "a")
+		f.left("a", 0)
+		return f
+	}
+	if f := empty("stop"); !stopped(f, opus) || stopped(f, "team-opus") || stopped(f, astra) {
+		t.Error("only Claude's own models stop; an alias is the pick's to decide")
+	}
+	if f := empty("others"); stopped(f, opus) {
+		t.Error("stopped although others take over")
+	}
+	f := empty("stop")
+	f.SetConfig(Config{})
+	if stopped(f, opus) {
+		t.Error("stopped without a choice")
+	}
+	f = empty("stop")
+	f.reg = append(slices.Clone(f.reg), Registered{ID: "g", Provider: "antigravity", Models: []string{opus}})
+	f.UpdateRegistry(f.reg)
+	if stopped(f, opus) || !stopped(f, sonnet) {
+		t.Error("a model that another provider serves too is the pick's to decide")
+	}
+}
+
+// A stop ends by itself: when the reset comes, when a reading shows it came early, when a back_at
+// comes, and once what proves it is too old to count. What stops it is read again once a minute.
+func TestAStopOfTheChoiceEnds(t *testing.T) {
+	in := InterceptInput{Session: "s1", TraceID: "t", Format: "claude", Model: opus, RequestedModel: opus}
+	stopped := func(f *chosen, want bool, step string) {
+		t.Helper()
+		if got := f.Intercept(in).Terminate; got != want {
+			t.Fatalf("%s: stopped %v", step, got)
+		}
+		if d := f.decide("claude:s1", opus, fourOffered...); (d.Outcome == OutcomeStop) != want {
+			t.Fatalf("%s: %+v", step, d)
+		}
+	}
+	empty := func() *chosen {
+		f := newChosen(t)
+		f.c.add(time.Minute)
+		f.left("a", 0)
+		f.only("stop", "a")
+		stopped(f, true, "used up")
+		return f
+	}
+	pickIn := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: fourOffered}
+	t.Run("the reset comes", func(t *testing.T) {
+		f := empty()
+		for f.c.t.Before(f.fiveReset) {
+			f.left("a", 0)
+			stopped(f, true, f.c.t.String())
+			f.c.add(10 * time.Minute)
+		}
+		stopped(f, false, "at the reset")
+	})
+	t.Run("an early reset", func(t *testing.T) {
+		f := empty()
+		if f.NeedsStopRead(in) || f.NeedsQuotaRead(pickIn) {
+			t.Fatal("read again at once")
+		}
+		f.c.add(time.Minute)
+		if !f.NeedsStopRead(in) || !f.NeedsQuotaRead(pickIn) {
+			t.Fatal("not read again after a minute")
+		}
+		f.left("a", 0)
+		if f.NeedsStopRead(in) || f.NeedsQuotaRead(pickIn) {
+			t.Fatal("read again right after a reading")
+		}
+		f.c.add(time.Minute)
+		f.left("a", 1)
+		stopped(f, false, "read as full")
+	})
+	t.Run("the readings fail", func(t *testing.T) {
+		f := empty()
+		f.c.add(f.cfg.staleAfter() + time.Second)
+		stopped(f, false, "read too long ago")
+	})
+	t.Run("a back_at comes", func(t *testing.T) {
+		f := newChosen(t)
+		f.use("claude", "stop", map[string]policy.AccountUse{"a": {BackAt: f.c.t.Add(time.Hour).Format(time.RFC3339)}, "b": {}, "c": {}})
+		stopped(f, true, "all off")
+		if f.NeedsStopRead(in) || f.NeedsQuotaRead(pickIn) {
+			t.Fatal("no reading ends it")
+		}
+		f.c.add(time.Hour)
+		stopped(f, false, "a is back")
+	})
+	t.Run("signed in again", func(t *testing.T) {
+		f := newChosen(t)
+		f.only("stop", "a")
+		f.refused("a", 401)
+		if !f.Intercept(in).Terminate {
+			t.Fatal("not stopped")
+		}
+		f.c.add(time.Minute)
+		f.ReadUsage("a", "claude", claudeUsage(Window{Kind: KindFiveHour, Remaining: .5, ResetAt: f.fiveReset}), f.c.t)
+		stopped(f, false, "read again")
+	})
+	t.Run("without a choice nothing is read again", func(t *testing.T) {
+		f := empty()
+		f.SetConfig(Config{})
+		f.left("a", 0)
+		f.left("b", 0)
+		f.left("c", 0)
+		f.left("d", 0)
+		f.c.add(10 * time.Minute)
+		if f.NeedsStopRead(in) || f.NeedsQuotaRead(pickIn) {
+			t.Fatal("read again")
+		}
+	})
 }
