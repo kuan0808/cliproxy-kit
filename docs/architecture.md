@@ -1318,8 +1318,7 @@ in place, or the defaults on startup, and suspends payer preferences until a val
 
 `accounts_in_use` says which accounts of Claude and Codex may be used
 ([ADR-0021](adr/0021-accounts-in-use.md)). The rules live in
-[accounts.go](../plugin/core/accounts.go). It is stored, checked and answered there. Picks do not
-follow it yet.
+[accounts.go](../plugin/core/accounts.go), and [every pick follows them](#the-accounts-a-pick-may-use).
 
 ```yaml
 policy:
@@ -1345,11 +1344,13 @@ entry of another shape is `invalid_value`, another provider `unsupported_provide
 
 1. An account is in use at a moment when `in_use` is true, `used_until` lies ahead, or `back_at` has
    come. The clock decides each time it is asked, and nothing is written when a time passes.
-2. A provider is limited while an account its entry names is not in use, an account the proxy no
-   longer holds included. With no entry, or with every named account in use, it is not limited.
-3. While it is limited, an account the entry does not name, or whose identity was never verified, is
-   new. It waits, and `when_used_up: others` does not bring it in either.
-4. While it is not limited, a new account is used at once.
+2. While the entry holds an account with `in_use: false`, an account it does not name, or whose
+   identity was never verified, is new. It waits until the owner turns it on, also after the
+   `back_at` of the others has come: a time brings back only the account it names.
+   `when_used_up: others` does not bring a new one in either.
+3. With no such account in the entry, or with no entry, a new account is used at once.
+4. A provider is limited while an account its entry names is not in use, one the proxy no longer
+   holds included, or while a new one waits. Otherwise every account is used, as without a choice.
 
 Sign-ins to one account share its reference, so one entry answers for all of them. The state file
 keeps the reference and masked label last verified for each credential. They survive a restart, a

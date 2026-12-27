@@ -17,7 +17,7 @@ func usedAccounts(entries map[string]policy.AccountUse) policy.AccountsInUse {
 }
 
 // Each row of the shared table is one moment: what the choice says of a named account, one it does not
-// name and one without a reference, and whether the provider is limited then. Settings holds its own
+// name and one without a reference, and whether a named one is not in use then. Settings holds its own
 // answer, for the moment between a press and the plugin's, to the same table
 // (ui/tests/accountChoice.test.ts).
 func TestWhichAccountsAreInUse(t *testing.T) {
@@ -50,11 +50,11 @@ func TestWhichAccountsAreInUse(t *testing.T) {
 			t.Errorf("%s: the account that is on is %+v", tc.Name, got)
 		}
 		newcomer := Standing{Use: UseOn}
-		if tc.Limited {
+		if !tc.Entry.InUse { // also after its time has come
 			newcomer.Use = UseNew
 		}
 		for _, reference := range []string{"acc_unnamed", ""} {
-			if got := standingAt(choice, reference, tc.At); got != newcomer || got.InUse() == tc.Limited {
+			if got := standingAt(choice, reference, tc.At); got != newcomer {
 				t.Errorf("%s: an account the choice does not name (%q) is %+v, want %+v", tc.Name, reference, got, newcomer)
 			}
 			choice.WhenUsedUp = "others" // which never brings a new account in
@@ -96,9 +96,50 @@ func TestTheChoiceOfAccountsAtTheState(t *testing.T) {
 		t.Error("limited is not the provider's own")
 	}
 	c.add(time.Hour)
-	check("the hour passed", all)
+	check("the hour passed: the new one still waits", map[string]bool{"a": true, "b": true, "b-again": true})
+	if !s.limitedLocked("claude", c.t) {
+		t.Error("a waiting account does not limit the provider")
+	}
+	delete(s.creds, "unverified")
+	if s.limitedLocked("claude", c.t) {
+		t.Error("limited with every account in use")
+	}
 	choose(map[string]policy.AccountUse{refA: {InUse: true}, "acc_gone": {}})
 	check("only a chosen, the other account gone", map[string]bool{"a": true})
+}
+
+// A time that comes brings back only the account it names. One signed in meanwhile waits until the
+// owner turns it on, and the next new one waits again; "use all" ends the waiting.
+func TestANewAccountWaitsUntilItIsTurnedOn(t *testing.T) {
+	const friday = "2026-12-25T08:00:00Z"
+	c := &clock{t: time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)}
+	s := New("boot", c.now)
+	ids := map[string]string{"a": "acc_a", "b": "acc_b", "new": "acc_new", "newer": "acc_newer"}
+	for id, ref := range ids {
+		s.credLocked(id, "claude")
+		s.identities[id] = Identity{Reference: ref}
+	}
+	check := func(step string, want map[string]string) {
+		t.Helper()
+		for id := range ids {
+			if got := s.standingLocked("claude", id, c.t).Use; got != want[id] {
+				t.Errorf("%s: %s is %s, want %s", step, id, got, want[id])
+			}
+		}
+	}
+	entries := map[string]policy.AccountUse{"acc_a": {InUse: true}, "acc_b": {BackAt: friday}}
+	choose := func() {
+		s.SetConfig(Config{AccountsInUse: map[string]policy.AccountsInUse{"claude": usedAccounts(entries)}})
+	}
+	choose()
+	check("off until Friday", map[string]string{"a": UseOn, "b": UseOff, "new": UseNew, "newer": UseNew})
+	c.add(48 * time.Hour)
+	check("Friday passed", map[string]string{"a": UseOn, "b": UseOn, "new": UseNew, "newer": UseNew})
+	entries["acc_new"] = policy.AccountUse{InUse: true}
+	choose()
+	check("turned on", map[string]string{"a": UseOn, "b": UseOn, "new": UseOn, "newer": UseNew})
+	s.SetConfig(Config{})
+	check("use all", map[string]string{"a": UseOn, "b": UseOn, "new": UseOn, "newer": UseOn})
 }
 
 // The choice knows an account by the reference last verified for its credential: through a restart

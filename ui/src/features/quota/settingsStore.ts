@@ -313,7 +313,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     let conflicts = 0;
     while (flight || !same(state.policy!, filed)) {
       set({ writing: true });
-      if (!flight && opens(filed, state.policy!, now())) {
+      if (!flight && opens(filed, state.policy!)) {
         const snapshot = await quotaPilotApi.getSnapshot(true).catch(() => null);
         if (closed) return;
         if (snapshot) see(snapshot);

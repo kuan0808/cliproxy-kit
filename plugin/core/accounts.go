@@ -15,7 +15,7 @@ const (
 	UseOn   = "on"   // it is used
 	UseLent = "lent" // it is used until its used_until, then it is off again
 	UseOff  = "off"  // it is not used for now
-	UseNew  = "new"  // the choice does not name it while another account is off, so it waits
+	UseNew  = "new"  // the choice, which leaves one out, does not name it: it waits to be turned on
 )
 
 // Standing is one of the uses above, and the time the entry sets for it: the back_at of one that is
@@ -48,8 +48,8 @@ func choiceTime(text string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// limitedAt says whether a provider is limited at t: an account its choice names is not in use then.
-// An account the proxy no longer holds counts, as the owner chose without it.
+// limitedAt says whether an account the choice names is not in use at t. One the proxy no longer
+// holds counts, as the owner chose without it.
 func limitedAt(choice policy.AccountsInUse, t time.Time) bool {
 	for _, entry := range choice.Accounts {
 		if !entryAt(entry, t).InUse() {
@@ -59,22 +59,45 @@ func limitedAt(choice policy.AccountsInUse, t time.Time) bool {
 	return false
 }
 
+// newcomersWait says whether an account the choice does not name waits: while an entry leaves one out,
+// also after its back_at has come. That time brings back the account it names and no other.
+func newcomersWait(choice policy.AccountsInUse) bool {
+	for _, entry := range choice.Accounts {
+		if !entry.InUse {
+			return true
+		}
+	}
+	return false
+}
+
 // standingAt is how a provider's choice sees the account with this reference at t. One it does
-// not name, or that has no reference, is new while the provider is limited and used at once while it
-// is not.
+// not name, or that has no reference, is new while newcomers wait and is used at once otherwise.
 func standingAt(choice policy.AccountsInUse, reference string, t time.Time) Standing {
 	if entry, named := choice.Accounts[reference]; named {
 		return entryAt(entry, t)
 	}
-	if limitedAt(choice, t) {
+	if newcomersWait(choice) {
 		return Standing{Use: UseNew}
 	}
 	return Standing{Use: UseOn}
 }
 
-// limitedLocked says whether an account of the provider is switched off at t.
+// limitedLocked says whether the provider is limited at t: an account its choice names, or one the
+// proxy holds, is not in use then.
 func (s *State) limitedLocked(provider string, t time.Time) bool {
-	return limitedAt(s.cfg.AccountsInUse[provider], t)
+	choice := s.cfg.AccountsInUse[provider]
+	if limitedAt(choice, t) {
+		return true
+	}
+	if !newcomersWait(choice) {
+		return false
+	}
+	for id, c := range s.creds {
+		if c.Provider == provider && !s.standingLocked(provider, id, t).InUse() {
+			return true
+		}
+	}
+	return false
 }
 
 // standingLocked is how the provider's choice sees a credential at t. It answers for any id: one the

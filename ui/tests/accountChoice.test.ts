@@ -32,7 +32,7 @@ const takers = (w: World, p: Policy, now = NOW) => letters(choice.takersOf(serve
 
 // The plugin's own table of moments (plugin/core/accounts_test.go), so the page never says anything
 // else than the plugin of who is in use, or until when.
-test.each(moments)('as the plugin has it: $name', ({ entry, at: time, use, until, limited }) => {
+test.each(moments)('as the plugin has it: $name', ({ entry, at: time, use, until }) => {
   const now = Date.parse(time);
   const accounts = { acc_a: { in_use: true }, acc_b: entry } as Record<string, AccountUse>;
   const p: Policy = {
@@ -41,8 +41,10 @@ test.each(moments)('as the plugin has it: $name', ({ entry, at: time, use, until
   };
   const [a, b, c] = abc.accounts;
   const standing = (one: AccountFacts) => choice.standing(p, one, now);
-  expect([a, b, c].map(standing)).toEqual(['on', use as choice.Use, limited ? 'new' : 'on']);
-  expect(standing({ ...c, reference: '' })).toBe(limited ? 'new' : 'on');
+  // One the choice does not name waits, also after the other's time has come.
+  const newcomer = entry.in_use ? 'on' : 'new';
+  expect([a, b, c].map(standing)).toEqual(['on', use as choice.Use, newcomer]);
+  expect(standing({ ...c, reference: '' })).toBe(newcomer);
   const ends = until ? Date.parse(until) : null;
   if (use !== 'lent') expect(choice.backAt(p, b, now)).toBe(ends);
   expect(choice.lentUntil(p, b, now)).toBe(use === 'lent' ? ends : null);
@@ -263,6 +265,19 @@ describe('who is in use', () => {
     expect(uses(later)!.acc_d).toEqual({ in_use: true });
   });
 
+  test("it still waits when the other's time has come, until he turns it on", () => {
+    const p = without('b');
+    p.accounts_in_use!.claude!.accounts.acc_b = { in_use: false, back_at: '2026-12-23T20:00:00Z' };
+    expect(takers(d, p)).toBe('abc');
+    expect(choice.standing(p, d.accounts[3], NOW)).toBe('new');
+    // Tidying the time away with another press does not start it.
+    expect(uses(choice.setWhenUsedUp(d, p, 'claude', 'stop', NOW))!.acc_d).toEqual({ in_use: false });
+    expect(takers(d, choice.turnOn(d, p, 'acc_d', NOW))).toBe('abcd');
+    // "Use all" is a change, although everyone it names is used already.
+    expect(choice.sameChoice(abc, p, choice.everyOne(p, 'claude'), NOW)).toBe(false);
+    expect(takers(d, choice.everyOne(p, 'claude'))).toBe('abcd');
+  });
+
   test('no press on another account starts one that waits: with nobody left off, it is off', () => {
     const w = worldWith([account('a', SPENT), account('b'), account('d'), account('e')]);
     const p = without('b', 'stop', 'ab');
@@ -276,7 +291,13 @@ describe('who is in use', () => {
       ...waits,
     });
     const lent = choice.lend(w, p, ['acc_b'], TONIGHT, NOW);
-    expect(uses(lent)).toMatchObject(waits);
+    // Lent still leaves it out, so the new ones wait unnamed.
+    expect(w.accounts.map((one) => choice.standing(lent, one, NOW))).toEqual([
+      'on',
+      'lent',
+      'new',
+      'new',
+    ]);
     expect(takers(w, lent)).toBe('b');
     const gone = without('x', 'stop', 'ax');
     expect(uses(choice.forget(w, gone, 'acc_x', NOW))).toEqual({

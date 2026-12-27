@@ -15,8 +15,10 @@ write, one collision check and one undo for both.
 
 - A time counts by itself. Every question compares the clock, so nothing is written when it passes
   and nothing is missed while the computer sleeps.
-- While an account is off, one the choice does not name waits, because the owner chose without it.
-  With no account off, a new one is used at once, as before.
+- While the choice leaves an account out, one it does not name waits until the owner turns it on,
+  because the owner chose without it. The time that brings the other back does not start it: quota
+  the owner has not agreed to is never used. With no account left out, a new one is used at once, as
+  before.
 - The choice names accounts by [reference](../architecture.md#serving-accounts). The plugin keeps the
   reference last verified for each credential in its saved state. Without it, the first seconds after
   a start, before the first identity read, could not tell which account is off.

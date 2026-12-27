@@ -197,19 +197,22 @@ export const accountOf = (w: World, p: Policy, reference: string): AccountFacts 
 const past = (time: string | undefined, now: number) => !!time && Date.parse(time) <= now;
 const usedAt = (use: AccountUse, now: number) =>
   use.in_use || past(use.back_at, now) || (!!use.used_until && !past(use.used_until, now));
-/** While a named account is not in use, one the entry does not name is new and waits. */
-const limited = (p: Policy, provider: Provider, now: number) =>
-  Object.values(entryOf(p, provider)?.accounts ?? {}).some((use) => !usedAt(use, now));
+/**
+ * While an entry leaves an account out, one the choice does not name is new and waits, also after the
+ * other's time has come: a time brings back only the account it names.
+ */
+const newcomersWait = (p: Policy, provider: Provider) =>
+  Object.values(entryOf(p, provider)?.accounts ?? {}).some((use) => !use.in_use);
 
-/** Somebody is off under `from`, and under `to` nobody of that provider is: a new one would start. */
-export const opens = (from: Policy, to: Policy, now: number) =>
-  PROVIDERS.some((provider) => limited(from, provider, now) && !limited(to, provider, now));
+/** A new account waits under `from`, and under `to` it does not: it would start. */
+export const opens = (from: Policy, to: Policy) =>
+  PROVIDERS.some((provider) => newcomersWait(from, provider) && !newcomersWait(to, provider));
 
 /** `lent`: off, but in use until a time all the same. */
 export type Use = 'on' | 'lent' | 'off' | 'new';
 export function standing(p: Policy, a: AccountFacts, now: number): Use {
   const use = a.reference ? entryOf(p, a.provider)?.accounts[a.reference] : undefined;
-  if (!use) return limited(p, a.provider, now) ? 'new' : 'on';
+  if (!use) return newcomersWait(p, a.provider) ? 'new' : 'on';
   if (use.in_use || past(use.back_at, now)) return 'on';
   return usedAt(use, now) ? 'lent' : 'off';
 }
@@ -451,7 +454,7 @@ function entry(w: World, p: Policy, provider: Provider, now: number): AccountsIn
       tidyUse(use, now),
     ])
   );
-  if (!limited(p, provider, now))
+  if (!newcomersWait(p, provider))
     for (const a of accountsOf(w, p, provider))
       if (a.reference && a.cannot?.why !== 'removed') accounts[a.reference] ??= ON;
   return { accounts, when_used_up: whenUsedUp(p, provider) };
@@ -481,7 +484,7 @@ function putUses(
   waits = (a: AccountFacts) => standing(p, a, now) === 'new'
 ): Policy {
   const after = put(p, provider, next);
-  if (limited(after, provider, now)) return after;
+  if (newcomersWait(after, provider)) return after;
   const all = accountsOf(w, p, provider).filter((a) => a.reference && a.cannot?.why !== 'removed');
   const waiting = all.filter((a) => !next.accounts[a.reference] && waits(a));
   if (!waiting.length) return after;
@@ -561,7 +564,7 @@ export const setWhenUsedUp = (
   provider: Provider,
   rule: WhenUsedUp,
   now: number
-): Policy => put(p, provider, { ...entry(w, p, provider, now), when_used_up: rule });
+): Policy => putUses(w, p, provider, { ...entry(w, p, provider, now), when_used_up: rule }, now);
 
 /**
  * These take over until a time and are off again after it. Without a known time nothing would end
@@ -668,7 +671,7 @@ export function laidOut(
 
 // ---------- two policies ----------
 
-/** One form for one meaning: what has passed, what is empty and what an order cannot say is out. */
+/** One form for who is used and how: what has passed, what is empty and what an order cannot say is out. */
 function meaning(w: World, p: Policy, now: number): PolicyInput {
   let next = p;
   for (const provider of PROVIDERS) {
@@ -682,9 +685,11 @@ function meaning(w: World, p: Policy, now: number): PolicyInput {
     claude_extra_usage: rules.sort().map((rule) => JSON.parse(rule) as PayerRule),
   });
 }
-/** Both mean the same now. */
+/** Both mean the same now, for a new account too. */
 export const sameChoice = (w: World, a: Policy, b: Policy, now: number) =>
-  a === b || samePolicy(meaning(w, a, now), meaning(w, b, now));
+  a === b ||
+  (PROVIDERS.every((provider) => newcomersWait(a, provider) === newcomersWait(b, provider)) &&
+    samePolicy(meaning(w, a, now), meaning(w, b, now)));
 
 /**
  * The provider that a change would stop, null for none. Work that goes on because somebody pays

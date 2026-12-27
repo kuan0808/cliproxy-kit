@@ -98,8 +98,8 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 
 #### Accounts in use
 
-`accounts_in_use` keeps your choice of accounts for `claude` and `codex`. This version stores and
-checks it. Picks do not follow it yet. List each account by its reference from the Ledger:
+`accounts_in_use` keeps your choice of accounts for `claude` and `codex`. List each account by its
+reference from the Ledger:
 
 ```yaml
 policy:
@@ -115,7 +115,9 @@ policy:
 
 - `in_use: false` keeps an account off until you turn it on. With `back_at` it comes back by itself.
   With `used_until` it is used until then, and is off afterwards.
-- While one listed account is off, an account that is not listed waits.
+- While the list holds an entry with `in_use: false`, an account that is not listed is new and waits
+  until you turn it on. It also waits after the time of that entry has come: `back_at` brings back
+  only the account it stands beside. With no such entry, a new account is used at once.
 - `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
   `others` to use the ones that are off until one is back.
 - Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
