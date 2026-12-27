@@ -5,7 +5,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { DESK, fmtDuration, fmtTokens } from './logic'
-import { cells, duration, linesOf } from './copy'
+import { cells, clausesOf, duration, linesOf } from './copy'
 import { compactBand } from './compact'
 import type { BarOf } from './pane'
 import { cacheCaption, foldedAct, usedFigure, usedPercent, meterCaption, type Act, type BandInput, type Do, type Facts, type Meter, type Row } from './view'
@@ -165,7 +165,9 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   // Beside a mark a card has its share of the row, less about 10 columns: the mark, the gap after
   // it, the border and the padding. Words too long for that break only between their parts:
   // Chinese would wrap inside a word.
-  const folded = (text: string, across = per) => linesOf(text.split(' · '), Math.floor((site.bodyColumns - across + 1) / across) - 10)
+  const roomOf = (across: number) => Math.floor((site.bodyColumns - across + 1) / across) - 10
+  const folded = (text: string, across = per) => linesOf(text.split(' · '), roomOf(across)).flatMap(line => clausesOf(line, roomOf(across)))
+  const accountAcross = odd && per !== 3 ? 1 : per
   const card = (key: string, children: RenderChildren[]) => (
     <Box key={key} borderStyle="round" flexGrow={1} width={0} minWidth={0} alignItems="center" gap={2}>
       {children}
@@ -195,8 +197,8 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
       <Box key="who" flexGrow={1} gap={2} alignItems="center">
         <Svg source={avatar(40, f.acct?.cred?.label ?? f.account)} alt={`${t('Account')} ${f.account}`} width={40} height={40} />
         <Box flexDirection="column" minWidth={0} flexGrow={1}>
-          {folded(f.account, odd && per !== 3 ? 1 : per).map((line, n) => <Text key={`account-${n}`} bold>{line}</Text>)}
-          <Text color={MUTED}>{f.note || ' '}</Text>
+          {folded(f.account, accountAcross).map((line, n) => <Text key={`account-${n}`} bold>{line}</Text>)}
+          {clausesOf(f.note || ' ', roomOf(accountAcross)).map((line, n) => <Text key={`note-${n}`} color={MUTED}>{line}</Text>)}
           <Text color={f.route ? DESK.aqua : MUTED}>{model}</Text>
         </Box>
       </Box>
@@ -235,7 +237,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const pool = f.pool
   if (f.proxied) gauges.push(gauge('all', pool?.left != null ? t('Weekly mean') : t('Accounts'),
     ring(40, pool && pool.parts.length ? pool.parts.map(p => ({ fill: p === null ? 0 : 1 - p / 100, color: p === null ? RING.ink : ringTone(p) })) : [{ fill: 0, color: RING.green }]),
-    `${t('Accounts')} · ${pool?.left == null ? t('No reading yet') : `${usedPercent(pool.left)}% ${t('used')}`}`,
+    `${t('Accounts')} · ${pool?.left == null ? pool?.limited ? pool.caption : t('No reading yet') : `${usedPercent(pool.left)}% ${t('used')}`}`,
     pool?.left != null
       ? <Text bold>{usedFigure(pool.left, t)}</Text>
       : <Text bold color={MUTED}>—</Text>,

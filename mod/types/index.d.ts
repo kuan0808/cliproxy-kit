@@ -38,9 +38,20 @@ export type SnapCred = {
   absent?: string[]
   /** The sign-in this one counts under in the band. */
   same_as?: string
+  /**
+   * How the choice of accounts sees it, and when that ends by itself: `on`, `lent` and `filling` are
+   * in use, `off` and `new` are not. A plugin before 0.6.1 sends neither.
+   */
+  use?: 'on' | 'off' | 'new' | 'lent' | 'filling' | (string & {})
+  use_until?: string
 }
 
-export type SnapProvider = { health: string; credentials: SnapCred[] }
+export type SnapProvider = {
+  health: string
+  credentials: SnapCred[]
+  /** How many of its accounts are in use, while one is not. */
+  choice?: { limited: boolean; when_used_up?: string; in_use: number; total: number }
+}
 
 export type SnapTokens = {
   input: number
@@ -154,18 +165,23 @@ export type Snap = {
   expected?: Record<string, string>
   /** Why the next request for the band's model cannot be served as asked now (C3), when one applies. */
   stop?: SnapStop
+  /** Every account is used only because the choice of accounts could not be read. */
+  accounts_unread?: boolean
 }
 
 /**
  * A C3 stop reason, by its code; `reason` is the plugin's English sentence for a code the band does
- * not know. `qualified` is true only where the request would stop before it is sent, which no path is.
+ * not know. While `qualified` is false it is advice only: the request still goes where the order sends
+ * it. True means that the choice of accounts stops the request before anything is sent.
  */
 export type SnapStop = {
-  code: 'all_resting' | 'mixed' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | (string & {})
+  code: 'all_resting' | 'mixed' | 'retry_unknown' | 'rate_limited' | 'unserved' | 'cooling' | 'signed_out' | 'accounts_off' | (string & {})
   reason: string
   provider?: string
   model: string
   retry_at?: string
+  /** The account `retry_at` belongs to, or the only one in use. */
+  account?: string
   qualified: boolean
   /** How many accounts each cause holds, with `mixed` only. */
   counts?: { resting?: number; cooling?: number; rate_limited?: number; used_up?: number; reset_unknown?: number }

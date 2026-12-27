@@ -27,6 +27,10 @@ import {
   pickAlert,
   pooled,
   cannotTake,
+  choiceText,
+  inUse,
+  notUsed,
+  standing,
   missingText,
   providerOfModel,
   switchTargets,
@@ -39,6 +43,7 @@ import {
   currentModel,
 } from '../hooks/logic'
 import { windowName, type Locale } from '../hooks/copy'
+import { localDeadline } from '../hooks/wording'
 import { windowNames } from './window-names'
 import type { CacheInfo, Pending, Snap, SnapCred, SnapProvider } from '../types'
 
@@ -492,6 +497,69 @@ describe('accounts', () => {
     expect(cannotTake(k, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
     expect(cannotTake(view.credentials[1]!, 'claude-opus-5-5', NOW)).toBe('k••• unavailable')
     expect(cannotTake({ ...k, disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
+    // One that is off says so first: its quota coming back does not turn it on.
+    const until = iso(76 * H)
+    expect(cannotTake({ ...k, use: 'off' }, 'claude-opus-5-5', NOW)).toBe('k••• not used for now')
+    expect(cannotTake({ ...k, use: 'off', use_until: until }, 'claude-opus-5-5', NOW)).toBe(`k••• not used for now, back ${localDeadline(Date.parse(until), NOW, 'en')}`)
+    expect(cannotTake({ ...k, use: 'off', disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
+    expect(cannotTake({ ...k, use: 'new' }, 'claude-opus-5-5', NOW)).toBe('k••• new, not used yet')
+    expect(cannotTake({ ...k, use: 'filling' }, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
+  })
+
+  test('an account is in use by the four values that say so, or by none', () => {
+    const d = SNAP.providers.claude!.credentials[0]!
+    for (const [use, used] of [[undefined, true], ['on', true], ['lent', true], ['filling', true], ['off', false], ['new', false], ['another day', false]] as const) {
+      expect(inUse({ ...d, use }), String(use)).toBe(used)
+      expect(notUsed({ ...d, use }, NOW) === '', String(use)).toBe(used)
+    }
+    // A time that has passed is not said.
+    expect(notUsed({ ...d, use: 'off', use_until: iso(-H) }, NOW)).toBe('not used for now')
+    expect(notUsed({ ...d, use: 'another day' }, NOW)).toBe('not used for now')
+  })
+
+  test('the weekly mean and the count are of the accounts in use', () => {
+    const [d, k] = SNAP.providers.claude!.credentials
+    const view = (uses: (string | undefined)[], in_use: number, limited = true): SnapProvider => ({
+      health: 'healthy', choice: { limited, when_used_up: 'stop', in_use, total: 3 },
+      credentials: [{ ...d!, plan: 'Pro' }, { ...k!, plan: 'Pro' }, { ...k!, id: 'claude-m', label: 'm•••', plan: 'Pro' }].map((c, i) => ({ ...c, use: uses[i] })),
+    })
+    for (const third of ['off', 'new'] as const) {
+      expect(weekly(view(['on', 'on', third], 2)), third).toEqual({ left: 75.5, parts: [58, 93], stale: false })
+      expect(choiceText(view(['on', 'on', third], 2)), third).toBe('2 of 3 accounts in use')
+    }
+    for (const second of ['lent', 'filling'] as const) expect(weekly(view(['on', second, 'off'], 2)).parts, second).toEqual([58, 93])
+    expect(weekly(view(['on', 'off', 'off'], 1))).toEqual({ left: 58, parts: [58], stale: false })
+    expect(choiceText(view(['on', 'off', 'off'], 1))).toBe('Only d••• is used')
+    expect(weekly(view(['off', 'new', 'off'], 0))).toEqual({ left: null, parts: [], stale: false })
+    expect(choiceText(view(['off', 'new', 'off'], 0))).toBe('0 of 3 accounts in use')
+    expect(choiceText(view([undefined, undefined, undefined], 3, false))).toBe('')
+    expect(choiceText(SNAP.providers.claude!)).toBe('')
+  })
+
+  test('two sign-ins of one account hold one seat, whichever is in use', () => {
+    const [d, k] = SNAP.providers.claude!.credentials
+    const parts = (...uses: string[]) => weekly({
+      health: 'healthy',
+      credentials: [d!, { ...k!, same_as: d!.id }, { ...k!, id: 'claude-m', same_as: d!.id }].map((c, i) => ({ ...c, plan: 'Pro', use: uses[i] })),
+    }).parts
+    expect(parts('on', 'on', 'on')).toEqual([58])
+    expect(parts('off', 'on', 'on')).toEqual([93])
+    expect(parts('off', 'off', 'on')).toEqual([93])
+    expect(parts('off', 'off', 'off')).toEqual([])
+  })
+
+  test('an account that is off is not left out of a session it still serves', () => {
+    const d = SNAP.providers.claude!.credentials[0]!
+    const view: SnapProvider = { health: 'healthy', credentials: [d], choice: { limited: true, when_used_up: 'fill_in', in_use: 1, total: 2 } }
+    const says = (use: string, blocked?: string[]) => standing(view, { ...d, use }, NOW, 'en', blocked && { blocked })
+    expect(says('off')).toEqual({ out: true, text: 'not used for now' })
+    expect(says('off', [d.id])).toEqual({ out: true, text: 'not used for now' })
+    expect(says('off', [])).toEqual({ out: false, text: 'taking over for now' })
+    // A new one never takes over.
+    expect(says('new', [])).toEqual({ out: true, text: 'new, not used yet' })
+    expect(says('filling', [])).toEqual({ out: false, text: 'taking over for now' })
+    expect(says('on', [])).toEqual({ out: false, text: '' })
+    expect(standing({ ...view, choice: undefined }, { ...d, use: 'lent' }, NOW)).toEqual({ out: false, text: '' })
   })
 
   test('a meter without a reading says whether the account has no such window', async () => {
@@ -508,6 +576,22 @@ describe('accounts', () => {
     expect(parseSnap('{"schema_version":1,"sequence":1}')).toBe(null)
     expect(parseSnap(JSON.stringify({ ...SNAP, providers: { claude: { health: 'healthy' } } }))).toBe(null)
     expect(parseSnap('{not json')).toBe(null)
+    // A field of the choice of the wrong type is left out, and the rest shows.
+    const [d, k] = SNAP.providers.claude!.credentials
+    const read = (choice: unknown, use: unknown, use_until: unknown, unread: unknown, account: unknown) => {
+      const snap = parseSnap(JSON.stringify({
+        ...SNAP, accounts_unread: unread, stop: { code: 'used_up', reason: '', provider: 'claude', model: 'claude-opus-5-5', qualified: true, account },
+        providers: { claude: { health: 'healthy', choice, credentials: [{ ...d, use, use_until }, k] } },
+      }))!
+      const { claude } = snap.providers
+      return [claude!.choice, claude!.credentials[0]!.use, claude!.credentials[0]!.use_until, snap.accounts_unread, snap.stop!.account, claude!.credentials.length]
+    }
+    const choice = { limited: true, when_used_up: 'stop', in_use: 1, total: 2 }
+    expect(read(choice, 'off', iso(H), true, 'claude-d')).toEqual([choice, 'off', iso(H), true, 'claude-d', 2])
+    expect(read('two', 1, 'Friday', 'yes', 7)).toEqual([undefined, undefined, undefined, undefined, undefined, 2])
+    for (const wrong of [null, [], { ...choice, limited: 'yes' }, { ...choice, in_use: -1 }, { ...choice, in_use: 3 }, { ...choice, total: '2' }, { limited: true }]) {
+      expect(read(wrong, null, 5, 1, null), JSON.stringify(wrong)).toEqual([undefined, undefined, undefined, undefined, undefined, 2])
+    }
   })
 
   test('a repository is named by its git remote, the same on every device', async () => {

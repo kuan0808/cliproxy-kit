@@ -5,10 +5,14 @@ python3 scripts/test_quota_session.py
 
 Nothing of this machine is read and no proxy is reached: each run has an environment of its own,
 with a made-up key and session."""
+import ast
 import datetime
+import importlib.util
 import json
+import math
 import os
 import pty
+import re
 import select
 import signal
 import subprocess
@@ -243,6 +247,121 @@ for s, line in cases:
     check(f"quota-session switch {C} --session '{SESSION}'" in out, f'switch hint: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], f'one read, no command: {seen}')
     check(KEY not in out + err, 'the key never shows')
+
+
+
+# The choice of accounts (docs/band.md): which are in use, which are left out and until when, and why
+# nothing is sent. Every line of it is the band's.
+def on_clock(seconds):
+    """A time so far from now as it is said: up to the minute, with the day when it is another."""
+    at = datetime.datetime.fromtimestamp(math.ceil((time.time() + seconds) / 60) * 60)
+    return at.strftime('%H:%M' if at.date() == datetime.date.today() else '%Y-%m-%d %H:%M')
+
+
+def chosen(uses=('on', 'on', 'off'), in_use=2, blocked=(C,), until=None, on=A, stop=None, limited=True, **session):
+    d = json.loads(json.dumps(doc(on=on, stop=stop)))
+    d['pool']['claude']['choice'] = {'limited': limited, 'when_used_up': 'stop', 'in_use': in_use, 'total': 3}
+    for c, use in zip(d['pool']['claude']['credentials'], uses):
+        c['use'] = use
+        if until and use == 'off':
+            c['use_until'] = until
+    d['session'].update(blocked=list(blocked), **session)
+    return d
+
+
+def shown(d, **env):
+    answers[BASE + 'session'] = (200, d)
+    code, out, err = run('show', '--session', SESSION, env={**ENV, **env})
+    check(code == 0 and not err, f'show: {code} {err!r}')
+    return out.splitlines()
+
+
+before = shown(doc())
+check(shown(chosen(('on', 'on', 'on'), 3, (), limited=False)) == before, 'nobody left out reads as before')
+lines = shown(chosen())
+check(lines[:2] == before[:2] and lines[2] == '2 of 3 accounts in use' and lines[3:] == [l for l in before[2:] if C not in l],
+      f'one left out: {lines}')
+check(shown(chosen(('on', 'off', 'new'), 1, (B, C)))[2] == 'Only a••• is used', 'the only one')
+check(shown(chosen(('off', 'off', 'new'), 0, (A, B, C)))[2] == '0 of 3 accounts in use', 'nobody')
+FAR = 52 * 3600
+leaving = dict(on=C, switch_imminent=True, switch_reason='not in use', next_auth_id=A)
+back = on_clock(FAR)
+check(f'c••• · not used for now, back {back} · Likely next a•••' in shown(chosen(until=iso(FAR), **leaving)), f'on the one left out until {back}')
+check('c••• · not used for now · Likely next a•••' in shown(chosen(**leaving)), 'on the one left out')
+check('c••• · new, not used yet · Likely next a•••' in shown(chosen(('on', 'on', 'new'), **leaving)), 'on a new one')
+# One that is off and rests says that it is off; the plugin lets it serve one model for the others, and then it rests.
+resting = chosen(**leaving)
+resting['pool']['claude']['credentials'][2]['rest'] = {'until': iso(245), 'moments': 2}
+check('c••• · not used for now · Likely next a•••' in shown(resting), 'off before resting')
+resting['session']['blocked'] = []
+check('c••• · resting · back in 4m · Likely next a•••' in shown(resting), 'resting while it serves')
+# Who can be switched to is the plugin's answer; one that fills in says so.
+targets = [l.strip().split(' · quota-session switch ')[0] for l in shown(chosen(('on', 'lent', 'filling'), 3, ())) if 'quota-session switch' in l]
+check(targets == ['b••• · taking over for now', 'c••• · taking over for now'], f'taking over: {targets}')
+targets = [l for l in shown(chosen(('on', 'on', 'off'), 2, ())) if 'quota-session switch' in l]
+check(len(targets) == 2 and targets[1].startswith('  c••• · taking over for now · '), f'off, and serving this model: {targets}')
+code, out, _ = (answers.update({BASE + 'session': (200, chosen())}), run('switch', C, '--session', SESSION, tty_answer=b'y\n'))[1]
+check(code == 1 and len(seen) == 1 and '[y/N]' not in out, f'no switch to one left out: {out!r}')
+
+CHANGE = ' · Change it in Quota Pilot, Settings'
+SOON = iso(170)
+soon = on_clock(170)
+for s, line in [
+    (stop('used_up', qualified=True, account=A, retry_at=SOON), f'a••• · Quota used up · Earliest retry {soon}'),
+    (stop('used_up', qualified=True), 'Quota used up'),
+    (stop('retry_unknown', qualified=True, account=A), 'a••• · Quota used up · Reset time unknown'),
+    (stop('cooling', qualified=True, account=A, retry_at=SOON), f'a••• · Proxy cooldown · Earliest retry {soon}'),
+    (stop('rate_limited', qualified=True, account=A, retry_at=iso(-5)), 'a••• · Rate limited'),
+    (stop('disabled', qualified=True, account=A), 'a••• · Check account settings'),
+    (stop('signed_out', qualified=True, account=A), 'a••• · Signed out · Sign in again on the proxy'),
+    (stop('unserved', qualified=True), 'Model unavailable · choose another'),
+    (stop('accounts_off', qualified=True, account=C, retry_at=SOON), f'All accounts are off · c••• back {soon}'),
+    (stop('accounts_off', qualified=True), 'All accounts are off'),
+    (stop('accounts_off', qualified=True, retry_at=SOON), f'All accounts are off · Earliest retry {soon}'),
+    (stop('later', qualified=True, account=A), ''),
+]:
+    lines = shown(chosen(('on', 'off', 'off'), 1, (B, C), stop=s))
+    expected = ('Stopped: ' + line if line else 'Stopped') + CHANGE
+    check(expected in lines, f'{expected!r} not in {lines}')
+    check('may still start' not in str(lines) and 'Check again' not in str(lines), f'nothing is sent: {lines}')
+
+unread = doc()
+unread['accounts_unread'] = True
+said = 'Your choice of accounts could not be read. Every account is used.'
+check([l for l in shown(unread) if l not in before] == [said], 'the choice could not be read')
+
+# A field of the choice of the wrong type is refused, as every other.
+for where, key, wrong in [
+    *(('account', 'use', v) for v in (1, None, [])), *(('account', 'use_until', v) for v in ('Friday', 5, None)),
+    *(('choice', None, v) for v in ('two', None, [])), *(('choice', 'limited', v) for v in (1, None)),
+    *(('choice', 'in_use', v) for v in ('2', True, -1, 4)), ('choice', 'total', None),
+    ('doc', 'accounts_unread', 'yes'), ('stop', 'account', 5), ('stop', 'qualified', 'true'),
+]:
+    bad = chosen(stop=stop('used_up', qualified=True, account=A))
+    provider = bad['pool']['claude']
+    if key is None:
+        provider['choice'] = wrong
+    else:
+        {'account': provider['credentials'][2], 'choice': provider['choice'], 'doc': bad, 'stop': bad['stop']}[where][key] = wrong
+    answers[BASE + 'session'] = (200, bad)
+    code, out, err = run('show', '--session', SESSION)
+    check(code == 3 and not out and 'Traceback' not in err, f'{where} {key} {wrong!r}: {code} {out!r} {err!r}')
+
+# Words said here and in the band are the same in every language.
+spec = importlib.util.spec_from_file_location('quota_session', SCRIPT)
+qs = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qs)
+QUOTED = r"""('(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+band = {}
+with open(os.path.join(os.path.dirname(os.path.dirname(SCRIPT)), 'mod', 'hooks', 'copy.ts')) as f:
+    for row in re.finditer(rf'^  {QUOTED}: \[{QUOTED}, {QUOTED}, {QUOTED}\],', f.read(), re.M):
+        en, *others = map(ast.literal_eval, row.groups())
+        band[en] = tuple(others)
+for key in ('not_used', 'not_used_until', 'new_account', 'taking_over', 'in_use', 'only_one', 'stopped', 'stopped_by',
+            'signed_out', 'sign_in_again', 'accounts_off', 'back_at', 'change_it', 'accounts_unread', 'disabled_account'):
+    check(qs.COPY[key][0] in band, f'{key} is not in the band')
+for key, (en, *others) in qs.COPY.items():
+    check(band.get(en, tuple(others)) == tuple(others), f'{key}: {others} here, {band.get(en)} in the band')
 
 # The session resource already decided the limiting window. No account in
 # the ordinary pool below supplies that figure. No client command is needed.

@@ -2,13 +2,16 @@
 // short form of the live, move, retry and fallback rows, which tests/wording-cases.ts checks. The
 // other languages come from the shared catalog in copy.ts.
 import { translate, duration, type Locale, type Translate } from './copy'
-import type { BandError, SnapCause, SnapStop, SnapSwitch } from '../types'
+import type { BandError, SnapCause, SnapCred, SnapStop, SnapSwitch } from '../types'
 
 const MIN = 60_000
 const DAY = 24 * 60 * MIN
 
-/** A row's words: in full, and as a whole in fewer, for a band too narrow for them. */
-export type Words = { text: string; short?: string }
+/**
+ * A row's words: in full, and as a whole in fewer, for a band too narrow for them. `detail` is said
+ * behind the full words alone, so a narrow band leaves it out first.
+ */
+export type Words = { text: string; short?: string; detail?: string }
 
 export function localizedCause(cause: SnapCause, locale: Locale) {
   const t = translate(locale)
@@ -179,15 +182,15 @@ function before(c: SnapCause): string {
   return c.kind === 'overloaded' ? 'a busy service' : c.kind === 'server' ? 'a server error' : 'a failure'
 }
 
-// Advice only. A read cannot prove the outcome of a later request.
+// Advice only, unless the stop is qualified. A read cannot prove the outcome of a later request.
 const causes = {
   resting: 'resting', cooling: 'Proxy cooldown', rate_limited: 'Rate limited',
   used_up: 'Quota used up', reset_unknown: 'Reset time unknown',
 } as const
 
-/** When a stop's retry comes on the local clock: "14:20", or "Dec 22, 14:20" on another day. */
-function localDeadline(at: number, now: number, locale: Locale) {
-  // Up to the whole minute, as every retry time is said: never a minute before the deadline.
+/** A time to come on the local clock: "14:20", or "Dec 22, 14:20" on another day; '' for one that has passed. */
+export function localDeadline(at: number, now: number, locale: Locale) {
+  // Up to the whole minute, as every such time is said: never a minute before the deadline.
   const d = new Date(Math.ceil(at / 60_000) * 60_000)
   const day = d.toDateString() === new Date(now).toDateString()
   return at > now ? d.toLocaleTimeString(locale, {
@@ -196,11 +199,49 @@ function localDeadline(at: number, now: number, locale: Locale) {
   }) : ''
 }
 
+/** The causes a mixed stop counts: "Rate limited × 2". */
+const countedCauses = (counts: NonNullable<SnapStop['counts']>, t: Translate) => (Object.keys(causes) as (keyof typeof causes)[])
+  .filter(k => counts[k]).map(k => `${t(causes[k])} × ${counts[k]}`)
+
+/**
+ * A stop before anything is sent: the account, the cause and the time, each while it is known, and
+ * where to change it. None of today's advice, which speaks of a request that may still start.
+ */
+function stoppedWords(stop: SnapStop, now: number, locale: Locale, accounts: readonly SnapCred[]): Words {
+  const t = translate(locale)
+  const time = localDeadline(Date.parse(stop.retry_at ?? ''), now, locale)
+  const label = accounts.find(c => c.id === stop.account)?.label ?? ''
+  const retry = time && t('Earliest retry {0}', time)
+  const cause = (): string[] => {
+    switch (stop.code) {
+      case 'rate_limited':
+      case 'cooling':
+      case 'used_up': return [t(causes[stop.code as keyof typeof causes])]
+      case 'retry_unknown': return [t('Quota used up'), t('Reset time unknown')]
+      case 'disabled': return [t('Check account settings')]
+      case 'unserved': return [t('Model unavailable · choose another')]
+      case 'signed_out': return [t('Signed out'), t('Sign in again on the proxy')]
+      case 'no_offer': return [t('No account ready')]
+      case 'all_resting': return [t('No account ready'), t('resting')]
+      case 'mixed': return [t('No account ready'), ...countedCauses(stop.counts ?? {}, t)]
+    }
+    return []
+  }
+  const parts = stop.code === 'accounts_off'
+    ? [t('All accounts are off'), label && time ? t('{0} back {1}', label, time) : retry]
+    : cause().length ? [label, ...cause(), retry] : []
+  const said = parts.filter(Boolean).join(' · ')
+  const text = said ? t('Stopped: {0}', said) : t('Stopped')
+  return { text, short: text, detail: t('Change it in Quota Pilot, Settings') }
+}
+
 /**
  * A C3 stop reason, as the band and quota-session say it, with the earliest retry while it is
- * known and ahead. Null for a code the band does not know.
+ * known and ahead. `accounts` are its provider's, to name one. Null for a code the band does not
+ * know, unless the stop is qualified.
  */
-export function stopWords(stop: SnapStop, now: number, locale: Locale = 'en'): Words | null {
+export function stopWords(stop: SnapStop, now: number, locale: Locale = 'en', accounts: readonly SnapCred[] = []): Words | null {
+  if (stop.qualified === true) return stoppedWords(stop, now, locale, accounts)
   const t = translate(locale)
   const time = localDeadline(Date.parse(stop.retry_at ?? ''), now, locale)
   const retry = time ? t('Earliest retry {0}', time) : t('Check again before starting')
@@ -209,9 +250,7 @@ export function stopWords(stop: SnapStop, now: number, locale: Locale = 'en'): W
     case 'all_resting': return advice(t('All resting · may still start'))
     case 'mixed': {
       const counts = stop.counts ?? {}
-      const parts = (Object.keys(causes) as (keyof typeof causes)[])
-        .filter(k => counts[k]).map(k => `${t(causes[k])} × ${counts[k]}`)
-      return advice([counts.resting ? t('None ready · may still start') : t('No account ready'), ...parts].join(' · '))
+      return advice([counts.resting ? t('None ready · may still start') : t('No account ready'), ...countedCauses(counts, t)].join(' · '))
     }
     case 'rate_limited':
     case 'cooling':

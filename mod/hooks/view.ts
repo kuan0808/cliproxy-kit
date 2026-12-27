@@ -11,6 +11,7 @@ import {
   bandErrorText,
   cacheState,
   cannotTake,
+  choiceText,
   coldConfirmed,
   coldTurn,
   countedIn,
@@ -36,6 +37,7 @@ import {
   savedRouteFor,
   sessionAccount,
   shortModel,
+  standing,
   switchTargets,
   turnCost,
   untilIso,
@@ -87,6 +89,8 @@ export type Row = {
   tone: 'ask' | 'warn' | 'info'
   title: string
   detail: string
+  /** The detail is an aside: drawn dim behind the title, and left out of a row too narrow for it. */
+  aside?: boolean
   /** Keep all disclosure text and controls on narrow surfaces. */
   wrap?: boolean
   /** The detail in fewer words, for a row too narrow for it. */
@@ -161,7 +165,8 @@ export type Facts = {
     cost: { cold: number; warm: number } | null
     tokens: number
   }
-  pool: { left: number | null; parts: (number | null)[]; stale: boolean; caption: string } | null
+  /** `limited`: an account is left out, which the caption then says. */
+  pool: { left: number | null; parts: (number | null)[]; stale: boolean; caption: string; limited: boolean } | null
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
   extra?: Row | null
@@ -256,9 +261,10 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const likely = sess.proxied && !acct?.session.auth_id ? likelyAccount(snap, acct?.provider ?? providerOfModel(sess.model)) : null
   if (acct?.cred) {
     account = acct.cred.label
-    // The plan only: a move is told once, by a row above the band. While the account rests, when
-    // it is tried again.
-    note = restText(acct.cred, now, sess.clientLocale) || planLabel(acct.provider, acct.cred.plan)
+    // The plan only: a move is told once, by a row above the band. While the account is left out,
+    // that and until when; while it rests, when it is tried again.
+    const left = standing(acct.view, acct.cred, now, sess.clientLocale, acct.session)
+    note = (left.out && left.text) || restText(acct.cred, now, sess.clientLocale) || planLabel(acct.provider, acct.cred.plan)
   } else if (likely) {
     account = `${t('expected')} ${likely.cred.label}`
     note = planLabel(likely.provider, likely.cred.plan)
@@ -314,6 +320,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const poolView = sess.proxied ? acct?.view ?? snap?.providers[providerOfModel(sess.model)] : undefined
   const all = poolView && poolView.credentials.length ? pooled(poolView) : null
   if (all && bandError) all.stale = true
+  // How many are in use, while one is left out. A reading that is missing says why there is no mean.
+  const chosen = all && poolView && all.parts.every(p => p !== null) ? choiceText(poolView, sess.clientLocale) : ''
 
   const cs = cold ? { state: 'cold' as const, leftMs: 0, frac: 0 } : cacheState(cache, now)
 
@@ -365,7 +373,10 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     quota,
     ctx,
     cache: { ...cs, rate: hitRate(cache), cold, cost, tokens: cache.prompt },
-    pool: all && poolView ? { ...all, caption: [t('Weekly'), `${all.parts.filter(x => x !== null).length}/${all.parts.length}`, all.stale ? t('stale') : ''].filter(Boolean).join(' · ') } : null,
+    pool: all ? {
+      ...all, limited: chosen !== '',
+      caption: [...(chosen ? [chosen] : [t('Weekly'), `${all.parts.filter(x => x !== null).length}/${all.parts.length}`]), all.stale ? t('stale') : ''].filter(Boolean).join(' · '),
+    } : null,
     controls: {
       switch: canSwitch
         ? { key: 'switch', label: hasOther ? t('switch account') : t('change model'),
@@ -497,8 +508,8 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
   if (alert && alert.action !== 'dismiss') {
     const acts = alert.action === 'handoff' ? handoff : []
     const unverified = alert.stop && acct?.session.owner_unverified
-    const detail = unverified ? offerWords(i.sess).unverified : ''
-    return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
+    const detail = [alert.detail, unverified ? offerWords(i.sess).unverified : ''].filter(Boolean).join(' · ')
+    return { key: 'alert', tone: alert.level, title: alert.text, detail, aside: Boolean(alert.detail) || undefined, short: alert.short, acts, wrap: unverified || undefined }
   }
   const reminder = acct?.session.reminder
   const dismissed = ui.dismissedReminders ?? []
@@ -521,6 +532,11 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
         : W.coldTurn(cold.why, rewriteText(cold.tokens, c.cost), rewriteBrief(cold.tokens, c.cost))),
       acts: handoff, close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
     }
+  }
+  // The last of them, with nothing to dismiss it: the others pass, this one holds until it is put right.
+  if (i.sess.proxied && snap?.accounts_unread) {
+    const title = t('Your choice of accounts could not be read. Every account is used.')
+    return { key: 'alert', tone: 'warn', title, detail: '', short: title.split(/[，。.]\s*/).filter(Boolean).join(' · '), acts: [] }
   }
   return null
 }
