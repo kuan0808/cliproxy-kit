@@ -354,6 +354,12 @@ export const sameRule = (a: PayerRule, b: PayerRule) =>
   a.mode === b.mode &&
   a.payer_scope === b.payer_scope;
 
+/** The settings as one client key meets them: a rule for another key never pays for it. */
+export const forClient = (p: Policy, client: string): Policy => ({
+  ...p,
+  claude_extra_usage: payerRules(p).filter((rule) => rule.payer_scope === client),
+});
+
 /** Why an account does not pay, whatever was allowed before. */
 export type Unpaid = 'off' | 'lent' | 'disabled' | 'login' | 'gone' | 'spent';
 export function unpaidOf(w: World, p: Policy, reference: string, now: number): Unpaid | null {

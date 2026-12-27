@@ -80,13 +80,14 @@ export function pathsOf(w: World, p: Policy, fresh = ''): Path[] {
   return keys.sort((a, b) => place(a) - place(b) || (a < b ? -1 : 1)).map((key) => pathOf(p, key));
 }
 
-/** The served models that have no path yet. */
+/** The served models that have no path yet and can get one: a pattern's steps, or a first step. */
 export const withoutPath = (w: World, p: Policy, fresh = '') => {
   const shown = pathsOf(w, p, fresh).map((path) => path.key);
+  const can = (path: Path) => path.steps.length > 0 || freeSteps(w, path).length > 0;
   return PROVIDERS.flatMap((provider) =>
     w.models[provider]
       .map((model) => ({ provider, model, key: keyOf(provider, model) }))
-      .filter(({ key }) => !shown.includes(key))
+      .filter(({ key }) => !shown.includes(key) && can(pathOf(p, key)))
   );
 };
 

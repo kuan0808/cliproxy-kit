@@ -23,6 +23,7 @@ import {
   clientGone,
   clientTimes,
   extraIsOld,
+  extraText,
   inPayOrder,
   judge,
   MOST_RULES,
@@ -65,22 +66,16 @@ export function ExtraUsage(props: Props) {
   const [last, setLast] = useState<PayerRule[]>([]);
   useArrival(
     goto,
-    goto?.part === 'extra',
+    goto?.part === 'extra' && !!policy && !!schema?.options.claude_extra_usage,
     () => show(box.current?.querySelector<HTMLElement>('h2')),
     onArrive
   );
   if (!policy || !schema?.options.claude_extra_usage) return null;
 
-  const refused = !!schema.active.rejection;
   const rules = world ? inPayOrder(world, policy) : allowed(policy);
   const can = (rule: PayerRule) =>
     !!world && !clientGone(clients, rule) && pays(world, policy, rule, now);
   const claude = !world || accountsOf(world, policy, 'claude').length > 0;
-  const title = refused
-    ? t('quota_settings.payer_suspended')
-    : rules.length
-      ? say(!world || rules.some(can) ? 'extra_on_say' : 'extra_asleep')
-      : say(claude ? 'extra_none' : 'extra_nobody');
   const times = clientTimes(v, clients);
   const scopes = new Set(rules.map((rule) => rule.payer_scope));
   const scope = (rule: PayerRule) =>
@@ -107,7 +102,7 @@ export function ExtraUsage(props: Props) {
         <h2 id="extra" tabIndex={-1}>
           {say('extra')}
         </h2>
-        <p>{title}</p>
+        <p>{extraText(v, { ...state, policy }, clients, now)}</p>
         {(rules.length > 0 || (claude && world)) && (
           <Switch
             on={rules.length > 0}
@@ -423,17 +418,17 @@ function verdictText(
       return `${why}${v.say('stop')}${then}`;
     }
     case 'ready': {
-      const { next, was } = verdict;
-      const payer = when === 'automatic' ? payersOf(w, next, model, now)[0] : null;
+      const { own, was } = verdict;
+      const payer = when === 'automatic' ? payersOf(w, own, model, now)[0] : null;
       const before = was
         ? say('extra_was', { account: name, model: modelName(model), mode: say(`extra_${was}`) })
         : '';
       const will = say(`extra_say_${when}`, {
-        account: payer ? v.label(accountOf(w, next, payer.account_reference)) : name,
+        account: payer ? v.label(accountOf(w, own, payer.account_reference)) : name,
         model: modelName(model),
-        else: elseText(v, w, next, model, now),
+        else: elseText(v, w, own, model, now),
       });
-      return `${before}${will}${when === 'automatic' ? turnText(v, w, next, model, now) : ''}`;
+      return `${before}${will}${when === 'automatic' ? turnText(v, w, own, model, now) : ''}`;
     }
   }
   return '';

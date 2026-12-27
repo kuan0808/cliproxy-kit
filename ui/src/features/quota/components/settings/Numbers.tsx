@@ -35,11 +35,12 @@ export function Numbers({ store, snapshot, now, goto, onArrive }: PartProps) {
   const say = (key: string) => t(`quota_rules.${key}`);
   const box = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<{ row: RowKey; field?: string; el: HTMLElement } | null>(null);
+  const { policy, schema } = state;
   const part = goto?.part;
   const mine = !!part && (ROW_KEYS as string[]).includes(part);
   useArrival(
     goto,
-    mine,
+    mine && !!policy && !!schema,
     () => {
       const el = box.current?.querySelector<HTMLElement>(`[data-part="${part}"] button`);
       if (!el) return;
@@ -56,7 +57,6 @@ export function Numbers({ store, snapshot, now, goto, onArrive }: PartProps) {
     },
     onArrive
   );
-  const { policy, schema } = state;
   if (!policy || !schema) return null;
   const ready = { ...state, policy, schema };
   return (

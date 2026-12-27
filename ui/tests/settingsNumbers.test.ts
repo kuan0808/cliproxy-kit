@@ -3,6 +3,7 @@ import { mount, withDom } from './setup/dom';
 import { afterEach, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { act, createElement } from 'react';
 import type { Policy } from '@/features/quota/accountChoice';
+import { ExtraUsage } from '@/features/quota/components/settings/ExtraUsage';
 import { findsBelow } from '@/features/quota/components/settings/finds';
 import type { Goto } from '@/features/quota/components/settings/goto';
 import { Numbers } from '@/features/quota/components/settings/Numbers';
@@ -12,8 +13,17 @@ import { boundsOf, ROWS, stepNumber, typed } from '@/features/quota/settingsFiel
 import type { SettingsState } from '@/features/quota/settingsStore';
 import { voiceOf } from '@/features/quota/settingsWords';
 import i18n from '@/i18n';
-import { account, FABLE, NOW, OPUS, PLAIN, rule, worldWith } from './fixtures/accountChoice';
-import { deskOf, schemaWith, snapshotWith } from './fixtures/settingsDesk';
+import {
+  account,
+  FABLE,
+  NOW,
+  OPUS,
+  PLAIN,
+  rule,
+  without,
+  worldWith,
+} from './fixtures/accountChoice';
+import { clientsOf, deskOf, schemaWith, snapshotWith } from './fixtures/settingsDesk';
 
 setDefaultTimeout(30_000);
 withDom();
@@ -25,6 +35,7 @@ const MOST = 'recovery.max_rest_minutes';
 const FIVE = 'min_five_hour_left_percent';
 const REMIND = 'transfer.remind_below_percent';
 const POLL = 'idle_poll_minutes';
+const ONE = clientsOf({ last: NOW });
 
 describe('the bounds are the plugin’s own', () => {
   test('every number of the page is a field of its schema', () => {
@@ -123,26 +134,32 @@ describe('on the page', () => {
       goto = null,
       sizes,
       options,
+      state,
     }: {
       at?: string;
       goto?: Goto | null;
       sizes?: Record<string, number>;
       options?: Record<string, boolean>;
+      state?: Partial<SettingsState>;
     } = {}
   ) {
-    const desk = deskOf(p, worldWith([account('a')]), { schema: schemaWith(p, { options }) });
+    const desk = deskOf(p, worldWith([account('a')]), {
+      schema: schemaWith(p, { options }),
+      ...state,
+    });
+    let arrivals = 0;
     page = await mount(
       createElement(Numbers, {
         store: desk.store,
         snapshot: snapshotWith({}, { sizes }),
         now: NOW,
         goto,
-        onArrive: () => {},
+        onArrive: () => arrivals++,
         onGo: () => {},
       })
     );
     if (at) await page.run(() => row(at).querySelector('button')!.click());
-    return desk;
+    return { ...desk, arrived: () => arrivals };
   }
   /**
    * Types it and leaves the field. Under happy-dom React finds no `oninput`, so it reads a change on
@@ -210,14 +227,14 @@ describe('on the page', () => {
     ]);
     expect(input(soon).getAttribute('aria-invalid')).toBeNull();
     for (const [value, why] of [
-      ['-5', 'Out of range'],
-      ['', ''],
-      ['soon', ''],
+      ['-5', 'Out of range. Enter 0 to 60 minutes.'],
+      ['', 'Empty. Enter 0 to 60 minutes.'],
+      ['soon', 'Not a whole number. Enter 0 to 60 minutes.'],
     ]) {
       await type(soon, value);
       expect(input(soon).value).toBe('60');
       expect(input(soon).getAttribute('aria-invalid')).toBe('true');
-      expect(helpOf(soon).length).toBeGreaterThan(why.length);
+      expect(helpOf(soon)).toBe(why);
     }
     expect(changes).toHaveLength(1);
   });
@@ -279,16 +296,61 @@ describe('on the page', () => {
     expect(document.activeElement).toBe(input(MOST));
   });
 
+  test('a link that comes before the settings are read waits for them', async () => {
+    const schema = schemaWith(PLAIN);
+    const { bring, arrived } = await open(PLAIN, {
+      goto: { part: 'fail', field: MOST },
+      state: { policy: null, schema: null },
+    });
+    await wait(20);
+    expect(arrived()).toBe(0);
+    await page!.run(() => bring({ policy: PLAIN, schema }));
+    await wait(60);
+    expect(arrived()).toBe(1);
+    expect(document.activeElement).toBe(input(MOST));
+  });
+
+  test('the search says of extra usage what the part itself says', async () => {
+    const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
+    const w = worldWith([account('a', { extra })]);
+    const paid = (p: Policy) => ({ ...p, claude_extra_usage: [rule('a')] });
+    const rejection = { path: 'policy.idle_poll_minutes', code: 'out_of_range' };
+    for (const [p, more, says] of [
+      [paid(PLAIN), {}, 'The account’s owner pays.'],
+      [paid(without('a')), {}, 'No allowed account pays now.'],
+      [paid(PLAIN), { rejection }, 'Permission suspended. Recheck settings.'],
+      [PLAIN, {}, 'Not used now. Nothing is charged.'],
+    ] as const) {
+      const { store } = deskOf(p, w, { schema: schemaWith(p, more) });
+      const hits = findsBelow(voiceOf(i18n.t, 'en', NOW), store.get(), ONE, NOW);
+      const [hit] = hits.filter(({ to }) => to !== 'help' && to.part === 'extra');
+      page = await mount(
+        createElement(ExtraUsage, {
+          store,
+          snapshot: snapshotWith(),
+          clients: ONE,
+          now: NOW,
+          goto: null,
+          onArrive: () => {},
+          onGo: () => {},
+        })
+      );
+      expect([hit.value, text(document.querySelector('header p'))]).toEqual([says, says]);
+      page.unmount();
+      page = undefined;
+    }
+  });
+
   test('the search knows every number by its name, its help and its unit, and the other parts', () => {
     const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
     const p = { ...PLAIN, claude_extra_usage: [rule('a')] };
     const state = deskOf(p, worldWith([account('a', { extra })])).store.get();
     const v = voiceOf(i18n.t, 'en', NOW);
     const find = (query: string, of: SettingsState = state) =>
-      findsBelow(v, of).filter(({ label, place, more }) =>
+      findsBelow(v, of, ONE, NOW).filter(({ label, place, more }) =>
         searchText(`${label} ${place} ${more}`).includes(searchText(query))
       );
-    const numbers = findsBelow(v, state).filter(
+    const numbers = findsBelow(v, state, ONE, NOW).filter(
       ({ to }) => to !== 'help' && 'field' in to && to.field
     );
     expect(numbers.map(({ to }) => (to as { field: string }).field)).toEqual(PATHS);
@@ -297,7 +359,10 @@ describe('on the page', () => {
       place: 'Accounts that keep failing',
       value: '60\u00a0minutes',
     });
-    expect(find('billing')[0]).toMatchObject({ to: { part: 'extra' }, value: 'a••• pays' });
+    expect(find('billing')[0]).toMatchObject({
+      to: { part: 'extra' },
+      value: 'The account’s owner pays.',
+    });
     expect(find('runs out')[0].to).toEqual({ part: 'models' });
     expect(find('long session')[0].to).toEqual({ part: 'size' });
     expect(find('gemini cli').map((hit) => hit.to)).toEqual(['help']);

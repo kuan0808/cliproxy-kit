@@ -21,21 +21,21 @@ export interface PartProps {
   onGo: (to: Goto) => void;
 }
 
-/** Goes there once the part is on the page. */
-export function useArrival(goto: Goto | null, mine: boolean, go: () => void, done: () => void) {
+/** Goes there once it is `here`: a place of this part, and the part has what it needs to show it. */
+export function useArrival(goto: Goto | null, here: boolean, go: () => void, done: () => void) {
   const act = useRef({ go, done });
   useLayoutEffect(() => {
     act.current = { go, done };
   });
   useEffect(() => {
-    if (!goto || !mine) return;
+    if (!goto || !here) return;
     // Once a layer that is closing has given the focus back.
     const timer = setTimeout(() => {
       act.current.done();
       act.current.go();
     }, 0);
     return () => clearTimeout(timer);
-  }, [goto, mine]);
+  }, [goto, here]);
 }
 
 /** Puts a heading or a row where it is seen, with the focus on it. */

@@ -2,14 +2,29 @@
  * "When a model runs out": what comes instead, drawn as the way it goes and changed right there.
  * What a path holds and what happens at a step is decided in settingsRules.ts.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import claude from '@/assets/icons/claude.svg';
 import codex from '@/assets/icons/codex.svg';
 import { IconChevronDown } from '@/components/ui/icons';
 import type { Target } from '@/types/policy.gen';
-import { accountOf, payersOf, pays, type Policy, type World } from '../../accountChoice';
+import {
+  accountOf,
+  payerRules,
+  payersOf,
+  pays,
+  type Policy,
+  type World,
+} from '../../accountChoice';
 import { useDeck } from '../../hooks/useDeck';
 import type { Clients } from '../../hooks/usePayerSelectors';
 import { still } from '../../motion';
@@ -52,7 +67,7 @@ const asTitle = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 type Open = { what: 'add' | 'codex'; el: HTMLElement } | null;
 
 export function Flow(props: PartProps & { clients: Clients }) {
-  const { store, snapshot, now, goto, onArrive } = props;
+  const { store, snapshot, clients, now, goto, onArrive } = props;
   const { schema, policy, world } = useSettingsState(store);
   const { t } = useTranslation();
   const v = useSay(now);
@@ -61,6 +76,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
   const [open, setOpen] = useState<Open>(null);
   /** A model being added: it counts with its first step, and goes again without one. */
   const [fresh, setFresh] = useState('');
+  const endFresh = useCallback(() => setFresh(''), []);
   const box = useRef<HTMLElement>(null);
 
   const start = (key: string) => {
@@ -77,16 +93,16 @@ export function Flow(props: PartProps & { clients: Clients }) {
   const wanted = goto?.part === 'models' ? goto.model : undefined;
   useArrival(
     goto,
-    goto?.part === 'models',
+    // Whether a model has a path or can get one is known only with the accounts.
+    goto?.part === 'models' && !!policy && (!wanted || !!world),
     () => {
-      const p = store.get().policy;
       const title = box.current?.querySelector<HTMLElement>('h2');
-      if (!p || !wanted) show(title);
-      else {
-        const at = find(wanted) ?? find(pathOf(p, wanted).source);
-        if (at) show(at.querySelector<HTMLElement>('button') ?? title, 'center');
-        else setFresh(wanted);
-      }
+      if (!wanted) return show(title);
+      const path = pathOf(store.get().policy!, wanted);
+      const at = find(wanted) ?? find(path.source);
+      if (at) show(at.querySelector<HTMLElement>('button') ?? title, 'center');
+      else if (freeSteps(store.get().world ?? NOBODY, path).length) setFresh(wanted);
+      else show(title);
     },
     onArrive
   );
@@ -94,6 +110,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
   if (!policy) return null;
   const w = world ?? NOBODY;
   const answers = answersOf(snapshot, schema, w, policy, now);
+  const live = usable(policy, schema, clients);
   const paths = pathsOf(w, policy, fresh);
   const more = withoutPath(w, policy, fresh);
   const { mode } = policy.transfer;
@@ -122,11 +139,12 @@ export function Flow(props: PartProps & { clients: Clients }) {
             {...props}
             path={path}
             policy={policy}
+            live={live}
             world={world}
             refused={!!schema?.active.rejection}
-            states={path.steps.map((step) => stepState(world, policy, path, step, answers, now))}
+            states={path.steps.map((step) => stepState(world, live, path, step, answers, now))}
             fresh={fresh === path.key}
-            onFresh={() => setFresh('')}
+            onFresh={endFresh}
           />
         ))}
         {othersStop(policy) && (
@@ -267,6 +285,7 @@ function Path({
   onGo,
   path,
   policy,
+  live,
   world,
   refused,
   states,
@@ -276,6 +295,8 @@ function Path({
   clients: Clients;
   path: PathOf;
   policy: Policy;
+  /** With the permissions that count now, to ask who pays. */
+  live: Policy;
   world: World | null;
   refused: boolean;
   states: StepState[];
@@ -307,15 +328,12 @@ function Path({
   const w = world ?? NOBODY;
   const extra = allowed(policy).filter((r) => path.provider === 'claude' && r.model === model);
   const gone = extra.filter((rule) => clientGone(clients, rule));
-  const live = usable(policy, clients);
-  const awake =
-    refused || !world
-      ? []
-      : extra.filter((rule) => !gone.includes(rule) && pays(w, policy, rule, now));
+  const counts = payerRules(live);
+  const awake = extra.filter((rule) => counts.includes(rule) && pays(w, policy, rule, now));
   const labels = (rules: { account_reference: string }[]) => [
     ...new Set(rules.map((rule) => v.label(accountOf(w, policy, rule.account_reference)))),
   ];
-  const itself = refused || !world ? [] : labels(payersOf(w, live, model, now));
+  const itself = labels(payersOf(w, live, model, now));
   const asked = labels(awake.filter((rule) => !rule.automatic)).filter((l) => !itself.includes(l));
   const asleep = extra.filter((rule) => !awake.includes(rule) && !gone.includes(rule));
   const why =
@@ -371,9 +389,13 @@ function Path({
       const look = () => {
         calm = scroller.scrollTop === last ? calm + 1 : 0;
         last = scroller.scrollTop;
+        if (calm <= 5 && performance.now() - since <= 1500) {
+          turn = requestAnimationFrame(look);
+          return;
+        }
         const el = more();
-        if (el && (calm > 5 || performance.now() - since > 1500)) setAdding(el);
-        else turn = requestAnimationFrame(look);
+        if (el) setAdding(el);
+        else onFresh();
       };
       look();
     }, 200);
@@ -381,7 +403,7 @@ function Path({
       clearTimeout(timer);
       cancelAnimationFrame(turn);
     };
-  }, [fresh]);
+  }, [fresh, onFresh]);
 
   /** A step or a row that goes takes its focus with it: the next thing on the way has it then. */
   const removed = useRef(-1);

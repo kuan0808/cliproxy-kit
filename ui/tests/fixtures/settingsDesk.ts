@@ -94,5 +94,10 @@ export function deskOf(policy: Policy, world: World | null, more: Partial<Settin
     },
     hush: () => {},
   } as unknown as SettingsStore;
-  return { store, changes, policy: () => state.policy! };
+  /** What a later read brings. */
+  const bring = (next: Partial<SettingsState>) => {
+    state = { ...state, ...next };
+    listeners.forEach((listener) => listener());
+  };
+  return { store, changes, bring, policy: () => state.policy! };
 }

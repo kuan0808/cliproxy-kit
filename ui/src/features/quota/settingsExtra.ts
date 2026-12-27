@@ -5,14 +5,17 @@
  * Pure: no React, no request and no clock of its own.
  */
 
-import type { QuotaPilotSnapshot } from '@/types';
+import type { QuotaPilotPolicySchema, QuotaPilotSnapshot } from '@/types';
 import type { PayerRule } from '@/types/policy.gen';
 import {
   accountOf,
+  accountsOf,
+  forClient,
   payerRules,
   payingNow,
   payMode,
   payOrder,
+  pays,
   queueOf,
   sameRule,
   serving,
@@ -24,6 +27,7 @@ import {
 } from './accountChoice';
 import type { Clients } from './hooks/usePayerSelectors';
 import { orderOf } from './settingsDraft';
+import type { SettingsState } from './settingsStore';
 import type { Voice } from './settingsWords';
 
 export type PayWhen = 'manual' | 'automatic';
@@ -48,12 +52,29 @@ export const stopPaying = (p: Policy, rules: PayerRule[]) =>
 export const clientGone = (clients: Clients, rule: PayerRule) =>
   clients.status === 'read' && !clients.rows.some((row) => row.selector === rule.payer_scope);
 
-/** The policy with the permissions that can still be used, to ask who pays. */
-export const usable = (p: Policy, clients: Clients) =>
+/** The policy with the permissions that count, to ask who pays: none while the file is refused. */
+export const usable = (p: Policy, schema: QuotaPilotPolicySchema | null, clients: Clients) =>
   withRules(
     p,
-    payerRules(p).filter((rule) => !clientGone(clients, rule))
+    schema?.active.rejection ? [] : payerRules(p).filter((rule) => !clientGone(clients, rule))
   );
+
+/** What is true of extra usage now, in one line: under its title, and in the search. */
+export function extraText(
+  { t }: Voice,
+  { schema, policy, world }: SettingsState & { policy: Policy },
+  clients: Clients,
+  now: number
+): string {
+  if (schema?.active.rejection) return t('quota_settings.payer_suspended');
+  if (!allowed(policy).length) {
+    const claude = !world || accountsOf(world, policy, 'claude').length > 0;
+    return t(`quota_rules.${claude ? 'extra_none' : 'extra_nobody'}`);
+  }
+  const live = payerRules(usable(policy, schema, clients));
+  const paid = !world || live.some((rule) => pays(world, policy, rule, now));
+  return t(`quota_rules.${paid ? 'extra_on_say' : 'extra_asleep'}`);
+}
 
 /** The allowed rules in the order the accounts would pay. */
 export function inPayOrder(w: World, p: Policy) {
@@ -101,6 +122,8 @@ export type Verdict =
       kind: 'ready';
       rule: PayerRule;
       next: Policy;
+      /** `next` as this client key meets it, to say who pays. */
+      own: Policy;
       /** What is allowed now, when only the time to pay changes. */
       was: PayWhen | null;
       /** It would start paying at once. */
@@ -144,8 +167,9 @@ export function judge(
   // What the page does not know in a rule stays in it.
   const will = { ...is, ...rule };
   const next = withRules(p, is ? rules.map((r) => (r === is ? will : r)) : [...rules, will]);
-  const atOnce = payingNow(w, usable(next, clients), now).includes(will);
-  return { kind: 'ready', rule: will, next, was, atOnce };
+  const own = forClient(next, client);
+  const atOnce = payingNow(w, own, now).includes(will);
+  return { kind: 'ready', rule: will, next, own, was, atOnce };
 }
 
 /**

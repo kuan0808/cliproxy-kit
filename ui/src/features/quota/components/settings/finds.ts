@@ -1,7 +1,7 @@
 /** What the search of the settings page finds below the accounts, and in Help. */
-import { accountOf, type World } from '../../accountChoice';
+import type { Clients } from '../../hooks/usePayerSelectors';
 import { valueAt } from '../../settingsDraft';
-import { allowed } from '../../settingsExtra';
+import { extraText } from '../../settingsExtra';
 import { amount, fieldKey, ROWS } from '../../settingsFields';
 import type { SettingsState } from '../../settingsStore';
 import type { Voice } from '../../settingsWords';
@@ -22,9 +22,9 @@ const HELP = ['first', 'bars', 'ring', 'drag', 'undo'].map((key) => `how_${key}`
 const RUNS = ['runs', 'runs_1', 'runs_2', 'runs_3', 'runs_4', 'runs_press'];
 const TOOLS = ['local_sub', 't_claude', 't_pool', 'local_codex', 't_gemini', 'find_local'];
 
-export function findsBelow(v: Voice, state: SettingsState): Find[] {
+export function findsBelow(v: Voice, state: SettingsState, clients: Clients, now: number): Find[] {
   const { t, locale } = v;
-  const { policy, schema, world } = state;
+  const { policy, schema } = state;
   const say = (key: string, params: Record<string, unknown> = {}) =>
     t(`quota_rules.${key}`, params);
   const help = (keys: string[]) => keys.map((key) => t(`quota_help.${key}`)).join(' ');
@@ -41,7 +41,7 @@ export function findsBelow(v: Voice, state: SettingsState): Find[] {
           to: { part: 'extra' } as const,
           label: say('extra'),
           place: '',
-          value: world ? payersText(v, world, state) : undefined,
+          value: extraText(v, { ...state, policy }, clients, now),
           more: ['find_extra', 'extra_automatic', 'extra_manual'].map((key) => say(key)).join(' '),
         },
       ]
@@ -76,12 +76,4 @@ export function findsBelow(v: Voice, state: SettingsState): Find[] {
     ...numbers,
     ...always,
   ];
-}
-
-function payersText(v: Voice, w: World, { policy }: SettingsState) {
-  const rules = allowed(policy!);
-  const names = [...new Set(rules.map((r) => v.label(accountOf(w, policy!, r.account_reference))))];
-  return names.length
-    ? v.t('quota_rules.pays', { account: v.list(names), count: names.length })
-    : undefined;
 }

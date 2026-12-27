@@ -75,6 +75,7 @@ const w3 = worldWith(three);
 const extra = (name: string, more: Partial<AccountFacts> = {}) =>
   account(name, { extra: EXTRA, ...more });
 const manual = { manual: true, automatic: false };
+const other = rule('a', { payer_scope: 'sel-ffffffffffffffffffffffff' });
 
 const whenOut = 'When Fable 5.2 runs out';
 type Case = [
@@ -372,6 +373,27 @@ const cases: Case[] = [
     paying(rule('b')),
     paying(rule('b'), rule('a', manual)),
     [`${whenOut}, b••• pays by itself. Press “Prefer”, and a••• pays for the next message only.`],
+  ],
+  [
+    'one pays for one client key, another for another key',
+    [extra('a'), extra('b'), c],
+    paying(other),
+    paying(other, rule('b')),
+    ['When all usable accounts run out of Fable 5.2, b••• pays by itself.'],
+  ],
+  [
+    'one pays when he presses, another by itself for another key',
+    [extra('a'), extra('b'), c],
+    paying(other),
+    paying(other, rule('b', manual)),
+    [`${whenOut}, it stops. Press “Prefer”, and b••• pays for the next message only.`],
+  ],
+  [
+    'one pays from now on for its client key, whoever pays for another key',
+    [extra('a', SPENT), extra('b', SPENT)],
+    paying(other),
+    paying(other, rule('b')),
+    ['b••• pays for Fable 5.2 from now on.'],
   ],
   [
     'one pays from now on',

@@ -19,6 +19,7 @@ import {
   withoutPath,
   withStep,
 } from '@/features/quota/settingsRules';
+import type { SettingsState } from '@/features/quota/settingsStore';
 import i18n from '@/i18n';
 import type { Target } from '@/types/policy.gen';
 import {
@@ -32,7 +33,7 @@ import {
   SPENT,
   worldWith,
 } from './fixtures/accountChoice';
-import { clientsOf, deskOf, schemaWith, snapshotWith } from './fixtures/settingsDesk';
+import { clientsOf, deskOf, OTHER, schemaWith, snapshotWith } from './fixtures/settingsDesk';
 
 setDefaultTimeout(30_000);
 withDom();
@@ -99,6 +100,17 @@ describe('the paths', () => {
     const offered = (fresh?: string) => withoutPath(world(), p, fresh).map(({ model }) => model);
     expect(offered()).toEqual([OPUS, SONNET, ASTRA, SOL]);
     expect(offered(keyOf('claude', OPUS))).toEqual([SONNET, ASTRA, SOL]);
+  });
+
+  test('a model nothing can replace is not offered, unless a pattern has steps for it', () => {
+    const one = { ...world(), models: { claude: [], codex: [ASTRA] } };
+    expect(withoutPath(one, map({}))).toEqual([]);
+    expect(withoutPath(one, map({ 'codex:*': [] }))).toEqual([]);
+    expect(withoutPath(one, map({ 'codex:*': [to(SOL)] })).map(({ model }) => model)).toEqual([
+      ASTRA,
+    ]);
+    const alone = { ...world(), models: { claude: [FABLE], codex: [] } };
+    expect(withoutPath(alone, map({}))).toEqual([]);
   });
 
   test('a model under a pattern starts as its copy, and gives it back', () => {
@@ -252,13 +264,19 @@ describe('on the page', () => {
   async function open(
     p: Policy,
     w: World | null = world(),
-    { goto = null, ...more }: { goto?: Goto | null; rejected?: boolean } = {}
+    {
+      goto = null,
+      state,
+      ...more
+    }: { goto?: Goto | null; rejected?: boolean; state?: Partial<SettingsState> } = {}
   ) {
     const desk = deskOf(p, w, {
       schema: schemaWith(p, {
         rejection: more.rejected ? { path: 'policy.x', code: 'no' } : undefined,
       }),
+      ...state,
     });
+    let arrivals = 0;
     const went: Goto[] = [];
     page = await mount(
       createElement(Flow, {
@@ -267,11 +285,11 @@ describe('on the page', () => {
         clients: clientsOf({ last: NOW }),
         now: NOW,
         goto,
-        onArrive: () => {},
+        onArrive: () => arrivals++,
         onGo: (next: Goto) => went.push(next),
       })
     );
-    return { ...desk, went };
+    return { ...desk, went, arrived: () => arrivals };
   }
 
   test('a path reads from the model to the end', async () => {
@@ -333,6 +351,39 @@ describe('on the page', () => {
     expect(policy().fallback_map).toEqual({ 'claude:*': [to(SONNET)] });
   });
 
+  test('a step is dragged to another place', async () => {
+    const { policy, changes } = await open(map({ [fable]: [to(OPUS), to(ASTRA), to(SOL)] }));
+    const hops = [...path(fable)!.querySelectorAll<HTMLElement>('[data-flip]')];
+    // The test document lays nothing out: each step is 100 wide and stands at its place.
+    const sizes = (el: HTMLElement, all: Record<string, () => number>) =>
+      Object.entries(all).forEach(([name, get]) => Object.defineProperty(el, name, { get }));
+    for (const el of hops) {
+      sizes(el, {
+        offsetWidth: () => 100,
+        offsetLeft: () => (Number(el.style.getPropertyValue('--at')) - 1) * 100,
+      });
+      el.getAnimations = () => [];
+      el.animate = () => ({ cancel() {} }) as Animation;
+    }
+    sizes(hops[0].parentElement!, { clientWidth: () => 300 });
+    let t = 0;
+    const point = (name: string, target: EventTarget, clientX: number) => {
+      const buttons = name === 'pointerup' ? 0 : 1;
+      const more = { bubbles: true, pointerId: 1, pointerType: 'mouse', clientX, buttons };
+      const event = new PointerEvent(name, more);
+      Object.defineProperty(event, 'timeStamp', { value: (t += 1000) });
+      return page!.run(() => void target.dispatchEvent(event));
+    };
+    await point('pointerdown', hops[0].querySelector('[data-step]')!, 50);
+    // Past the middle of the second step, and not past that of the third.
+    await point('pointermove', window, 130);
+    expect(changes).toEqual([]);
+    await point('pointerup', window, 130);
+    expect(policy().fallback_map).toEqual({ [fable]: [to(ASTRA), to(OPUS), to(SOL)] });
+    await wait(700);
+    expect(steps().map((step) => step.slice(0, 8))).toEqual(['gpt-6.3-', 'Opus 5.5', 'gpt-6-so']);
+  });
+
   test('"Switching to Codex" keeps the rest of the policy', async () => {
     const p = map(
       { 'google:gemini-9': [to(SOL)], [fable]: [to(ASTRA)] },
@@ -377,6 +428,55 @@ describe('on the page', () => {
     });
     expect(text(path(fable))).not.toContain('Pays by itself');
     expect(text(path(fable))).toContain(i18n.t('quota_settings.payer_suspended'));
+  });
+
+  test.each([
+    ['pays', rule('a', { model: OPUS }), false, 'Skipped, not paid for here'],
+    [
+      'has a client key that is gone',
+      rule('a', { model: OPUS, payer_scope: OTHER }),
+      false,
+      'Skipped',
+    ],
+    ['stands in a refused file', rule('a', { model: OPUS }), true, 'Skipped'],
+  ])('a used-up step whose permission %s', async (_, permission, rejected, says) => {
+    const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
+    const p = map({ [fable]: [to(OPUS)] }, { claude_extra_usage: [permission] });
+    await open(p, world([account('a', { ...SPENT, extra })]), { rejected });
+    expect(steps()).toEqual([`Opus 5.5${says}`]);
+  });
+
+  test('a link to a model nothing can replace leads to the title', async () => {
+    const alone = { ...world(), models: { claude: [], codex: [ASTRA] } };
+    const model = keyOf('codex', ASTRA);
+    await open(PLAIN, alone, { goto: { part: 'models', model } });
+    await wait(50);
+    expect([path(model), text(document.activeElement)]).toEqual([null, 'When a model runs out']);
+  });
+
+  test('a model being added goes again when its last replacement is no longer served', async () => {
+    const { bring } = await open(PLAIN);
+    await press('Set up another model');
+    await press('Fable 5.2');
+    expect(path(fable)).not.toBeNull();
+    await page!.run(() => bring({ world: { ...world(), models: { claude: [FABLE], codex: [] } } }));
+    await wait(1900);
+    expect(path(fable)).toBeNull();
+  });
+
+  test('a link that comes before the settings or the accounts are read waits for them', async () => {
+    const { bring, arrived } = await open(PLAIN, null, {
+      goto: { part: 'models', model: fable },
+      state: { policy: null },
+    });
+    await wait(20);
+    await page!.run(() => bring({ policy: PLAIN }));
+    await wait(20);
+    expect([arrived(), path(fable)]).toEqual([0, null]);
+    await page!.run(() => bring({ world: world() }));
+    await wait(20);
+    expect(arrived()).toBe(1);
+    expect(path(fable)).not.toBeNull();
   });
 
   test('a link with a model leads to its path, or starts one', async () => {

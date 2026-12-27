@@ -148,6 +148,16 @@ describe('a permission', () => {
     expect([at(all()), at(spent), at(spent, { when: 'manual' })]).toEqual([false, true, false]);
   });
 
+  test('starts at once for its own client key, whoever pays for another one', () => {
+    const w = worldWith([has('a', SPENT), has('b', SPENT)]);
+    const p = paying(PLAIN, rule('a', { payer_scope: OTHER }));
+    expect(say({ account: 'acc_b' }, { w, p, clients: TWO })).toMatchObject({ atOnce: true });
+    // For the same key the first in the order pays, and b only after it.
+    expect(say({ account: 'acc_b', client: OTHER }, { w, p, clients: TWO })).toMatchObject({
+      atOnce: false,
+    });
+  });
+
   test('is one of as many as the plugin takes', () => {
     const many = Array.from({ length: MOST_RULES }, (_, i) =>
       rule('b', { model: `claude-x-${i}` })
@@ -268,6 +278,7 @@ describe('on the page', () => {
   ) {
     const { stale, goto = null, ...state } = more;
     const desk = deskOf(p, w, state);
+    let arrivals = 0;
     page = await mount(
       createElement(ExtraUsage, {
         store: desk.store,
@@ -275,11 +286,11 @@ describe('on the page', () => {
         clients,
         now: NOW,
         goto,
-        onArrive: () => {},
+        onArrive: () => arrivals++,
         onGo: () => {},
       })
     );
-    return desk;
+    return { ...desk, arrived: () => arrivals };
   }
 
   test('off is one line and a switch, and the switch only asks', async () => {
@@ -332,6 +343,34 @@ describe('on the page', () => {
     expect(changes).toEqual([
       paying(PLAIN, rule('a', { payer_scope: SEL, manual: true, automatic: false })),
     ]);
+  });
+
+  test.each([
+    ['another client key', TWO, true],
+    ['a client key that is gone', ONE, false],
+  ])('a permission for %s never says who pays for this one', async (_, clients, asks) => {
+    const w = worldWith([has('a'), has('b')]);
+    await open(paying(PLAIN, rule('a', { payer_scope: OTHER })), w, clients);
+    await press('Allow another one');
+    await choose('Choose one account', 'b•••');
+    await choose('Choose one model', 'Fable 5.2');
+    const pick = async (at: number) => {
+      const keys = [...document.querySelectorAll<HTMLInputElement>('input[name=client]')];
+      await page!.run(() => keys[at].click());
+      await wait(20);
+    };
+    if (asks) await pick(1);
+    expect(text(panel())).toContain('have run out of Fable 5.2, it stops. Press “Prefer”');
+    expect(text(panel())).toContain('and b••• pays for the next message only');
+    await choose('When to pay', 'Automatically when used up');
+    expect(text(panel())).toContain('b••• pays and it goes on at once');
+    expect(text(panel())).not.toContain('a••• pays');
+    expect(text(panel())).not.toContain('reaches the monthly limit');
+    if (!asks) return;
+    // For the key of a's own permission a does pay first, and b after it.
+    await pick(0);
+    expect(text(panel())).toContain('a••• pays and it goes on at once');
+    expect(text(panel())).toContain('When a••• reaches the monthly limit, b••• pays.');
   });
 
   test('without a client key, or with an unread list, nothing can be allowed', async () => {
@@ -488,5 +527,19 @@ describe('on the page', () => {
     await open(PLAIN, all(), ONE, { goto: { part: 'extra' } });
     await wait(20);
     expect(text(document.activeElement)).toBe('Extra usage');
+  });
+
+  test('a link that comes before the settings are read waits for them', async () => {
+    const schema = schemaWith(PLAIN);
+    const { bring, arrived } = await open(PLAIN, all(), ONE, {
+      policy: null,
+      schema: null,
+      goto: { part: 'extra' },
+    });
+    await wait(20);
+    expect(arrived()).toBe(0);
+    await page!.run(() => bring({ policy: PLAIN, schema }));
+    await wait(20);
+    expect([arrived(), text(document.activeElement)]).toEqual([1, 'Extra usage']);
   });
 });

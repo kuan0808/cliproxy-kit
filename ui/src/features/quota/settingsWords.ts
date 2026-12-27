@@ -12,6 +12,7 @@ import {
   accountOf,
   accountsOf,
   backAt,
+  forClient,
   lentUntil,
   payerRules,
   payersOf,
@@ -324,8 +325,9 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
   const lines: Line[] = [];
   /** Said right after what changed. */
   const after: Line[] = [];
-  for (const rule of each(has)) {
-    const how = mode(has, rule)!;
+  for (const one of each(has)) {
+    const how = mode(has, one)!;
+    const rule = has.find((r) => samePayer(r, one) && payMode(r) === how)!;
     const key = `x-${rule.account_reference}-${rule.model}`;
     const [is, was] = [next, base].map((p) => !unpaidOf(w, p, rule.account_reference, now));
     if (mode(had, rule) === how) {
@@ -339,12 +341,13 @@ function payerLines(v: Voice, w: World, base: Policy, next: Policy, now: number)
       lines.push({ key, text: `${why}${say('stop')}` });
       continue;
     }
-    const turn = how === 'automatic' ? turnText(v, w, next, rule.model, now) : '';
-    const paysNow = payingNow(w, next, now).some((r) => samePayer(r, rule));
-    const [payer] = how === 'automatic' ? payersOf(w, next, rule.model, now) : [rule];
+    const own = forClient(next, rule.payer_scope);
+    const turn = how === 'automatic' ? turnText(v, w, own, rule.model, now) : '';
+    const paysNow = payingNow(w, own, now).some((r) => samePayer(r, rule));
+    const [payer] = how === 'automatic' ? payersOf(w, own, rule.model, now) : [rule];
     const says = paysNow
       ? text(next, rule, 'eff_extra_now')
-      : text(next, payer, `eff_extra_${how}`, elseText(v, w, next, rule.model, now));
+      : text(next, payer, `eff_extra_${how}`, elseText(v, w, own, rule.model, now));
     lines.push({ key, text: `${says}${turn}` });
   }
   for (const rule of each(had))
