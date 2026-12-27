@@ -405,7 +405,10 @@ export const payersOf = (w: World, p: Policy, model: string, now: number): Payer
       .slice(0, 1)
   );
 
-/** Who pays right now, the first per client key and model: the quota of every account in use is read as used up. */
+/**
+ * Who pays right now, the first per client key and model: the quota of every account in use is read
+ * as used up.
+ */
 export function payingNow(w: World, p: Policy, now: number): PayerRule[] {
   const s = serving(w, p, 'claude', now);
   const read = s.on.every((a) => a.cannot?.why === '5h' || a.cannot?.why === '7d');

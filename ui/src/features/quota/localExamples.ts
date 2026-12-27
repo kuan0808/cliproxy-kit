@@ -1,7 +1,7 @@
 /**
- * Settings' Local tools: what the page generates for a reader to copy into a client on their own
- * machine. Everything here is text built from the reader's choices in the page; nothing is read
- * from or sent to the proxy, and no key, address or file of the reader's goes into it
+ * What the page gives a reader to copy into a client on their own machine, for Settings' Local
+ * tools and for Help: fixed commands, and text built from the reader's choices in the page. Nothing
+ * is read from or sent to the proxy, and no key, address or file of the reader's goes into it
  * (docs/architecture.md, "Local examples").
  */
 
