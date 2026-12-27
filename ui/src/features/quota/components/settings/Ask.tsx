@@ -2,6 +2,7 @@
 
 import { Fragment, useRef } from 'react';
 import { accountOf, payerRules, payMode, type Policy } from '../../accountChoice';
+import type { Clients } from '../../hooks/usePayerSelectors';
 import { useSettingsState, type SettingsState } from '../../settingsStore';
 import { amountsText, useSay } from '../../settingsWords';
 import { modelName, providerTitle } from '../../usageFormat';
@@ -11,13 +12,18 @@ import { useDesk } from './context';
 import { askWords } from './rows';
 import styles from './settings.module.scss';
 
-export function Ask({ asking }: { asking: NonNullable<SettingsState['asking']> }) {
+interface AskProps {
+  asking: NonNullable<SettingsState['asking']>;
+  clients: Clients;
+}
+
+export function Ask({ asking, clients }: AskProps) {
   const { store, now } = useDesk();
   const { world } = useSettingsState(store);
   const v = useSay(now);
   const say = v.words('quota_accounts');
   if (!world) return null;
-  const { title, lines, pays } = askWords(v, world, asking, now);
+  const { title, lines, pays } = askWords(v, world, asking, clients, now);
   return (
     <Layer kind="ask" label={title} onClose={() => store.answer(false)}>
       <p>

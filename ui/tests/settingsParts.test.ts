@@ -14,12 +14,14 @@ import {
   toggle,
   type,
   until,
+  windowOf,
   withSettingsPage,
 } from './setup/settingsPage';
 
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import type { Policy } from '@/features/quota/accountChoice';
 import { FABLE, OPUS, PLAIN, rule, without } from './fixtures/accountChoice';
+import { OTHER } from './fixtures/settingsDesk';
 
 withSettingsPage();
 setDefaultTimeout(30_000);
@@ -139,14 +141,62 @@ describe('the question before Claude stops', () => {
     return plain(dialog()!.querySelector('p')!);
   };
   const ASKED = 'Except Fable 5.2: you are asked first whether to go on with a Codex model.';
+  const SPENT = { windows: [windowOf('7d', 54, '28T09:00'), windowOf('5h', 0, '23T22:30')] };
+  /** Only a and c are in use, so a is the one that remains. */
+  const TO_CODEX = chain([TO_OPUS, ASTRA], without('b'));
 
-  test('names the models that then ask about Codex', async () => {
-    expect(await ask(chain([TO_OPUS, ASTRA], without('ab')))).toEndWith(ASKED);
+  test('names the models that ask about Codex once the account that remains is used up', async () => {
+    proxy.more.a = SPENT;
+    expect(await ask(TO_CODEX)).toEndWith(ASKED);
+  });
+
+  test('names none when all accounts are off: nothing is asked then', async () => {
+    expect(await ask(chain([TO_OPUS, ASTRA], without('ab')))).toBe(
+      'All accounts are off. New messages will fail and say why.'
+    );
+  });
+
+  test.each([
+    ['is signed out', { read_failure: 'refused', read_status: 401 }],
+    ['cools down', { reason: 'cooling down on some model', held_until: '2026-12-23T22:30:00Z' }],
+  ])('names none when the account that remains %s', async (_, more) => {
+    proxy.more.a = more;
+    expect(await ask(TO_CODEX)).not.toContain('Codex');
+  });
+
+  test('names none when no Codex account serves the model', async () => {
+    proxy.more.a = SPENT;
+    const gone = { ...ASTRA, model: 'gpt-6.2-astra' };
+    expect(await ask(chain([TO_OPUS, gone], without('b')))).not.toContain('Codex');
+  });
+
+  test('names none while no Codex account has a current reading', async () => {
+    proxy.more = { a: SPENT, e: { windows: [] }, f: { windows: [] } };
+    expect(await ask(TO_CODEX)).not.toContain('Codex');
   });
 
   test('and none while switching to Codex is not on "Asks first"', async () => {
-    const policy = chain([ASTRA], without('ab'));
-    const transfer = { ...policy.transfer, mode: 'manual' } as const;
-    expect(await ask({ ...policy, transfer })).not.toContain('Codex');
+    proxy.more.a = SPENT;
+    const transfer = { ...TO_CODEX.transfer, mode: 'manual' } as const;
+    expect(await ask({ ...TO_CODEX, transfer })).not.toContain('Codex');
+  });
+
+  test('a model paid for under one client key still asks the sessions of another', async () => {
+    const extra_usage = {
+      state: 'fresh',
+      enabled: 'on',
+      reason_code: 'extra_usage_some_left',
+      amounts: { monthly_limit: 5000, used: 1240, left: 3760, currency: 'USD' },
+    };
+    proxy.more.a = { ...SPENT, extra_usage };
+    const policy = { ...TO_CODEX, claude_extra_usage: [rule('a')] };
+    const paid = { selector: rule('a').payer_scope, last_request: '2026-12-23T19:00:00Z' };
+    proxy.selectors = [paid];
+    expect(await ask(policy)).not.toContain('Codex');
+    proxy.selectors = [paid, { selector: OTHER, last_request: '2026-12-23T18:00:00Z' }];
+    await openSettings();
+    await press(toggle('c'));
+    await until(() => plain(dialog()?.querySelector('p')).endsWith(ASKED));
+    expect(plain(dialog()!)).toStartWith('a••• will pay for Fable 5.2');
   });
 });

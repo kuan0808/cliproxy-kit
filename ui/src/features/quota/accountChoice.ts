@@ -374,6 +374,9 @@ export function serving(w: World, p: Policy, provider: Provider, now: number): S
   const rest = all.filter((a) => !using.includes(a));
   return { on, able, off, filling, using, rest, others, state, spent: spent ?? null };
 }
+/** The quota of every account in use is read as used up. Only then does the plugin pay or ask about Codex. */
+export const usedUp = ({ state, on }: Serving) =>
+  state === 'out' && on.every((a) => a.cannot?.why === '5h' || a.cannot?.why === '7d');
 /** What serves now, in order. */
 export const takersOf = (s: Serving) => (s.state === 'filling' ? s.filling : s.able);
 /** The accounts in use as the page lines them up: an automatic order puts those that cannot serve last. */
@@ -444,14 +447,9 @@ export const payersOf = (w: World, p: Policy, model: string, now: number): Payer
       .slice(0, 1)
   );
 
-/**
- * Who pays right now, the first per client key and model: the quota of every account in use is read
- * as used up.
- */
+/** Who pays right now, the first per client key and model. */
 export function payingNow(w: World, p: Policy, now: number): PayerRule[] {
-  const s = serving(w, p, 'claude', now);
-  const read = s.on.every((a) => a.cannot?.why === '5h' || a.cannot?.why === '7d');
-  if (s.state !== 'out' || !read) return [];
+  if (!usedUp(serving(w, p, 'claude', now))) return [];
   return eachClient(p).flatMap((own) =>
     [...new Set(payerRules(own).map((r) => r.model))].flatMap((model) =>
       payersOf(w, own, model, now)

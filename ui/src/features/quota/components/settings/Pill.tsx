@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { accountOf, comeBack } from '../../accountChoice';
+import { useClients } from '../../hooks/usePayerSelectors';
 import { still } from '../../motion';
 import { useSettingsState, type Note } from '../../settingsStore';
 import { noteLines, OFFERS, useSay } from '../../settingsWords';
@@ -215,8 +216,13 @@ export function Trouble({ className, onSettings }: TroubleProps) {
   const { store, now } = useDesk();
   const { note, schema, asking, world } = useSettingsState(store);
   const v = useSay(now);
+  const clients = useClients(
+    !!asking && !!schema?.options.claude_extra_usage,
+    schema?.bootId ?? '',
+    null
+  );
   if (asking && world) {
-    const { title, lines } = askWords(v, world, asking, now);
+    const { title, lines } = askWords(v, world, asking, clients, now);
     return (
       <p className={className} role="status">
         <span>

@@ -144,7 +144,7 @@ export function Settings({ snapshot, failure, search, onSearch }: SettingsProps)
       </section>
       <Pill />
       {help && <Help anchor={help} onClose={() => setHelp(null)} />}
-      {asking && <Ask key={`ask-${asking.provider}`} asking={asking} />}
+      {asking && <Ask key={`ask-${asking.provider}`} asking={asking} clients={clients} />}
       {consent && policy && <PayAgain key="pay" rules={consent} policy={policy} />}
     </>
   );

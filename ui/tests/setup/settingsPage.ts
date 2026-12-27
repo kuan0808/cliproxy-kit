@@ -283,10 +283,9 @@ export function withSettingsPage() {
     globalThis.fetch = answer as typeof fetch;
     undo.push(() => {
       Object.assign(prototype, { getBoundingClientRect, animate, scrollIntoView });
-      for (const name of ['offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight'] as const)
-        if (own[name]) Object.defineProperty(prototype, name, own[name]);
-      for (const name of ['clientWidth', 'clientHeight'])
-        delete (prototype as unknown as Record<string, unknown>)[name];
+      const sizes = ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight'] as const;
+      for (const name of ['offsetTop', 'offsetLeft', ...sizes] as const)
+        Object.defineProperty(prototype, name, own[name]);
       Object.assign(globalThis, { matchMedia, getComputedStyle, setTimeout: later, fetch });
       Object.assign(window, { confirm, open });
     });

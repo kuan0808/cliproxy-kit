@@ -59,7 +59,12 @@ import page from './settings.module.scss';
 import styles from './rules.module.scss';
 
 const ICONS: Record<string, string> = { claude, codex };
-const NOBODY: World = { accounts: [], models: { claude: [], codex: [] }, ran: null };
+const NOBODY: World = {
+  accounts: [],
+  models: { claude: [], codex: [] },
+  ran: null,
+  unread: false,
+};
 
 const pathName = (t: TFunction, { key, model }: Pick<PathOf, 'key' | 'model'>) =>
   isPattern(key) ? fallbackSource(t, key) : modelName(model);

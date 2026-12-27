@@ -6,7 +6,9 @@
 import type { CSSProperties } from 'react';
 import {
   backAt,
+  forClient,
   lentUntil,
+  payerRules,
   payingNow,
   queueOf,
   serving,
@@ -15,6 +17,7 @@ import {
   takersOf,
   there,
   unable,
+  usedUp,
   type AccountFacts,
   type Limit,
   type Policy,
@@ -22,6 +25,7 @@ import {
   type World,
 } from '../../accountChoice';
 import { levelOf } from '../../constants';
+import type { Clients } from '../../hooks/usePayerSelectors';
 import { orderOf } from '../../settingsDraft';
 import type { SettingsState } from '../../settingsStore';
 import { allPaid, paidText, ruleKey, type Voice } from '../../settingsWords';
@@ -282,7 +286,7 @@ export const someOut = (p: Policy, { state, using, rest }: Serving, now: number)
   rest.some(there) || state === 'filling' || using.some((a) => standing(p, a, now) === 'lent');
 
 /** What the question before a stop says, wherever it is said. */
-export function askWords(v: Voice, w: World, asking: Asking, now: number) {
+export function askWords(v: Voice, w: World, asking: Asking, clients: Clients, now: number) {
   const say = accountWords(v);
   const { next, provider, elsewhere } = asking;
   const s = serving(w, next, provider, now);
@@ -295,14 +299,27 @@ export function askWords(v: Voice, w: World, asking: Asking, now: number) {
     ? say('ask_spent') + (allPaid(w, next, now) ? '' : say('ask_paid'))
     : say(s.state === 'none' ? 'ask_none' : 'ask_out');
   const back = soon && say('ask_soon', { account: v.label(soon.account), when: v.when(soon.at) });
-  /** Those that go on with another provider's model once he says yes. One that is paid for does not ask. */
-  const bought = provider === 'claude' ? payingNow(w, next, now).map((rule) => rule.model) : [];
-  const asks = w.models[provider].filter((model) => {
-    const from = ruleKey(next, `${provider}:${model}`);
+  const keys =
+    clients.status === 'read'
+      ? clients.rows.map((row) => row.selector)
+      : payerRules(next).map((rule) => rule.payer_scope);
+  const bought = [...new Set(keys)].map((key) =>
+    payingNow(w, forClient(next, key), now).map((rule) => rule.model)
+  );
+  const ready =
+    provider === 'claude' &&
+    usedUp(s) &&
+    takersOf(serving(w, next, 'codex', now)).some((a) => a.limits.some((limit) => !limit.stale));
+  /** Those the plugin asks about Codex for. A session that is paid for is not asked. */
+  const asks = (ready ? w.models.claude : []).filter((model) => {
+    const from = ruleKey(next, `claude:${model}`);
     return (
-      !bought.includes(model) &&
+      !(bought.length && bought.every((models) => models.includes(model))) &&
       (next.fallback_map[from] ?? []).some(
-        (step) => step.provider !== provider && skipOf(w, next, from, step, now) === null
+        (step) =>
+          step.provider === 'codex' &&
+          w.models.codex.includes(step.model) &&
+          skipOf(w, next, from, step, now) === null
       )
     );
   });

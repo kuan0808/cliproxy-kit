@@ -1152,7 +1152,7 @@ describe('what cannot be shown', () => {
     await openPage();
     await until(() => document.querySelector('input[type="search"]'));
     await until(() => button('Retry'));
-    expect([part('claude'), part('codex')]).toEqual([null, null]);
+    expect(document.querySelector('[data-part="claude"], [data-part="codex"]')).toBeNull();
     proxy.snapshotStatus = 200;
     await press(button('Retry'));
     await until(() => part());
