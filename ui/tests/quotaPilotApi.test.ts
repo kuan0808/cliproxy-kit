@@ -143,6 +143,68 @@ describe('quota-pilot snapshot API', () => {
     expect(normalizeQuotaPilotSnapshot(null)).toBeNull();
     expect(normalizeQuotaPilotSnapshot({ providers: [] })).toBeNull();
   });
+
+  test('reads which accounts are in use, and an older plugin as using every one', () => {
+    const provider = (health: Record<string, unknown>) =>
+      normalizeQuotaPilotSnapshot({ ...rawSnapshot, providers: { claude: health } })!.providers
+        .claude;
+    const until = '2026-12-25T08:00:00Z';
+    const claude = provider({
+      choice: {
+        limited: true,
+        when_used_up: 'others',
+        in_use: 3,
+        total: 5,
+        removed: [{ reference: 'acc_z', label: 'z•••' }, { reference: 'acc_y' }, { label: 'x•••' }],
+      },
+      context_built_in: { 'claude-opus-5-5': 1000000, 'claude-odd': 0, 'claude-text': '5' },
+      credentials: [
+        { id: 'a', use: 'on', reference: 'acc_a' },
+        { id: 'b', use: 'lent', use_until: until },
+        { id: 'c', use: 'filling', use_until: until },
+        { id: 'd', use: 'off', use_until: until },
+        { id: 'e', use: 'new' },
+        { id: 'f', use: 'borrowed' },
+        { id: 'g', use: null },
+        { id: 'h' },
+      ],
+    });
+    const ms = Date.parse(until);
+    expect(claude.credentials.map((c) => [c.id, c.use, c.useUntilMs, c.reference])).toEqual([
+      ['a', 'on', null, 'acc_a'],
+      ['b', 'lent', ms, ''],
+      ['c', 'filling', ms, ''],
+      ['d', 'off', ms, ''],
+      ['e', 'new', null, ''],
+      ['f', 'off', null, ''], // a word this page does not know never counts as in use
+      ['g', 'off', null, ''],
+      ['h', 'on', null, ''],
+    ]);
+    expect(claude.choice).toEqual({
+      limited: true,
+      whenUsedUp: 'others',
+      inUse: 3,
+      total: 5,
+      removed: [
+        { reference: 'acc_z', label: 'z•••' },
+        { reference: 'acc_y', label: '' },
+      ],
+    });
+    expect(claude.contextBuiltIn).toEqual({ 'claude-opus-5-5': 1000000 });
+
+    const older = provider({ credentials: [{ id: 'a' }] });
+    expect([older.choice, older.contextBuiltIn]).toEqual([null, {}]);
+    expect(provider({ choice: { limited: true, when_used_up: 'wait' } }).choice).toEqual({
+      limited: true,
+      whenUsedUp: 'stop',
+      inUse: 0,
+      total: 0,
+      removed: [],
+    });
+    const unread = (accounts_unread?: unknown) =>
+      normalizeQuotaPilotSnapshot({ ...rawSnapshot, accounts_unread })!.accountsUnread;
+    expect([unread(true), unread(), unread('true')]).toEqual([true, false, false]);
+  });
 });
 
 describe('read failures', () => {

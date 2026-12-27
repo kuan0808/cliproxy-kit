@@ -60,6 +60,9 @@ type PoolAccount struct {
 	Credits          *PoolCredits `json:"credits"`
 	Absent           []string     `json:"absent"`
 	Windows          []PoolWindow `json:"windows"`
+	// Use is how the choice of accounts sees it now, as CredView has it, and UseUntil when that ends.
+	Use      *string    `json:"use"`
+	UseUntil *time.Time `json:"use_until"`
 
 	cred *Cred // its ledger entry, for schema 2 (poolv2.go)
 }
@@ -212,8 +215,16 @@ func (s *State) poolLocked(in PoolInput, now time.Time) Pool {
 	}
 
 	labels, same := s.labelsLocked(), s.canonicalLocked()
+	uses := map[string]map[string]Standing{}
 	for _, m := range members {
 		a := s.poolAccountLocked(m, labels, same, in.RegistryRead, now)
+		if m.cred != nil {
+			if uses[m.provider] == nil {
+				uses[m.provider] = s.usesLocked(m.provider, now)
+			}
+			use := uses[m.provider][m.id]
+			a.Use, a.UseUntil = text(use.Use), when(use.Until)
+		}
 		if in.TimedOut[m.id] {
 			a.ReadFailure = text("late")
 		}
@@ -316,12 +327,26 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 	}
 	order = append(order, others...)
 
+	// Only an account a request for the model may go to counts. A sign-in the ledger does not hold is
+	// judged as a pick judges one it is offered.
+	pools := map[string]usable{}
+	for _, provider := range pm.Providers {
+		var offer []Candidate
+		for _, m := range others {
+			if m.provider == provider && s.creds[m.id] == nil {
+				offer = append(offer, Candidate{ID: m.id, Provider: provider})
+			}
+		}
+		pools[provider] = s.usableLocked(provider, pm.Model, now, offer)
+	}
+	inUse := func(m *poolMember) bool { return pools[m.provider].has(m.id) }
+
 	// Eligible accounts that sign in to one provider account form a group, counted once under the
-	// member whose all-models week was read last.
+	// member whose all-models week was read last. One that is not in use lends the group no reading.
 	groups := map[string][]*poolMember{}
 	observations := map[string][]*Cred{}
 	for _, m := range order {
-		if m.cred != nil {
+		if m.cred != nil && inUse(m) {
 			if account := s.identities[m.id].Account; account != "" {
 				c := m.cred
 				if (m.disabled == nil || !*m.disabled) && registered(m) {
@@ -371,6 +396,8 @@ func (s *State) poolModelLocked(pm *PoolModel, members map[string]*poolMember, n
 			row.WhyNot = text("disabled")
 		case !registered(m):
 			row.WhyNot = text("not_registered")
+		case !inUse(m):
+			row.WhyNot = text(DecisionNotInUse)
 		case under[m.id] != "" && under[m.id] != m.id:
 			row.WhyNot, row.CountedUnder = text("same_account"), text(opaqueID(under[m.id]))
 		default:
@@ -503,7 +530,8 @@ func (s *State) readingLocked(group []*Cred, kind string, now time.Time) (rem fl
 
 // verdictOf sets a model's pooled figures and, given a floor, its verdict: the first line that
 // applies of membership incomplete, the name registered nowhere, or only on providers quota-pilot
-// does not read; else enough, short, or unmeasured.
+// does not read; else enough, short, or unmeasured. With every account that serves the model not in
+// use, nothing is unread: it is short.
 func verdictOf(pm *PoolModel, floor *float64) {
 	above := 0
 	for _, r := range pm.Rows {
@@ -536,12 +564,26 @@ func verdictOf(pm *PoolModel, floor *float64) {
 		pm.Verdict = text("not_pooled")
 	case above > 0:
 		pm.Verdict = text("enough")
-	case pm.Accounts > 0 && pm.Read == pm.Accounts:
+	case pm.Accounts > 0 && pm.Read == pm.Accounts, noneInUse(pm.Rows):
 		pm.Verdict = text("short")
 	default:
 		pm.Verdict, pm.UnmeasuredBecause = text("unmeasured"), text("unread")
 	}
 }
+
+// noneInUse says that no account counts, and that one serves the model and is not in use.
+func noneInUse(rows []PoolRow) bool {
+	off := false
+	for _, r := range rows {
+		if r.Counts {
+			return false
+		}
+		off = off || r.notInUse()
+	}
+	return off
+}
+
+func (r PoolRow) notInUse() bool { return r.WhyNot != nil && *r.WhyNot == DecisionNotInUse }
 
 // percent is a fraction left as the document prints it, and the floor compares: two decimals.
 func percent(rem float64) float64 {

@@ -5,7 +5,7 @@
  * Instants are epoch ms (null when absent); `remaining` is a 0..1 fraction.
  */
 
-import type { Effective } from './policy.gen';
+import type { AccountsInUse, Effective } from './policy.gen';
 
 /** The checked save may omit the inactive threshold. The compiler restores its default. */
 export type PolicyInput = Omit<Effective, 'transfer'> & {
@@ -29,6 +29,24 @@ export interface QuotaPilotWindow {
   stale: boolean;
   /** Only the outer `remaining` counts toward Ledger totals while a drop is pending. */
   confirming: { remaining: number; byMs: number } | null;
+}
+
+/**
+ * How the choice of accounts sees one: `on`, `lent` (in use until a time) and `filling` (off, taking
+ * over for now) are in use; `off` and `new` (waits to be turned on) are not.
+ */
+export type QuotaPilotUse = 'on' | 'off' | 'new' | 'lent' | 'filling';
+
+/** A provider's choice of accounts while it leaves one out, or names one that is gone. */
+export interface QuotaPilotChoice {
+  /** An account is not in use. */
+  limited: boolean;
+  whenUsedUp: AccountsInUse['when_used_up'];
+  /** Accounts in use and all the proxy holds and has not disabled, each once however often signed in. */
+  inUse: number;
+  total: number;
+  /** Accounts the choice names and the proxy no longer holds; `label` is '' when none is remembered. */
+  removed: { reference: string; label: string }[];
 }
 
 export interface QuotaPilotCredential {
@@ -65,6 +83,12 @@ export interface QuotaPilotCredential {
   readFailure: string;
   /** That failure's HTTP status, 0 for none. */
   readStatus: number;
+  /** `on` from a plugin that knows no choice of accounts. */
+  use: QuotaPilotUse;
+  /** When that ends by itself; null when it does not, or the time is not known. */
+  useUntilMs: number | null;
+  /** Names the account in the settings, verified now or before; '' when it never was. */
+  reference: string;
 }
 
 export interface QuotaPilotRest {
@@ -80,6 +104,10 @@ export interface QuotaPilotProvider {
   fallbacks: QuotaPilotFallback[];
   /** The models its accounts are registered for, which a model view can be asked for. */
   models: string[];
+  /** Null while every account is in use and none the choice names is gone. */
+  choice: QuotaPilotChoice | null;
+  /** The size each of `models` has without the owner's own; one of no known family is left out. */
+  contextBuiltIn: Record<string, number>;
 }
 
 export interface QuotaPilotFallback {
@@ -113,6 +141,8 @@ export interface QuotaPilotSnapshot {
   policy: QuotaPilotPolicyStatus | null;
   /** Google observations never participate in a pick. */
   observed: Record<string, QuotaPilotObserved>;
+  /** Every account is in use only because the choice could not be read. */
+  accountsUnread: boolean;
 }
 
 /**

@@ -70,6 +70,8 @@ type OwnedDoc struct {
 	// or no session is read.
 	Stop *StopReason              `json:"stop,omitempty"`
 	Pool map[string]*ProviderView `json:"pool"`
+	// AccountsUnread is the snapshot's.
+	AccountsUnread bool `json:"accounts_unread,omitempty"`
 }
 
 // OwnedView is the owned session: where its next turn goes (the pick and the takeover), what
@@ -133,7 +135,7 @@ func (s *State) Owned(id, client, scope string, cmd *OwnedCommand) OwnedDoc {
 	}
 	maskProviders(snap.Providers, model)
 	doc := OwnedDoc{SchemaVersion: OwnedSchemaVersion, BootID: snap.BootID, GeneratedAt: snap.GeneratedAt,
-		Reason: reason, Ack: ack, Pool: snap.Providers}
+		Reason: reason, Ack: ack, AccountsUnread: snap.AccountsUnread, Pool: snap.Providers}
 	if v := snap.roots[root]; reason == "" && v != nil {
 		maskSession(v)
 		// Keep provider transfers and management pick diagnostics out of this view.

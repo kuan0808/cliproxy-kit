@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -456,4 +457,191 @@ func (f *chosen) heldAs(id, model string) string {
 		return f.heldLocked(c, model, f.c.t, false).code
 	}
 	return ""
+}
+
+// shown is each account's use in a document, with how long from the fixture's start until it ends, in
+// the order the document lists them.
+func (f *chosen) shown(pv *ProviderView) string {
+	var out []string
+	for _, v := range pv.Credentials {
+		said := v.ID + ":" + v.Use
+		if !v.UseUntil.IsZero() {
+			said += "@" + v.UseUntil.Sub(f.start).String()
+		}
+		out = append(out, said)
+	}
+	return strings.Join(out, " ")
+}
+
+// What a reader is told of each account: its use, when that ends, its place, and how many are in use.
+// The fixture ranks b, c, d and a; its 5-hour windows reset after three hours.
+func TestTheSnapshotSaysWhichAccountsAreInUse(t *testing.T) {
+	at := func(f *chosen, d time.Duration) string { return f.start.Add(d).Format(time.RFC3339) }
+	on := policy.AccountUse{InUse: true}
+	for _, tc := range []struct {
+		name   string
+		adjust func(*chosen)
+		want   string
+		choice *ChoiceView // its Removed apart
+	}{
+		{"no choice", func(*chosen) {}, "b:on c:on d:on a:on", nil},
+		{"every one named and in use", func(f *chosen) {
+			f.use("claude", "others", map[string]policy.AccountUse{"a": on, "b": on, "c": on})
+		}, "b:on c:on d:on a:on", nil},
+		{"off, off until a time, lent, and a new one", func(f *chosen) {
+			f.use("claude", "stop", map[string]policy.AccountUse{"a": {UsedUntil: at(f, 2*time.Hour)}, "b": {}, "c": {BackAt: at(f, 5*time.Hour)}})
+		}, "a:lent@2h0m0s b:off c:off@5h0m0s d:new", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 1, Total: 4}},
+		{"a back_at that has passed", func(f *chosen) {
+			f.use("claude", "stop", map[string]policy.AccountUse{"a": on, "b": {BackAt: at(f, 0)}, "c": {}})
+		}, "b:on a:on c:off d:new", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 2, Total: 4}},
+		{"a sign-in that was never verified waits", func(f *chosen) {
+			f.list = append(f.list, CredInfo{ID: "e", Index: "e", Provider: "claude", Email: "e@example.com"})
+			f.UpdateInventory(f.list)
+			f.only("stop", "a")
+		}, "a:on b:off c:off d:new e:new", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 1, Total: 5}},
+		{"others take over until the first in use is back", func(f *chosen) {
+			f.only("others", "a")
+			f.left("a", 0)
+		}, "b:filling@3h0m0s c:filling@3h0m0s a:on d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 3, Total: 4}},
+		{"one that is off is in use again before that", func(f *chosen) {
+			f.use("claude", "others", map[string]policy.AccountUse{"a": on, "b": {BackAt: at(f, time.Hour)}, "c": {}})
+			f.left("a", 0)
+		}, "b:filling@1h0m0s c:filling@1h0m0s a:on d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 3, Total: 4}},
+		{"but is used up itself then", func(f *chosen) {
+			f.use("claude", "others", map[string]policy.AccountUse{"a": on, "b": {BackAt: at(f, time.Hour)}, "c": {}})
+			f.left("a", 0)
+			f.leftOf("b", .5, 0) // until its week resets, 20 hours in
+		}, "c:filling@3h0m0s a:on b:filling@3h0m0s d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 3, Total: 4}},
+		{"one that is lent only until then never comes back", func(f *chosen) {
+			f.use("claude", "others", map[string]policy.AccountUse{"a": {UsedUntil: at(f, 2*time.Hour)}, "b": {}, "c": {}})
+			f.left("a", 0)
+		}, "b:filling c:filling a:lent@2h0m0s d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 3, Total: 4}},
+		{"nobody is in use", func(f *chosen) { f.only("others") },
+			"b:filling c:filling a:filling d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 3, Total: 4}},
+		{"nobody takes over when requests are to stop", func(f *chosen) {
+			f.only("stop", "a")
+			f.left("a", 0)
+		}, "a:on b:off c:off d:new", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 1, Total: 4}},
+		{"the used-up week of one model lets nobody take over here", func(f *chosen) {
+			f.only("others", "a")
+			f.MergeWindows("a", "claude", []Window{{Kind: "7d_fable", ResetAt: f.start.Add(9 * time.Hour), ObservedAt: f.c.t}})
+		}, "a:on b:off c:off d:new", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 1, Total: 4}},
+		{"one switched off on the proxy is no account here and takes nothing over", func(f *chosen) {
+			f.only("others", "a")
+			f.left("a", 0)
+			f.change("b", func(c *CredInfo) { c.Disabled = true })
+		}, "c:filling@3h0m0s a:on d:new b:off", &ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 2, Total: 3}},
+		{"an account signed in twice", func(f *chosen) {
+			f.list = append(f.list, CredInfo{ID: "a2", Index: "a2", Provider: "claude", Email: "a@example.com"})
+			f.UpdateInventory(f.list)
+			f.SetIdentity("a2", madeUpSeat(1))
+			f.only("stop", "a")
+		}, "a:on a2:on b:off c:off d:new", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 1, Total: 4}},
+		{"an account that is on and gone", func(f *chosen) {
+			f.use("claude", "stop", map[string]policy.AccountUse{"a": on, "b": on})
+			f.remove("b")
+		}, "c:on d:on a:on", &ChoiceView{WhenUsedUp: "stop", InUse: 3, Total: 3}},
+		{"an account that is off and gone", func(f *chosen) {
+			f.use("claude", "stop", map[string]policy.AccountUse{"a": on, "b": {}, "c": on, "d": on})
+			f.remove("b")
+		}, "c:on d:on a:on", &ChoiceView{Limited: true, WhenUsedUp: "stop", InUse: 3, Total: 3}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChosen(t)
+			gone := RemovedAccount{Reference: f.reference("b"), Label: "b•••"}
+			tc.adjust(f)
+			snap := f.Build()
+			pv := snap.Providers["claude"]
+			if got := f.shown(pv); got != tc.want {
+				t.Errorf("%s\nwant %s", got, tc.want)
+			}
+			var removed []RemovedAccount
+			if pv.Choice != nil {
+				removed, pv.Choice.Removed = pv.Choice.Removed, nil
+			}
+			if !reflect.DeepEqual(pv.Choice, tc.choice) {
+				t.Errorf("choice %+v, want %+v", pv.Choice, tc.choice)
+			}
+			if f.creds["b"] == nil != (len(removed) == 1 && removed[0] == gone) || len(removed) > 1 {
+				t.Errorf("removed %+v", removed)
+			}
+			for _, v := range pv.Credentials {
+				if v.Reference != f.reference(v.ID) {
+					t.Errorf("%s goes by %q", v.ID, v.Reference)
+				}
+			}
+			if got := f.shown(snap.Providers["codex"]); got != "x:on y:on" || snap.Providers["codex"].Choice != nil {
+				t.Errorf("the other provider: %s, %+v", got, snap.Providers["codex"].Choice)
+			}
+		})
+	}
+}
+
+// Before the proxy's list is read, no account is said to be gone; and a choice that cannot be read is
+// said wherever the accounts are.
+func TestWhatIsNotKnownOfTheChoiceIsSaid(t *testing.T) {
+	f := newChosen(t)
+	f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "b": {}})
+	f.remove("b")
+	f.inventoryLoaded = false
+	if c := f.Build().Providers["claude"].Choice; c == nil || c.Removed != nil {
+		t.Errorf("before the list is read: %+v", c)
+	}
+	for _, unread := range []bool{false, true} {
+		f.SetConfig(Config{AccountsUnread: unread})
+		if f.Build().AccountsUnread != unread || f.BuildForBand("", "", "").AccountsUnread != unread || f.Owned("", "", "", nil).AccountsUnread != unread {
+			t.Errorf("unread %v is not said everywhere", unread)
+		}
+	}
+}
+
+// The built-in size of each registered model, whatever the settings say of it.
+func TestTheSnapshotNamesTheBuiltInContextSizes(t *testing.T) {
+	f := newChosen(t)
+	f.reg[0].Models = append(f.reg[0].Models, "claude-instant-9")
+	f.UpdateRegistry(f.reg)
+	f.SetConfig(Config{ContextLengths: map[string]int{opus: 5}})
+	snap := f.Build()
+	if got, want := snap.Providers["claude"].ContextBuiltIn, map[string]int{opus: 1000000, fable: 1000000, sonnet: 1000000}; !maps.Equal(got, want) {
+		t.Errorf("claude %v", got)
+	}
+	if got, want := snap.Providers["codex"].ContextBuiltIn, map[string]int{astra: 272000, sol: 272000}; !maps.Equal(got, want) {
+		t.Errorf("codex %v", got)
+	}
+}
+
+// A client key reads who is in use and nothing that names an account in the settings: in the quota
+// line's document, the session's and both pools.
+func TestAClientKeyReadsNoReference(t *testing.T) {
+	f := newChosen(t)
+	served(f.State, f.c, "claude:s1", "a", false)
+	f.only("others", "a")
+	f.left("a", 0)
+	f.remove("c")
+	in := PoolInput{Models: []string{opus}, List: f.list, ListRead: true, Registry: f.reg, RegistryRead: true}
+	documents := map[string]any{"band": f.BuildForBand("s1", opus, ""), "session": f.Owned("claude:s1", "", "", nil),
+		"pool": f.Pool(in), "pool-v2": f.PoolV2(in, "5h")}
+	management, _ := json.Marshal(f.Build())
+	for _, private := range []string{"acc_", `"removed"`, `"context_built_in"`, "@example.com"} {
+		if !strings.Contains(string(management), private) {
+			t.Errorf("management does not read %s", private)
+		}
+		for name, doc := range documents {
+			if raw, _ := json.Marshal(doc); strings.Contains(string(raw), private) {
+				t.Errorf("%s holds %s: %s", name, private, raw)
+			} else if !strings.Contains(string(raw), `"use":"filling"`) || !strings.Contains(string(raw), `"use_until":"`) {
+				t.Errorf("%s does not say who is in use: %s", name, raw)
+			}
+		}
+	}
+	for name, pv := range map[string]*ProviderView{"band": f.BuildForBand("s1", opus, "").Providers["claude"], "session": f.Owned("claude:s1", "", "", nil).Pool["claude"]} {
+		if want := (ChoiceView{Limited: true, WhenUsedUp: "others", InUse: 2, Total: 3}); pv.Choice == nil || !reflect.DeepEqual(*pv.Choice, want) {
+			t.Errorf("%s: %+v, want %+v", name, pv.Choice, want)
+		}
+	}
+	// One that is gone, with every other in use, is nothing a client key is told of.
+	f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "c": {InUse: true}})
+	if f.Build().Providers["claude"].Choice == nil || f.BuildForBand("s1", opus, "").Providers["claude"].Choice != nil {
+		t.Error("the band hints at a removed account")
+	}
 }

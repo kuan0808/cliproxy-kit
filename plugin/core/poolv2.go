@@ -106,6 +106,8 @@ type PoolV2Account struct {
 	Absent           []string        `json:"absent"`
 	Windows          []PoolV2Reading `json:"windows"`
 	Unnamed          int             `json:"unnamed_windows,omitempty"`
+	Use              *string         `json:"use"`
+	UseUntil         *time.Time      `json:"use_until"`
 }
 
 // PoolV2Reading is one window of an account: what it is, and its reading.
@@ -178,7 +180,8 @@ func (s *State) PoolV2(in PoolInput, window string) PoolV2 {
 		Accounts: make([]PoolV2Account, 0, len(base.Accounts)), Models: make([]PoolV2Model, 0, len(base.Models)), Errors: base.Errors}
 	for _, a := range base.Accounts {
 		v := PoolV2Account{ID: a.ID, Label: a.Label, Provider: a.Provider, Plan: a.Plan, Disabled: a.Disabled, SameAs: a.SameAs,
-			Rest: a.Rest, RegisteredModels: a.RegisteredModels, ReadFailure: a.ReadFailure, Credits: a.Credits}
+			Rest: a.Rest, RegisteredModels: a.RegisteredModels, ReadFailure: a.ReadFailure, Credits: a.Credits,
+			Use: a.Use, UseUntil: a.UseUntil}
 		if c := a.cred; c != nil {
 			v.Absent, v.Windows = []string{}, []PoolV2Reading{}
 			for _, kind := range c.absences() {
@@ -223,12 +226,15 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 	out := PoolV2Model{Model: pm.Model, Providers: pm.Providers, Windows: []string{}, Choices: []PoolV2Choice{},
 		UnmeasuredBecause: pm.UnmeasuredBecause, Uncertain: []string{}, Rows: make([]PoolV2Row, 0, len(pm.Rows))}
 
-	// The names a counting account holds, from every sign-in it is judged on.
+	// The names a counting account holds, from every sign-in it is judged on; with every account that
+	// serves the model not in use, the names those hold, so that a window they have is known and short.
+	noneCounts := noneInUse(pm.Rows)
 	for _, r := range pm.Rows {
-		if !r.Counts {
-			continue
+		group := r.group
+		if noneCounts && r.notInUse() && r.member.cred != nil {
+			group = []*Cred{r.member.cred}
 		}
-		for _, c := range r.group {
+		for _, c := range group {
 			for kind := range c.Windows {
 				if name := windowName(kind); name != "" && appliesTo(kind, pm.Model) && !slices.Contains(out.Windows, name) {
 					out.Windows = append(out.Windows, name)
@@ -272,7 +278,7 @@ func (s *State) poolV2ModelLocked(pm PoolModel, window string, floor *float64, n
 			out.Rows[i].Reading = nil
 		}
 	}
-	verdictV2(&out, floor)
+	verdictV2(&out, floor, noneCounts)
 	return out
 }
 
@@ -423,8 +429,9 @@ func (s *State) windowViewOf(c *Cred, kind string, now time.Time) WindowView {
 
 // verdictV2 sets a model's figures for the window asked and, given a floor, its verdict: schema
 // 1's membership lines first, then none for a window unknown or ambiguous to the model, else
-// enough, short or unmeasured on the measured readings of the accounts that hold the window.
-func verdictV2(pm *PoolV2Model, floor *float64) {
+// enough, short or unmeasured on the measured readings of the accounts that hold the window; short
+// too when noneCounts, as no account that serves the model is in use.
+func verdictV2(pm *PoolV2Model, floor *float64, noneCounts bool) {
 	known := pm.WindowStatus != nil && *pm.WindowStatus == WindowKnown
 	above := 0
 	for _, r := range pm.Rows {
@@ -458,7 +465,7 @@ func verdictV2(pm *PoolV2Model, floor *float64) {
 		// No verdict: the caller asked for a window the model does not have, or one it cannot tell.
 	case above > 0:
 		pm.AtOrAboveFloor, pm.Verdict = &above, text("enough")
-	case pm.Accounts > 0 && pm.Read == pm.Accounts:
+	case pm.Accounts > 0 && pm.Read == pm.Accounts, noneCounts:
 		pm.AtOrAboveFloor, pm.Verdict = &above, text("short")
 	default:
 		pm.AtOrAboveFloor, pm.Verdict, pm.UnmeasuredBecause = &above, text("unmeasured"), text("unread")

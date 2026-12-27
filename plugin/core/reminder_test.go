@@ -340,3 +340,38 @@ func TestReminderEpisodeSurvivesRestart(t *testing.T) {
 		t.Fatal("a threshold changed while down kept the old notice")
 	}
 }
+
+// The reminder speaks of the accounts in use: one that is off neither silences it with what it has
+// left nor causes it with what it has not.
+func TestTheReminderIsAboutTheAccountsInUse(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		off, on float64 // the 5-hour quota left
+		without bool    // a reminder with every account in use
+		want    bool
+	}{
+		{"one that is off and full does not silence it", .9, .1, false, true},
+		{"one that is off and low does not cause it", .1, .9, false, false},
+		{"both low", .1, .1, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newChosen(t)
+			for _, id := range []string{"c", "d"} {
+				f.remove(id)
+			}
+			f.SetConfig(reminderConfig(20))
+			f.left("a", tc.on)
+			f.left("b", tc.off)
+			for _, id := range []string{"a", "b"} {
+				f.creds[id].ruledOut = map[string]bool{"7d_opus": true}
+			}
+			if got := f.headroomLocked("claude", opus, f.c.t); (got != nil && got.low()) != tc.without {
+				t.Fatalf("with both in use: %+v", got)
+			}
+			f.use("claude", "stop", map[string]policy.AccountUse{"a": {InUse: true}, "b": {}})
+			if got := f.headroomLocked("claude", opus, f.c.t); (got != nil && got.low()) != tc.want {
+				t.Fatalf("with one off: %+v", got)
+			}
+		})
+	}
+}

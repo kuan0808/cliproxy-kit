@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginabi"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -76,6 +77,77 @@ func quotaPool(t *testing.T, url, key string, args ...string) (int, string, stri
 		t.Fatal(err)
 	}
 	return cmd.ProcessState.ExitCode(), out.String(), errOut.String()
+}
+
+// With the account that has quota left switched off, both schemas give the verdict of the other one, and
+// the command takes the answer; with nobody in use they say short, which the stop explains.
+func TestQuotaPoolCommandCountsOnlyAccountsInUse(t *testing.T) {
+	for _, tool := range []string{"bash", "curl", "python3"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " is not installed")
+		}
+	}
+	savedState, savedHost, savedReads := state, callHost, quotaPolls
+	defer func() { state, callHost, quotaPolls = savedState, savedHost, savedReads }()
+	state, quotaPolls = core.New("pool-cli-choice-test", nil), newQuotaReads()
+	h := &poolHost{usage: map[string]func() (int, string){}, reads: map[string]int{}}
+	references := map[string]string{}
+	var list []core.CredInfo
+	for id, used := range map[string]string{"full": "20", "low": "95"} {
+		file := "codex-" + id + "@example.com.json"
+		h.files = append(h.files, pluginapi.HostAuthFileEntry{ID: file, AuthIndex: id, Provider: "codex", Email: id + "@example.com"})
+		h.usage[file] = func() (int, string) {
+			return http.StatusOK, `{"rate_limit":{"primary_window":{"used_percent":` + used + `,"limit_window_seconds":604800,"reset_after_seconds":86400},"secondary_window":null}}`
+		}
+		list = append(list, core.CredInfo{ID: file, Index: id, Provider: "codex", Email: id + "@example.com"})
+	}
+	state.UpdateInventory(list)
+	for _, info := range list {
+		references[info.Index], _ = state.SetLoginIdentity(info, "codex:workspace-"+info.Index, "member", true)
+	}
+	callHost = h.call
+	acceptKey("sk-made-up-cli")
+	server := httptest.NewServer(&cliProxy{})
+	defer server.Close()
+	for _, tc := range []struct {
+		name     string
+		on       []string
+		verdict  string
+		accounts int
+		stop     string
+	}{
+		{"every account in use", []string{"full", "low"}, "enough", 2, ""},
+		{"the one with quota left is off", []string{"low"}, "short", 1, ""},
+		{"nobody is in use", nil, "short", 0, core.StopAccountsOff},
+	} {
+		accounts := map[string]policy.AccountUse{references["full"]: {}, references["low"]: {}}
+		for _, id := range tc.on {
+			accounts[references[id]] = policy.AccountUse{InUse: true}
+		}
+		state.SetConfig(core.Config{AccountsInUse: map[string]policy.AccountsInUse{"codex": {Accounts: accounts, WhenUsedUp: "stop"}}})
+		for schema, extra := range map[string][]string{"1": nil, "2": {"--window", "7d"}} {
+			exit, out, errOut := quotaPool(t, server.URL, "sk-made-up-cli", append([]string{"--schema-version", schema, "--model", "gpt-6-sol", "--floor", "15"}, extra...)...)
+			var doc struct {
+				Models []struct {
+					Verdict  string
+					Accounts int
+					Stop     *core.StopReason
+				}
+			}
+			if exit != 0 || json.Unmarshal([]byte(out), &doc) != nil || len(doc.Models) != 1 {
+				t.Fatalf("%s, schema %s = %d %s %s", tc.name, schema, exit, out, errOut)
+			}
+			m := doc.Models[0]
+			if m.Verdict != tc.verdict || m.Accounts != tc.accounts || (m.Stop == nil) != (tc.stop == "") || m.Stop != nil && m.Stop.Code != tc.stop {
+				t.Errorf("%s, schema %s: %s over %d, stop %+v", tc.name, schema, m.Verdict, m.Accounts, m.Stop)
+			}
+			for _, reference := range references {
+				if reference == "" || strings.Contains(out, reference) || strings.Contains(out, "@example.com") {
+					t.Errorf("%s, schema %s names an account: %s", tc.name, schema, out)
+				}
+			}
+		}
+	}
 }
 
 func TestQuotaPoolCommandReadsBothSchemas(t *testing.T) {

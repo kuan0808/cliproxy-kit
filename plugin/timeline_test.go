@@ -12,6 +12,7 @@ import (
 	"unique"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // seedTimeline writes a stand-in log around now: a reads a reset in place a day ago, then nothing
@@ -624,5 +625,53 @@ func TestTheTimelineIsAManagementRoute(t *testing.T) {
 	// A flat reading is still an observation, even though the chart drops it.
 	if !strings.Contains(string(body), fmt.Sprintf(`"observed_at":%d`, now.Add(-time.Hour).UnixMilli())) {
 		t.Fatal("last weekly observation missing from management timeline")
+	}
+}
+
+// An account that is not in use is in no line, pool or forecast, and is in them again once its back_at
+// has come. One lent or taking over is in them while that lasts, and one off never reads as removed.
+func TestAnAccountThatIsNotInUseHasNoLine(t *testing.T) {
+	now := time.Now()
+	ids := []string{"claude-pim@example.com.json", "claude-rue@example.com.json", "claude-sol@example.com.json"}
+	var creds []core.CredInfo
+	for i, id := range ids {
+		creds = append(creds, core.CredInfo{ID: id, Index: fmt.Sprint(i), Provider: "claude", Email: strings.TrimSuffix(strings.TrimPrefix(id, "claude-"), ".json")})
+	}
+	timelineState(t, creds...)
+	for i, id := range ids {
+		state.SetIdentity(id, fmt.Sprintf("claude:00000000-0000-4000-8000-%012d/12345678-1234-4123-8123-abcdef012345", i+1))
+		appendLines([]core.LogEntry{weekRead(id, "claude", now, -10, 0.2), weekRead(id, "claude", now, -1, 0.3)})
+	}
+	pim, rue := state.Build().Providers["claude"].Credentials[0].Reference, state.Build().Providers["claude"].Credentials[1].Reference
+	hours := func(h int) string { return now.Add(time.Duration(h) * time.Hour).Format(time.RFC3339) }
+	for _, tc := range []struct {
+		name  string
+		rue   policy.AccountUse
+		empty bool // pim's quota
+		want  string
+	}{
+		{"off", policy.AccountUse{}, false, "p•••"},
+		{"off until later", policy.AccountUse{BackAt: hours(1)}, false, "p•••"},
+		{"back since an hour", policy.AccountUse{BackAt: hours(-1)}, false, "p••• r•••"},
+		{"lent", policy.AccountUse{UsedUntil: hours(1)}, false, "p••• r•••"},
+		{"taking over", policy.AccountUse{}, true, "r••• p•••"},
+	} {
+		// sol is not named, so it waits.
+		state.SetConfig(core.Config{AccountsInUse: map[string]policy.AccountsInUse{"claude": {WhenUsedUp: "others",
+			Accounts: map[string]policy.AccountUse{pim: {InUse: true}, rue: tc.rue}}}})
+		if tc.empty {
+			state.MergeWindows(ids[0], "claude", []core.Window{{Kind: core.KindFiveHour, ResetAt: now.Add(time.Hour), ObservedAt: now}})
+		}
+		v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+		var lines []string
+		for _, a := range v.Accounts {
+			if a.Removed {
+				t.Errorf("%s: %s reads as removed", tc.name, a.Label)
+			}
+			lines = append(lines, a.Label)
+		}
+		if got := strings.Join(lines, " "); got != tc.want || v.Capacity != len(lines) || len(v.Forecast) != len(lines) {
+			t.Errorf("%s: %s, capacity %v, forecast %v; want %s", tc.name, got, v.Capacity, v.Forecast, tc.want)
+		}
 	}
 }

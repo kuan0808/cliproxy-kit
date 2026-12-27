@@ -8,6 +8,7 @@ import { ApiError, apiClient, UnexpectedPayerField } from './client';
 import { isRecord } from '@/utils/helpers';
 import type {
   QuotaPilotAttempts,
+  QuotaPilotChoice,
   QuotaPilotComposition,
   QuotaPilotConfig,
   QuotaPilotCredential,
@@ -53,6 +54,7 @@ import type {
   QuotaPilotTimelineRange,
   QuotaPilotTimelineView,
   QuotaPilotUnreadStretch,
+  QuotaPilotUse,
 } from '@/types';
 import type { Effective } from '@/types/policy.gen';
 import type { PolicyInput } from '@/types/quotaPilot';
@@ -132,6 +134,29 @@ const normalizeConfirming = (value: unknown): QuotaPilotWindow['confirming'] => 
     : { remaining: Math.min(1, Math.max(0, asNumber(value.remaining))), byMs };
 };
 
+/** `on` from a plugin that does not say. A use this page does not know never counts as in use. */
+const normalizeUse = (value: unknown): QuotaPilotUse => {
+  if (value === undefined) return 'on';
+  return value === 'on' || value === 'new' || value === 'lent' || value === 'filling'
+    ? value
+    : 'off';
+};
+
+const normalizeChoice = (value: unknown): QuotaPilotChoice | null => {
+  if (!isRecord(value)) return null;
+  return {
+    limited: value.limited === true,
+    whenUsedUp: value.when_used_up === 'others' ? 'others' : 'stop',
+    inUse: asNumber(value.in_use),
+    total: asNumber(value.total),
+    removed: listOf(value.removed, (gone) =>
+      isRecord(gone) && asString(gone.reference)
+        ? { reference: asString(gone.reference), label: asString(gone.label) }
+        : null
+    ),
+  };
+};
+
 const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
   if (!isRecord(value)) return null;
   const id = asString(value.id);
@@ -166,6 +191,9 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
     rest: normalizeRest(value.rest),
     readFailure: asString(value.read_failure),
     readStatus: asNumber(value.read_status),
+    use: normalizeUse(value.use),
+    useUntilMs: asInstantMs(value.use_until),
+    reference: asString(value.reference),
   };
 };
 
@@ -193,6 +221,14 @@ const normalizeProvider = (value: unknown): QuotaPilotProvider => {
         }))
       : [],
     models: asStrings(record.models),
+    choice: normalizeChoice(record.choice),
+    contextBuiltIn: isRecord(record.context_built_in)
+      ? Object.fromEntries(
+          Object.entries(record.context_built_in).filter(
+            (entry): entry is [string, number] => asNumber(entry[1]) > 0
+          )
+        )
+      : {},
   };
 };
 
@@ -255,6 +291,7 @@ export function normalizeQuotaPilotSnapshot(value: unknown): QuotaPilotSnapshot 
       : [],
     policy: normalizePolicyStatus(value.policy),
     observed: normalizeObserved(value.observed),
+    accountsUnread: value.accounts_unread === true,
   };
 }
 

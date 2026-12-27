@@ -540,3 +540,32 @@ func TestANewerCodexReadingStandsOverAnOlderAbsence(t *testing.T) {
 		}
 	}
 }
+
+// Schema 2 counts whom schema 1 counts. With nobody in use a window the accounts have is short, and
+// one they do not have stays unknown.
+func TestPoolV2CountsOnlyAccountsInUse(t *testing.T) {
+	p, use := chosenPool(t)
+	use("stop", "bravo")
+	doc := p.v2("7d", floor(50), opus)
+	m := modelV2(t, doc, 0)
+	if got := verdictV2Text(m); got != "known short/null" || m.Accounts != 1 || *m.BestLeft != 40 {
+		t.Errorf("one in use: %s over %d, best %v", got, m.Accounts, *m.BestLeft)
+	}
+	for _, r := range m.Rows {
+		if inUse := r.Account == opaqueID("bravo"); r.Counts != inUse || !inUse && (*r.WhyNot != "not_in_use" || r.Reading != nil || r.Order != nil) {
+			t.Errorf("row %+v", r)
+		}
+	}
+	for _, a := range doc.Accounts {
+		if want := map[string]string{opaqueID("bravo"): "on", opaqueID("delta"): "new"}[a.ID]; a.Use == nil || *a.Use != want && (want != "" || *a.Use != "off") {
+			t.Errorf("account %+v", a)
+		}
+	}
+	use("stop")
+	for window, want := range map[string]string{"7d": "known short/null", "30d": "unknown_window null/null"} {
+		m := modelV2(t, p.v2(window, floor(5), opus), 0)
+		if got := verdictV2Text(m); got != want || m.Accounts != 0 || m.BestLeft != nil || m.Stop == nil || m.Stop.Code != StopAccountsOff {
+			t.Errorf("nobody in use, %s: %s over %d, stop %+v; want %s", window, got, m.Accounts, m.Stop, want)
+		}
+	}
+}

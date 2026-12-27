@@ -216,6 +216,8 @@ type Snapshot struct {
 	// Stop is, for a band, the stop reason the band's next request meets (stop.go): its session's
 	// when the proxy has seen it, else a new session's for the model it names; absent when none.
 	Stop *StopReason `json:"stop,omitempty"`
+	// AccountsUnread says that every account is used only because the choice could not be read.
+	AccountsUnread bool `json:"accounts_unread,omitempty"`
 	// roots are the sessions by their canonical root, which Sessions' raw ids can merge.
 	roots map[string]*SessionView
 }
@@ -290,6 +292,11 @@ type ProviderView struct {
 	// Models are the models its held accounts are registered for, as model snapshots match them,
 	// for a page to preview a pick for one; management only.
 	Models []string `json:"models,omitempty"`
+	// Choice is which accounts are in use, while one is not or one it names is gone (accounts.go).
+	Choice *ChoiceView `json:"choice,omitempty"`
+	// ContextBuiltIn is the context window of the family of each of Models, whatever the settings say
+	// of it; one of no known family is left out. Management only.
+	ContextBuiltIn map[string]int `json:"context_built_in,omitempty"`
 }
 
 // FallbackView is how many sessions in use run Model in place of From.
@@ -334,6 +341,12 @@ type CredView struct {
 	// absent once a read worked.
 	ReadFailure string `json:"read_failure,omitempty"`
 	ReadStatus  int    `json:"read_status,omitempty"`
+	// Use is how the choice of accounts sees it now (accounts.go), and UseUntil when that ends by
+	// itself, where it does and the time is known.
+	Use      string    `json:"use"`
+	UseUntil time.Time `json:"use_until,omitzero"`
+	// Reference names it in the settings, as last verified; management only, left out when it never was.
+	Reference string `json:"reference,omitempty"`
 }
 
 // WindowView is one window as displayed.
@@ -511,6 +524,14 @@ func (s *State) managementSnapshotLocked() Snapshot {
 	models := s.registeredLocked()
 	for provider, view := range snap.Providers {
 		view.Models = models[provider]
+		for _, model := range view.Models {
+			if n := (Config{}).ContextLimit(model).Tokens; n > 0 {
+				if view.ContextBuiltIn == nil {
+					view.ContextBuiltIn = map[string]int{}
+				}
+				view.ContextBuiltIn[model] = n
+			}
+		}
 	}
 	return snap
 }
@@ -564,12 +585,13 @@ func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 			IdlePollMinutes:        s.cfg.IdlePollMinutes,
 			Transfer:               s.cfg.Transfer,
 		},
-		Providers:   map[string]*ProviderView{},
-		Sessions:    map[string]*SessionView{},
-		Acks:        append([]Ack{}, s.acks...),
-		Contexts:    s.contextsLocked(),
-		LastError:   s.lastError,
-		LastErrorAt: s.lastErrorAt,
+		Providers:      map[string]*ProviderView{},
+		Sessions:       map[string]*SessionView{},
+		Acks:           append([]Ack{}, s.acks...),
+		Contexts:       s.contextsLocked(),
+		LastError:      s.lastError,
+		LastErrorAt:    s.lastErrorAt,
+		AccountsUnread: s.cfg.AccountsUnread,
 	}
 	// Each session first, so the accounts can count the sessions whose next turn they serve.
 	sessions := map[string]*SessionView{}
@@ -603,20 +625,23 @@ func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 	}
 	labels, masked, same := map[string]string{}, s.labelsLocked(), s.canonicalLocked()
 	for provider, cands := range byProvider {
+		uses := s.usesLocked(provider, now)
 		ranked := s.rankLocked(cands, "", now, false)
+		sort.SliceStable(ranked, func(i, j int) bool { return uses[ranked[i].ID].InUse() && !uses[ranked[j].ID].InUse() })
 		kinds := make(map[string]Window)
 		for _, cand := range cands {
 			for kind, w := range s.creds[cand.ID].Windows {
 				kinds[kind] = w
 			}
 		}
-		pv := &ProviderView{Health: s.healthLocked(provider, "", now)}
+		pv := &ProviderView{Health: s.healthLocked(provider, "", now), Choice: s.choiceLocked(provider, uses, same, now)}
 		for i, r := range ranked {
 			c := s.creds[r.ID]
 			v := &CredView{ID: c.ID, Index: c.Index, Label: masked[c.ID], Email: c.Email, Plan: c.Plan, Order: i + 1,
 				Tier: r.Tier, Reason: r.Reason, Sessions: sessionsPerCred[c.ID],
 				Unavailable: c.Disabled || r.Blocked, Disabled: c.Disabled, BackAt: r.BackAt, Rest: c.health.view(now),
-				ReadFailure: c.readFailure, ReadStatus: c.readStatus}
+				ReadFailure: c.readFailure, ReadStatus: c.readStatus,
+				Reference: s.identities[c.ID].Reference, Use: uses[c.ID].Use, UseUntil: uses[c.ID].Until.UTC()}
 			v.Windows = s.windowViewsLocked(c, now)
 			v.Credits = s.creditView(c, now)
 			v.Absent = c.absences()
@@ -1054,12 +1079,17 @@ func (s *State) Band(session, model, client, scope string, cmd *Command) Snapsho
 	return snap
 }
 
-// maskProviders makes the accounts what a client key may read: opaque ids, no email, no credits
-// and no other sessions' fallbacks.
+// maskProviders makes the accounts what a client key may read: opaque ids, no email, no reference, no
+// account the proxy no longer holds, no credits and no other sessions' fallbacks. Who is in use stays.
 func maskProviders(providers map[string]*ProviderView, model string) {
 	scoped := ModelBucket(model)
 	for provider, pv := range providers {
-		pv.Fallbacks = nil
+		pv.Fallbacks, pv.ContextBuiltIn = nil, nil
+		if c := pv.Choice; c != nil && c.Limited {
+			c.Removed = nil
+		} else {
+			pv.Choice = nil // it was there for the removed ones alone
+		}
 		required := provider == "claude" && scoped != "" && slices.ContainsFunc(pv.Credentials, func(c *CredView) bool {
 			return slices.ContainsFunc(c.Windows, func(w WindowView) bool { return w.Kind == scoped })
 		})
@@ -1087,7 +1117,7 @@ func maskProviders(providers map[string]*ProviderView, model string) {
 				}
 			}
 			c.Incomplete = c.Incomplete || unread || !covered || !week || provider == "claude" && !five
-			c.ID, c.Email, c.SameAs = opaqueID(c.ID), "", opaqueID(c.SameAs)
+			c.ID, c.Email, c.Reference, c.SameAs = opaqueID(c.ID), "", "", opaqueID(c.SameAs)
 		}
 	}
 }

@@ -38,13 +38,18 @@ from the floor verdict and never enforces a stop.
      command outside the sandbox.
 3. Each model's `verdict`, given `--floor`:
    - `enough`: at least one counting account is read and at or above the floor.
-   - `short`: there is a counting account, and every one is read and below the floor.
+   - `short`: there is a counting account, and every one is read and below the floor; or none
+     counts because no account that serves the model is in use (`why_not: not_in_use`). Then say
+     that the accounts are switched off, not that their quota is used up. With `stop.code`
+     `accounts_off` every account of the provider is off.
    - `unmeasured`: `unmeasured_because` says why: `inventory` or `registry` (the proxy's picture
      of its accounts is incomplete), `name_not_registered`, or `unread` (no read account is at
-     or above the floor and some account is not read, or no account counts).
+     or above the floor and some account is not read, or no account counts for another reason
+     than `not_in_use`).
    - `not_pooled`: only providers quota-pilot does not read have the name.
    Without `--floor`, `verdict` is `null` and the figures stay.
-4. `rows` has one entry per account. `counts` says whether it counts, `why_not` why not, and
+4. `rows` has one entry per account. `counts` says whether it counts, `why_not` why not
+   (`not_in_use` for one its owner switched off or has not turned on yet; never add its quota), and
    `weekly_left` is the percent of its weekly quota left when `weekly_read` is true. The ranking
    fields (`tier`, `blocked`, `reason`) are the proxy's estimate of where a new session goes and
    enter no verdict. `accounts` holds each account's windows with `read_at` and `stale`, and

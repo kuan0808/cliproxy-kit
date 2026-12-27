@@ -551,7 +551,9 @@ See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
 `transfer.remind_below_percent` defaults to 0 (off). With a threshold from 1 to 50,
 `core/reminder.go` reads the canonical requested model's serving groups and preview.
 It takes the least remaining fraction across applicable windows per account and the
-greatest of those fractions across accounts. Duplicate sign-ins share one reading.
+greatest of those fractions across accounts. Duplicate sign-ins share one reading. Only
+accounts [in use](#the-accounts-a-pick-may-use) take part, so one that is off neither silences
+the reminder with what it has left nor causes it.
 An exhausted account contributes zero. An alternative with quota still counts during a
 temporary rest. There must be a usable account and fresh, complete, comparable evidence.
 The five-hour start floor, refill exception, extra usage and Google observations play no part.
@@ -962,7 +964,9 @@ asks no provider.
   each provider account once, and one it no longer holds until its last line, at that line's figure.
   A disabled account is left out over the whole range, as the pool leaves it out: its line, its
   share of the pooled history and its use in every pace go with it, while a removed one counts
-  until its last line. Accounts on different plans add unlike sizes; the page says so.
+  until its last line. An account that is [off or new](#accounts-in-use) is left out the same way
+  while that lasts. One in use until a time, or taking over, is in. Accounts on different plans
+  add unlike sizes; the page says so.
 - **A model's own week** (Fable's, from `x`) has a view of its own: each account's figure is the
   lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
   account it holds has a figure of the model. The week in force at a model's first reading is
@@ -1021,6 +1025,35 @@ The management `snapshot` request adds a `serving` object when given one `provid
 repeating either returns HTTP 400. The query reads the current inventory and registry without polling.
 Both forms include the same [policy status](#policy-files) and provider totals. Only
 `serving` is specific to the query. Scheduler offers come from the host.
+
+Every snapshot says which accounts are [in use](#accounts-in-use), for the page, the band
+([`BuildForBand`](../plugin/core/snapshot.go)) and [the owned session](#the-owned-session):
+
+- `use` stands on each Claude and Codex credential, and `use_until` beside it when that ends by
+  itself and the time is known:
+
+  | `use` | Meaning | `use_until` |
+  | --- | --- | --- |
+  | `on` | In use | None |
+  | `lent` | In use only until its `used_until` | That time |
+  | `filling` | Off, and taking over now | When the first account in use can serve again, one whose `back_at` comes included |
+  | `off` | Not in use | Its `back_at`, when it has one |
+  | `new` | Not named by the choice, or never verified. It waits to be turned on | None |
+
+- `filling` is decided without a model, so only a limit of the whole account counts there. When
+  just one model's own week is used up, `use` stays as it is and the decision for that model shows
+  who takes over. One the proxy has disabled never reads as `filling`.
+- `choice` stands on a provider that is limited: `limited`, `when_used_up`, `in_use` and `total`.
+  Both numbers count each account once however often it is signed in, by `same_as`, and leave out
+  disabled ones. `accounts_unread: true` on the whole document says that every account is used
+  only because no choice could be read.
+- Accounts outside the pool come last in `credentials`; each part keeps its order.
+- Only the management snapshot has `reference` (the name of the account in the settings, as last
+  verified), `choice.removed` (`{reference, label}` of each account the choice names that the proxy
+  no longer holds, which alone is enough for a `choice` to appear) and `context_built_in` (the
+  built-in context size of each registered model, whatever `context_lengths` says).
+
+The rest of this section is about the `serving` object:
 
 - Match the provider and model exactly after lowercasing and dropping context and thinking
   suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
@@ -1254,7 +1287,8 @@ for a value not known:
 - `accounts`: every credential the host holds, by opaque id and masked label, with its provider,
   plan, `disabled`, `same_as` (the [reporting group](#where-quota-went) representative), `rest`,
   `registered_models`, `read_failure` (this call's timeout or the last quota read's failure),
-  Codex `credits`, `absent` windows and `windows` (`kind`, `left`, `reset_at`, `read_at`, `stale`).
+  Codex `credits`, `absent` windows, `windows` (`kind`, `left`, `reset_at`, `read_at`, `stale`), and
+  `use` with `use_until`, as [the snapshot has them](#serving-accounts).
   A credential quota-pilot does not read has its id, provider, model count and `disabled` only.
 - `models`: per model asked, the `providers` whose accounts registered it, `verdict`,
   `unmeasured_because`, `accounts` (those that count), `read`, `at_or_above_floor`,
@@ -1272,8 +1306,11 @@ the whole pool. A failed check leaves every model `unmeasured` with no rows.
   normalization.
 
 A row does not count when its account is disabled
-(`why_not: disabled`), has not registered the name (`not_registered`), or is a second sign-in to
-a provider account already counted (`same_account`, with `counted_under`). Counting rows come
+(`why_not: disabled`), has not registered the name (`not_registered`), is outside
+[the pool a request for the model may go to](#the-accounts-a-pick-may-use) (`not_in_use`), or is a
+second sign-in to a provider account already counted (`same_account`, with `counted_under`).
+`why_not` is an open list. A row can count for one model while its account's `use` is `off`: with
+`when_used_up: others` it takes over for that model alone. Counting rows come
 first, each part in the order a pick ranks them; `tier`, `blocked`, `resting`, `back_at` and
 `reason` are that ranking's estimate and enter no verdict.
 
@@ -1283,8 +1320,9 @@ Otherwise each required reading must be valid, no older than `stale_after_second
 its reset. If another account holds the model's week, an account with no reading of it needs
 explicit evidence that it lacks that limit. All sign-ins to one provider account contribute
 their held windows to the [window rules](#reading-quota), including disabled sign-ins
-and those not registered for the asked model. Counting and representative selection use only
-enabled sign-ins registered for that model. An ineligible sign-in contributes no absent marks:
+and those not registered for the asked model. One that is not in use contributes nothing. Counting
+and representative selection use only enabled sign-ins in use that registered that model. An
+ineligible sign-in contributes no absent marks:
 those marks do not expire, while a member's pending fall settles after five minutes even without
 another reading. A fall still waiting in any member or in their combined windows leaves the
 account not read, including a single sign-in. So does a week whose limit the account
@@ -1299,8 +1337,11 @@ and is never read.
 `verdict`, given a floor, is the first that holds: `unmeasured` (`inventory` or `registry`);
 `unmeasured` with `name_not_registered` (no account registered the name); `not_pooled` (only
 providers quota-pilot does not read did); `enough` (a counting account is read at or above the
-floor); `short` (there is a counting account and every one is read); else `unmeasured` with
-`unread`. So a stale, unreadable, half-loaded or empty pool is never `short`. Without a floor
+floor); `short` (there is a counting account and every one is read, or none counts and an account
+that serves the model is not in use, which is known and not unread); else `unmeasured` with
+`unread`. With every account of the provider off, `stop` beside it has the code
+[`accounts_off`](#stops-of-the-choice). So a stale, unreadable, half-loaded or empty pool is never
+`short`. Without a floor
 `verdict` is `null` and the figures stay.
 
 A Codex account's `credits` come only from its usage answer: `unlimited` when it
@@ -1338,7 +1379,8 @@ The document (`core/poolv2.go`) has every key always, with `null` for a value no
   it cannot name, in either list; it is the one key left out, when that count is 0.
 - `models`: per model asked, in the order asked, `providers`, `windows` (the names its counting
   accounts hold that bound the model: limits of the whole account and, on Claude, the model's own
-  week), `window_status` (`known`, `unknown_window` or `ambiguous_window`; `null` without a
+  week; when none counts because the ones that serve it are not in use, the names those hold),
+  `window_status` (`known`, `unknown_window` or `ambiguous_window`; `null` without a
   window, or when a membership line below decides), `choices` (for an ambiguous name, each limit
   it matches: `account`, `duration_seconds`, `slot`, `scope`, `metric`), `verdict`,
   `unmeasured_because`, `accounts`, `read`, `at_or_above_floor`, `best_left`, `uncertain` and
@@ -1359,13 +1401,15 @@ or stale one. A group of sign-ins to one provider account is read by schema 1's 
 `verdict`, given a floor, is the first that holds: schema 1's `unmeasured` (`inventory` or
 `registry`), `unmeasured` with `name_not_registered` and `not_pooled`; `null` for an unknown or
 ambiguous window; else, over the counting accounts not `absent`, `enough` (a measured reading at
-or above the floor), `short` (every one measured) or `unmeasured` with `unread`. A stale,
-confirming or missing reading is never `short`.
+or above the floor), `short` (every one measured, or none in use as in schema 1) or `unmeasured`
+with `unread`. A stale, confirming or missing reading is never `short`.
 
 The command checks the answer with `python3 -I` before it prints it unchanged: strict JSON with
 duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, the models, window and
 floor of the call, rows that point at listed accounts, and counts and a verdict that follow from the
-rows' own readings. It does not work a row's reading out again from the account's windows: a group
+rows' own readings. It takes any `why_not`; the command of 0.6.0 and older takes only the three it
+knows, and answers `POOL_RESPONSE_INVALID` while an account is not in use. It does not work a row's
+reading out again from the account's windows: a group
 of sign-ins combines several. An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
 one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
@@ -1789,7 +1833,8 @@ another key succeeds under it
 ([ADR-0017](adr/0017-client-companions-and-session-ownership.md#sessions-saved-without-the-mark)).
 Every read and command checks all of this again.
 
-The answer, `{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool}`, is
+The answer,
+`{schema_version: 1, boot_id, generated_at, reason?, session, ack?, stop?, pool, accounts_unread?}`, is
 bounded. `session` is that one session, or `null` with a `reason`: `no_session`,
 `no_caller_scope` (a proxy without `api-keys`), `not_owned` (another principal's session, or none
 by that id: the two read alike), `not_verified` (this key's session, without a main success since

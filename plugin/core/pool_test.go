@@ -2,11 +2,15 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/policy"
 )
 
 // Every figure here is made up: no reading of a real account.
@@ -189,28 +193,28 @@ func TestPoolDocumentForEnough(t *testing.T) {
   "accounts": [
     {"id": "{alpha}", "label": "a•••", "provider": "claude", "plan": "Max 20x",
      "disabled": false, "same_as": null, "rest": null, "registered_models": 9,
-     "read_failure": null, "credits": null, "absent": ["7d_opus", "7d_sonnet"],
+     "read_failure": null, "credits": null, "use": "on", "use_until": null, "absent": ["7d_opus", "7d_sonnet"],
      "windows": [
        {"kind": "5h", "left": 80, "reset_at": "2026-01-10T15:00:00Z", "read_at": "2026-01-10T11:58:40Z", "stale": false},
        {"kind": "7d", "left": 71, "reset_at": "2026-01-15T03:00:00Z", "read_at": "2026-01-10T11:58:40Z", "stale": false},
        {"kind": "7d_fable", "left": 62.5, "reset_at": "2026-01-12T08:00:00Z", "read_at": "2026-01-10T11:58:40Z", "stale": false}]},
     {"id": "{bravo}", "label": "b•••", "provider": "claude", "plan": "Max 5x",
      "disabled": false, "same_as": null, "rest": null, "registered_models": 9,
-     "read_failure": null, "credits": null, "absent": ["7d_opus", "7d_sonnet"],
+     "read_failure": null, "credits": null, "use": "on", "use_until": null, "absent": ["7d_opus", "7d_sonnet"],
      "windows": [
        {"kind": "5h", "left": 55, "reset_at": "2026-01-10T14:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d", "left": 9, "reset_at": "2026-01-15T03:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d_fable", "left": 30, "reset_at": "2026-01-14T08:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false}]},
     {"id": "{charlie}", "label": "c•••", "provider": "claude", "plan": "Max 20x",
      "disabled": false, "same_as": null, "rest": null, "registered_models": 9,
-     "read_failure": null, "credits": null, "absent": ["7d_opus", "7d_sonnet"],
+     "read_failure": null, "credits": null, "use": "on", "use_until": null, "absent": ["7d_opus", "7d_sonnet"],
      "windows": [
        {"kind": "5h", "left": 40, "reset_at": "2026-01-10T13:30:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d", "left": 48, "reset_at": "2026-01-13T19:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d_fable", "left": 0, "reset_at": "2026-01-16T08:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false}]},
     {"id": "{delta}", "label": "d•••", "provider": "claude", "plan": "Pro",
      "disabled": false, "same_as": null, "rest": null, "registered_models": 7,
-     "read_failure": null, "credits": null, "absent": ["7d_fable", "7d_opus", "7d_sonnet"],
+     "read_failure": null, "credits": null, "use": "on", "use_until": null, "absent": ["7d_fable", "7d_opus", "7d_sonnet"],
      "windows": [
        {"kind": "5h", "left": 90, "reset_at": "2026-01-10T16:00:00Z", "read_at": "2026-01-10T11:58:42Z", "stale": false},
        {"kind": "7d", "left": 85, "reset_at": "2026-01-14T10:00:00Z", "read_at": "2026-01-10T11:58:42Z", "stale": false}]}
@@ -277,14 +281,14 @@ func TestPoolDocumentForUnread(t *testing.T) {
   "accounts": [
     {"id": "{bravo}", "label": "b•••", "provider": "claude", "plan": "Max 5x",
      "disabled": false, "same_as": null, "rest": null, "registered_models": 9,
-     "read_failure": null, "credits": null, "absent": ["7d_opus", "7d_sonnet"],
+     "read_failure": null, "credits": null, "use": "on", "use_until": null, "absent": ["7d_opus", "7d_sonnet"],
      "windows": [
        {"kind": "5h", "left": 55, "reset_at": "2026-01-10T14:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d", "left": 9, "reset_at": "2026-01-15T03:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false},
        {"kind": "7d_fable", "left": 30, "reset_at": "2026-01-14T08:00:00Z", "read_at": "2026-01-10T11:58:41Z", "stale": false}]},
     {"id": "{echo}", "label": "e•••", "provider": "claude", "plan": null,
      "disabled": false, "same_as": null, "rest": null, "registered_models": 9,
-     "read_failure": "login", "credits": null, "absent": [],
+     "read_failure": "login", "credits": null, "use": "on", "use_until": null, "absent": [],
      "windows": [
        {"kind": "7d", "left": 64, "reset_at": "2026-01-13T19:00:00Z", "read_at": "2026-01-09T20:11:02Z", "stale": true}]}
   ],
@@ -890,5 +894,148 @@ func TestPoolWhyNot(t *testing.T) {
 	}
 	if m := doc.Models[0]; m.Accounts != 1 || m.Rows[0].Account != opaqueID("on") {
 		t.Fatalf("counting rows = %d, first %s", m.Accounts, m.Rows[0].Account)
+	}
+}
+
+// chosenPool is four accounts at 60, 40, 20 and 10 percent of their week, all signed in. use sets who is
+// in use; delta is never named, so it waits as new while one is off.
+func chosenPool(t *testing.T) (p *pool, use func(whenUsedUp string, on ...string)) {
+	t.Helper()
+	p = newPool("alpha", "bravo", "charlie", "delta")
+	for i, id := range []string{"alpha", "bravo", "charlie", "delta"} {
+		p.s.SetIdentity(id, madeUpSeat(i+1))
+		p.full(id, win("5h", 90, poolNow.Add(3*time.Hour)), win("7d", []float64{60, 40, 20, 10}[i], poolNow.Add(72*time.Hour)))
+	}
+	return p, func(whenUsedUp string, on ...string) {
+		t.Helper()
+		accounts := map[string]policy.AccountUse{}
+		for _, id := range []string{"alpha", "bravo", "charlie"} {
+			accounts[p.s.identities[id].Reference] = policy.AccountUse{InUse: slices.Contains(on, id)}
+		}
+		if len(accounts) != 3 {
+			t.Fatal("an account has no reference")
+		}
+		p.s.SetConfig(Config{AccountsInUse: map[string]policy.AccountsInUse{"claude": {Accounts: accounts, WhenUsedUp: whenUsedUp}}})
+	}
+}
+
+func (p *pool) uses(doc Pool) string {
+	var out []string
+	for _, id := range []string{"alpha", "bravo", "charlie", "delta"} {
+		for _, a := range doc.Accounts {
+			if a.ID == opaqueID(id) && a.Use != nil {
+				out = append(out, *a.Use)
+			}
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// Only an account in use counts: the best of the ones that are off changes no figure and no verdict.
+func TestThePoolCountsOnlyAccountsInUse(t *testing.T) {
+	p, use := chosenPool(t)
+	if m := p.read(floor(50), opus).Models[0]; verdictText(m) != "enough/null" || m.Accounts != 4 {
+		t.Fatalf("without a choice: %s over %d", verdictText(m), m.Accounts)
+	}
+	use("stop", "bravo", "charlie")
+	doc := p.read(floor(50), opus)
+	m := doc.Models[0]
+	if verdictText(m) != "short/null" || m.Accounts != 2 || m.Read != 2 || *m.AtOrAboveFloor != 0 || *m.BestWeeklyLeft != 40 || m.Stop != nil {
+		t.Errorf("alpha off: %s, %d read of %d, best %v, stop %+v", verdictText(m), m.Read, m.Accounts, *m.BestWeeklyLeft, m.Stop)
+	}
+	if got := verdictText(p.read(floor(30), opus).Models[0]); got != "enough/null" {
+		t.Errorf("alpha off, bravo above the floor: %s", got)
+	}
+	for _, id := range []string{"alpha", "delta"} {
+		if r := rowOf(t, doc, opus, id); r.Counts || *r.WhyNot != "not_in_use" || r.WeeklyRead || r.WeeklyLeft != nil || r.Tier != nil || r.Reason != nil {
+			t.Errorf("%s = %+v", id, r)
+		}
+	}
+	if got := p.uses(doc); got != "off on on new" {
+		t.Errorf("uses %s", got)
+	}
+	// One that cannot be read and is not in use leaves nothing unmeasured.
+	p.c.add(time.Hour)
+	for _, id := range []string{"bravo", "charlie"} {
+		p.full(id, win("5h", 90, poolNow.Add(3*time.Hour)), win("7d", 15, poolNow.Add(72*time.Hour)))
+	}
+	if m := p.read(floor(50), opus).Models[0]; verdictText(m) != "short/null" {
+		t.Errorf("alpha off and stale: %s", verdictText(m))
+	}
+}
+
+// With nobody in use, what is left is known: nothing. The stop beside it says why.
+func TestAPoolNobodyIsInUseOfIsShort(t *testing.T) {
+	p, use := chosenPool(t)
+	use("stop")
+	m := p.read(floor(5), opus).Models[0]
+	if verdictText(m) != "short/null" || m.Accounts != 0 || m.Read != 0 || *m.AtOrAboveFloor != 0 || m.BestWeeklyLeft != nil {
+		t.Errorf("%s, %d read of %d", verdictText(m), m.Read, m.Accounts)
+	}
+	if m.Stop == nil || m.Stop.Code != StopAccountsOff {
+		t.Errorf("stop %+v", m.Stop)
+	}
+	// Disabled and never in use together are as well known; disabled alone stays unread, as before.
+	for i := range p.list[:3] {
+		p.list[i].Disabled = true
+	}
+	p.s.UpdateInventory(p.list)
+	if got := verdictText(p.read(floor(5), opus).Models[0]); got != "short/null" {
+		t.Errorf("three disabled, one waiting: %s", got)
+	}
+	// Off accounts that take over count, and a model's own week decides for that model alone.
+	p, use = chosenPool(t)
+	use("others")
+	doc := p.read(floor(50), opus)
+	if m := doc.Models[0]; verdictText(m) != "enough/null" || m.Accounts != 3 || p.uses(doc) != "filling filling filling new" {
+		t.Errorf("others: %s over %d, %s", verdictText(m), m.Accounts, p.uses(doc))
+	}
+	use("others", "charlie")
+	for _, id := range []string{"alpha", "bravo", "charlie"} {
+		left := map[string]float64{"alpha": 60, "bravo": 40, "charlie": 0}[id]
+		p.full(id, win("5h", 90, poolNow.Add(3*time.Hour)), win("7d", 60, poolNow.Add(72*time.Hour)), win("7d_fable", left, poolNow.Add(72*time.Hour)))
+	}
+	doc = p.read(floor(50), fable, opus)
+	if f, o := doc.Models[0], doc.Models[1]; f.Accounts != 3 || o.Accounts != 1 || p.uses(doc) != "off off on new" {
+		t.Errorf("charlie's Fable week is empty: %d count for Fable, %d for Opus, %s", f.Accounts, o.Accounts, p.uses(doc))
+	}
+}
+
+// Two users of one Codex workspace count as one account here and are two in the choice: the one that is
+// off neither stands for the other nor lends it its reading.
+func TestAnAccountOffDoesNotStandForAnother(t *testing.T) {
+	p := newPool()
+	p.list = []CredInfo{{ID: "one", Index: "one", Provider: "codex"}, {ID: "two", Index: "two", Provider: "codex"}}
+	p.s.UpdateInventory(p.list)
+	for i, info := range p.list {
+		p.reg[info.ID] = []string{astra}
+		p.s.SetLoginIdentity(info, "codex:Workspace", info.ID, true)
+		p.s.ReadUsage(info.ID, "codex", []byte(fmt.Sprintf(`{"rate_limit":{"primary_window":{"limit_window_seconds":604800,"used_percent":%d,"reset_after_seconds":360000},"secondary_window":null}}`, []int{70, 10}[i])), p.c.t)
+		p.c.add(time.Second) // two was read last
+	}
+	p.s.SetConfig(Config{AccountsInUse: map[string]policy.AccountsInUse{"codex": {WhenUsedUp: "stop",
+		Accounts: map[string]policy.AccountUse{p.s.identities["one"].Reference: {InUse: true}, p.s.identities["two"].Reference: {}}}}})
+	doc := p.read(floor(15), astra)
+	if m := doc.Models[0]; m.Accounts != 1 || m.BestWeeklyLeft == nil || *m.BestWeeklyLeft != 30 || *rowOf(t, doc, astra, "two").WhyNot != "not_in_use" {
+		t.Errorf("%+v", m)
+	}
+}
+
+// A sign-in only the registry names, such as an API key in the proxy's config, waits as a new one does.
+func TestASignInWithoutALedgerEntryWaitsToo(t *testing.T) {
+	p, use := chosenPool(t)
+	p.reg["config-key"] = []string{opus}
+	if r := rowOf(t, p.read(nil, opus), opus, "config-key"); !r.Counts {
+		t.Errorf("without a choice: %+v", r)
+	}
+	use("stop", "alpha")
+	doc := p.read(nil, opus)
+	if r := rowOf(t, doc, opus, "config-key"); r.Counts || *r.WhyNot != "not_in_use" {
+		t.Errorf("%+v", r)
+	}
+	for _, a := range doc.Accounts {
+		if a.ID == opaqueID("config-key") && (a.Use != nil || a.UseUntil != nil) {
+			t.Errorf("a use without a ledger entry: %+v", a)
+		}
 	}
 }

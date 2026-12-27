@@ -236,6 +236,8 @@ for good in ('0', '100', '100.00', '0100.00', '000100.000', '007', '15.25', '99.
     assert parse_qs(seen[0][1]) == {'model': ['m'], 'floor': [good]}, seen
 status, out, err, _ = run('--help', env=pair)
 assert status == 0 and out.startswith(b'Usage: quota-pool') and seen == [], (status, err)
+for said in ('only accounts in use count', 'not_in_use', 'accounts_off'):
+    assert said in ' '.join(out.decode().split()), (said, out)
 
 
 # Schema 2: its own resource, never /pool, and an answer printed only when it answers this call.
@@ -361,6 +363,30 @@ for changes in (dict(verdict='short', at_or_above_floor=0), dict(best_left=59), 
     serve(doc)
     failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
 
+# Only accounts in use count. With one off the verdict is the other's; with every one off it is short
+# with nothing read. A reason this command does not know yet leaves a row out like any other.
+one_off = v2doc(['gpt-6.3-astra'], '30d', 25, 'short')
+one_off['accounts'].append(dict(one_off['accounts'][0], id='y', use='off', use_until=None))
+row = dict(one_off['models'][0]['rows'][0], account='y', counts=False, why_not='not_in_use', reading=None)
+one_off['models'][0]['rows'].append(row)
+later = json.loads(json.dumps(one_off))
+later['models'][0]['rows'][1]['why_not'] = 'a_later_reason'
+all_off = v2doc(['gpt-6.3-astra'], '30d', 25, 'short')
+all_off['models'][0].update(rows=[dict(row, account='x')], accounts=0, read=0, best_left=None)
+no_reason = json.loads(json.dumps(all_off))
+no_reason['models'][0]['rows'][0]['why_not'] = 'disabled'
+for doc, changes in ((one_off, dict(verdict='enough', at_or_above_floor=1)), (all_off, dict(verdict='unmeasured', unmeasured_because='unread')),
+                     (all_off, dict(verdict='enough')), (no_reason, {})):
+    doc = json.loads(json.dumps(doc))
+    doc['models'][0].update(changes)
+    serve(doc)
+    failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+for why in ('', 7):
+    doc = json.loads(json.dumps(one_off))
+    doc['models'][0]['rows'][1]['why_not'] = why
+    serve(doc)
+    failed('POOL_RESPONSE_INVALID', run(*asked, env=pair))
+
 # A known window without a floor, an unknown one, or none at all, answer with no verdict.
 confirming = json.loads(good)
 model = confirming['models'][0]
@@ -374,7 +400,7 @@ membership = json.loads(good)
 membership.update(errors=['registry'])
 membership['models'][0].update(rows=[], windows=[], providers=[], window_status=None, accounts=0,
     read=0, best_left=None, at_or_above_floor=None, unmeasured_because='registry', verdict='unmeasured')
-for args, doc in ((asked, trailing), (asked, unreset), (asked, confirming), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
+for args, doc in ((asked, one_off), (asked, later), (asked, all_off), (asked, trailing), (asked, unreset), (asked, confirming), (asked, membership), (asked[:-2], v2doc(['gpt-6.3-astra'], '30d')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'unknown_window')),
                   (asked, v2doc(['gpt-6.3-astra'], '30d', 25, None, 'ambiguous_window')),
                   (('--schema-version', '2'), v2doc([])),

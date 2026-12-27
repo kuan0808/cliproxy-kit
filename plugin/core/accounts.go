@@ -2,6 +2,7 @@ package core
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,17 +19,22 @@ const (
 	UseLent = "lent" // it is used until its used_until, then it is off again
 	UseOff  = "off"  // it is not used for now
 	UseNew  = "new"  // the choice, which leaves one out, does not name it: it waits to be turned on
+	// UseFilling is one that is off and takes over now, as no account in use can serve. The setting
+	// alone never gives it (usesLocked).
+	UseFilling = "filling"
 )
 
 // Standing is one of the uses above, and the time the entry sets for it: the back_at of one that is
-// off, the used_until of one that is lent.
+// off, the used_until of one that is lent, the end of the taking over of one that fills in.
 type Standing struct {
 	Use   string
 	Until time.Time
 }
 
 // InUse says whether the account may be used.
-func (s Standing) InUse() bool { return s.Use == UseOn || s.Use == UseLent }
+func (s Standing) InUse() bool {
+	return s.Use == UseOn || s.Use == UseLent || s.Use == UseFilling
+}
 
 // entryAt is what an account's own entry says at t: on when it is switched on or its back_at has come,
 // lent before its used_until, else off. Every spelling of an entry has an answer.
@@ -183,6 +189,126 @@ func (p usable) spent(c *Cred, model string) bool {
 // there: the account is outside the pool, or it sheds its sessions.
 func (p usable) leaves(id, model string) bool {
 	return !p.has(id) || p.sheds(p.s.creds[id], model)
+}
+
+// usesLocked is how every reader sees each account the proxy holds of a provider: as its choice does, and
+// filling where it takes over. It is asked without a model, so only a limit of the whole account lets
+// others take over here; the used-up week of one model shows in the decision for that model.
+func (s *State) usesLocked(provider string, now time.Time) map[string]Standing {
+	pool := s.usableLocked(provider, "", now, nil)
+	uses := map[string]Standing{}
+	for id, c := range s.creds {
+		if c.Provider != provider {
+			continue
+		}
+		standing := s.standingLocked(provider, id, now)
+		if pool.filling && standing.Use == UseOff && !c.Disabled {
+			standing = Standing{Use: UseFilling, Until: pool.over()}
+		}
+		uses[id] = standing
+	}
+	return uses
+}
+
+// over is when the taking over ends by itself: when the first account in use can serve again, or the
+// first that is off is in use again and can. Zero when that is not known.
+func (p usable) over() time.Time {
+	var first time.Time
+	for id, c := range p.s.creds {
+		if c.Provider != p.provider {
+			continue
+		}
+		standing, held := p.s.standingLocked(p.provider, id, p.now), p.s.heldLocked(c, "", p.now, false)
+		at := held.until
+		switch {
+		case standing.Use == UseNew:
+			continue
+		case standing.Use == UseOff:
+			if standing.Until.IsZero() || !held.able() && at.IsZero() {
+				continue
+			}
+			at = latest(at, standing.Until)
+		case held.passes() && at.IsZero():
+			return time.Time{} // the proxy's own hold ends within minutes, and does not say when
+		case at.IsZero() || standing.Use == UseLent && !at.Before(standing.Until):
+			continue
+		}
+		if first.IsZero() || at.Before(first) {
+			first = at
+		}
+	}
+	return first
+}
+
+// ChoiceView is what a provider's choice of accounts comes to now.
+type ChoiceView struct {
+	Limited    bool   `json:"limited"`      // an account is not in use
+	WhenUsedUp string `json:"when_used_up"` // stop or others
+	// InUse and Total count provider accounts, each once however often it is signed in: the ones in
+	// use, and all the proxy holds and has not disabled.
+	InUse int `json:"in_use"`
+	Total int `json:"total"`
+	// Removed are the accounts the choice names and the proxy no longer holds; management only.
+	Removed []RemovedAccount `json:"removed,omitempty"`
+}
+
+// RemovedAccount is an account the proxy no longer holds, by the masked label it last had, "" when
+// none is remembered.
+type RemovedAccount struct {
+	Reference string `json:"reference"`
+	Label     string `json:"label"`
+}
+
+// choiceLocked is the choice of a provider whose accounts have uses, same naming what a sign-in
+// counts under (canonicalLocked). Nil while every account is in use and none it names is gone.
+func (s *State) choiceLocked(provider string, uses map[string]Standing, same map[string]string, now time.Time) *ChoiceView {
+	view := &ChoiceView{Limited: s.limitedLocked(provider, now), WhenUsedUp: s.cfg.AccountsInUse[provider].WhenUsedUp,
+		Removed: s.removedLocked(provider)}
+	if !view.Limited && len(view.Removed) == 0 {
+		return nil
+	}
+	accounts := map[string]bool{}
+	for id, use := range uses {
+		if s.creds[id].Disabled {
+			continue
+		}
+		if to := same[id]; s.creds[to] != nil {
+			id = to
+		}
+		accounts[id] = accounts[id] || use.InUse()
+	}
+	view.Total = len(accounts)
+	for _, inUse := range accounts {
+		if inUse {
+			view.InUse++
+		}
+	}
+	return view
+}
+
+// removedLocked are the accounts a provider's choice names that the proxy no longer holds, by
+// reference. None before the proxy's list was read.
+func (s *State) removedLocked(provider string) []RemovedAccount {
+	if !s.inventoryLoaded {
+		return nil
+	}
+	held, last := map[string]bool{}, map[string]Identity{}
+	for _, id := range slices.Sorted(maps.Keys(s.identities)) {
+		identity := s.identities[id]
+		if c := s.creds[id]; c != nil && c.Provider == provider {
+			held[identity.Reference] = true
+		}
+		if identity.Seen.After(last[identity.Reference].Seen) {
+			last[identity.Reference] = identity
+		}
+	}
+	var removed []RemovedAccount
+	for _, reference := range slices.Sorted(maps.Keys(s.cfg.AccountsInUse[provider].Accounts)) {
+		if !held[reference] {
+			removed = append(removed, RemovedAccount{Reference: reference, Label: last[reference].Label})
+		}
+	}
+	return removed
 }
 
 // hold is why an account cannot take a request for a model now; the zero value is one that can.

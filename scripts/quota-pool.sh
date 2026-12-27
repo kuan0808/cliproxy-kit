@@ -38,6 +38,11 @@ Reading the output:
   KEY_NOT_ACCEPTED: Quota appears after this key's first accepted request. If it still does not
   appear after a message, check the client sign-in.
 
+Accounts: only accounts in use count: the owner can switch one off, and a new one can wait to be
+turned on. A row that is left out for it has why_not not_in_use and enters no figure. When that holds
+for every account that serves the model, the verdict is short, with stop code accounts_off when
+every account of the provider is off: no request is sent until one is in use again.
+
 Names: ask with a name the proxy lists for clients. A name no account has registered answers
 unmeasured with name_not_registered, even when the proxy would serve it through a prefix or an
 alias. A listed name that hides its model family is judged on the all-models week alone.
@@ -274,7 +279,7 @@ def valid(doc):
         for key, row in rows.items():
             why, under = row['why_not'], row['counted_under']
             if (key not in providers or row['provider'] != providers[key] or row['counts'] is not (why is None)
-                    or why not in (None, 'disabled', 'not_registered', 'same_account')
+                    or not (why is None or isinstance(why, str) and why)
                     or (why == 'same_account') != (under is not None)
                     or under is not None and rows[under]['counts'] is not True):
                 return False
@@ -288,6 +293,8 @@ def valid(doc):
             status = 'ambiguous_window' if m['choices'] else 'known' if name in m['windows'] else 'unknown_window'
         if m['window_status'] != status or any(rows[c['account']]['counts'] is not True for c in m['choices']):
             return False
+        # With every account that serves the model not in use, there is nothing to read: it is short.
+        off = not any(r['counts'] for r in rows.values()) and any(r['why_not'] == 'not_in_use' for r in rows.values())
         left, accounts = [], 0
         for row in rows.values():
             w = row['reading']
@@ -304,7 +311,7 @@ def valid(doc):
             above = sum(n >= floor for n in left)
             if above:
                 verdict = 'enough'
-            elif accounts and len(left) == accounts:
+            elif off or accounts and len(left) == accounts:
                 verdict = 'short'
             else:
                 verdict, because = 'unmeasured', 'unread'

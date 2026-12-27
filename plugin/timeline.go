@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"math"
 	"net/http"
@@ -211,8 +212,14 @@ func buildTimeline(now int64, asked string) timelineDoc {
 		// those the log names that it no longer holds, while their lines reach the chart.
 		var members []*timelineMember
 		emails := map[string]string{}
+		used := map[string]bool{} // by the sign-in an account counts under, which another can be used by
 		for _, cv := range snap.Providers[name].Credentials {
-			if cv.Disabled || cv.SameAs != "" {
+			if !cv.Disabled && cv.Use != core.UseOff && cv.Use != core.UseNew {
+				used[cmp.Or(cv.SameAs, cv.ID)] = true
+			}
+		}
+		for _, cv := range snap.Providers[name].Credentials {
+			if cv.SameAs != "" || !used[cv.ID] {
 				continue
 			}
 			absent := map[string]bool{}

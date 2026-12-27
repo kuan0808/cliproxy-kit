@@ -130,6 +130,9 @@ policy:
   Codex over WebSocket, its default, shows only `Bad Request`.
 - An account that is off, new, used only until a set time or standing in for others never pays with
   [extra usage](#claude-extra-usage).
+- `quota-pool`, the low-quota reminder and the Forecast count only the accounts in use and those
+  standing in for them. An account that is off is still read, so its quota and reset times stay
+  current.
 - A few requests [never ask Quota Pilot](architecture.md#limitations) and do not follow the choice.
 - Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
   A time in quotes is kept as written. Without quotes it may be stored in its standard form, such as

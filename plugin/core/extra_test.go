@@ -649,7 +649,8 @@ func TestSelectorsPersistAsAHashOnly(t *testing.T) {
 	for name, v := range map[string]any{"snapshot": f.s.Build(), "band": f.s.BuildForBand("s1", xOpus, ""), "pool": f.s.Pool(PoolInput{}),
 		"log": f.s.TakeLog(), "selectors": f.s.Selectors(), "decision": d} {
 		body, _ := json.Marshal(v)
-		if strings.Contains(string(body), xScope) || strings.Contains(string(body), hash) || strings.Contains(string(body), "acc_") {
+		if strings.Contains(string(body), xScope) || strings.Contains(string(body), hash) ||
+			name != "snapshot" && strings.Contains(string(body), "acc_") { // the page names accounts by reference
 			t.Fatalf("%s shows the scope: %s", name, body)
 		}
 	}
