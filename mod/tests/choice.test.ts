@@ -277,6 +277,29 @@ describe('an account that is off and serves one model is in neither the count no
   })
 })
 
+describe('two users of one account hold one line in the switch menu', () => {
+  /** What the menu says beside a•••, where b••• is what c••• counts under. */
+  const menu = (b: Partial<SnapCred>, c: Partial<SnapCred>, choice: [number, number], blocked: string[]) => {
+    const state: State = { creds: { a: { use: 'on' }, b, c: { ...c, same_as: 'claude-b' } }, choice, session: { blocked } }
+    return (facts(state, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []).filter(a => /^(to|not)-/.test(a.key)).map(a => [a.key, Boolean(a.run)])
+  }
+  test('the one in use, where the one they count under is off', () => {
+    expect(menu({ use: 'off' }, { use: 'on' }, [2, 2], ['claude-b'])).toEqual([['to-claude-c', true]])
+  })
+  test('the one they count under, where both are in use', () => {
+    expect(menu({ use: 'on' }, { use: 'on' }, [2, 2], [])).toEqual([['to-claude-b', true]])
+  })
+  test('without a button, where both are off', () => {
+    expect(menu({ use: 'off' }, { use: 'off' }, [1, 2], ['claude-b', 'claude-c'])).toEqual([['not-claude-b', false]])
+  })
+  test('the one in use says when its quota is back', () => {
+    const spent = { use: 'on', tier: 3, unavailable: true, back_at: iso(3 * H) }
+    const state: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: { ...spent, same_as: 'claude-b' } }, choice: [2, 2], session: { blocked: ['claude-b', 'claude-c'] } }
+    const acts = facts(state, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []
+    expect(acts.find(a => a.key === 'not-claude-c')?.label).toBe('c••• back in 3h')
+  })
+})
+
 const UI: UiState = {
   switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null, pending: [], notice: '', noticeIsError: false,
   busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [], noticeLife: null,

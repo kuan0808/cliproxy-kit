@@ -309,6 +309,23 @@ check(lines[2] == '2 of 3 accounts in use' and 'c••• · disabled · Likely
 code, out, _ = (answers.update({BASE + 'session': (200, chosen())}), run('switch', C, '--session', SESSION, tty_answer=b'y\n'))[1]
 check(code == 1 and len(seen) == 1 and '[y/N]' not in out, f'no switch to one left out: {out!r}')
 
+# Two users of one account hold one line: the one they count under, or the one in use where that one is off.
+def two_users(uses, in_use, blocked):
+    d = chosen(('on', *uses), in_use, blocked)
+    d['pool']['claude']['choice']['total'] = 2
+    d['pool']['claude']['credentials'][2]['same_as'] = B
+    return d
+
+
+for uses, in_use, blocked, offered in ((('off', 'on'), 2, (B,), [C]), (('on', 'on'), 2, (), [B]), (('off', 'off'), 1, (B, C), [])):
+    lines = [l for l in shown(two_users(uses, in_use, blocked)) if 'quota-session switch' in l]
+    check([l.split('quota-session switch ')[1].split()[0] for l in lines] == offered, f'two users {uses}: {lines}')
+answers[BASE + 'session'] = (200, lambda c: two_users(('off', 'on'), 2, (B,)) if not c else {
+    **doc(generation=1, on=C), 'ack': {'command_id': c['command_id'], 'action': 'switch', 'account': c['account'], 'generation': 1,
+                                       'model': c['model'], 'status': 'applied', 'at': iso(0)}})
+code, out, _ = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
+check(code == 0 and seen[-1][3]['account'] == C, f'a switch to the user in use: {code} {out!r}')
+
 CHANGE = ' · Change it in Quota Pilot, Settings'
 for s, line in [
     (stop('used_up', qualified=True, account=A, retry_at=LATER), f'a••• · Quota used up · Earliest retry {BACK}'),

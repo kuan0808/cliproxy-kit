@@ -617,11 +617,20 @@ def preference(proxy, session, verb, want):
     return 0
 
 
+def seats(listed):
+    """Each account once, as the band has it (seats in mod/hooks/logic.ts): the sign-in it counts under, or its
+    first in use where that one is off."""
+    used = [c for c in listed if in_use(c) and not c.get('disabled')]
+    chosen = [c if in_use(c) else next((u for u in used if u.get('same_as') == c['id']), c)
+              for c in listed if not c.get('same_as')]
+    return [c for c in listed if c in chosen]
+
+
 def switch_targets(listed, session):
     current = session.get('auth_id')
     group = next((c.get('same_as') for c in listed if c['id'] == current), None) or current
-    return [c for c in listed if ACCOUNT_ID.fullmatch(c['id']) and c['id'] != group
-            and c.get('tier', 0) < 3 and not (c.get('same_as') or c.get('disabled') or c.get('unavailable'))
+    return [c for c in seats(listed) if ACCOUNT_ID.fullmatch(c['id']) and (c.get('same_as') or c['id']) != group
+            and c.get('tier', 0) < 3 and not (c.get('disabled') or c.get('unavailable'))
             and c['id'] not in (session.get('blocked') or [])]
 
 

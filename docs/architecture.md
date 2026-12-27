@@ -2549,6 +2549,8 @@ At most three HTTP calls per URL remain open, including command-bearing calls. W
 report the same deadline error without another fetch; a completed or failed call frees its slot
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
+Where the sign-in an account counts under is off and another of its sign-ins is in use, that one has
+the line, as in the mean (`seats` in `logic.ts` and in `quota-session.py`).
 An account listed as `blocked` for the session's model cannot be selected. The Accounts
 tile gives ordinary weekly coverage across independent accounts in use. Only a complete set on
 comparable plans gets a mean. No predicted switch target is promised. The menu shows a

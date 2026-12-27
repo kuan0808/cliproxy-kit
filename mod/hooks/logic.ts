@@ -224,6 +224,13 @@ export function standingText(view: SnapProvider, c: SnapCred, now: number, local
 /** The accounts of a provider that count: in use, and not disabled. */
 const counted = (view: SnapProvider) => view.credentials.filter(c => !c.disabled && inUse(c))
 
+/** Each account once: the sign-in it counts under, or its first in use where that one is off. */
+function seats(view: SnapProvider): SnapCred[] {
+  const used = counted(view)
+  const chosen = view.credentials.filter(c => !c.same_as).map(c => inUse(c) ? c : used.find(x => x.same_as === c.id) ?? c)
+  return view.credentials.filter(c => chosen.includes(c))
+}
+
 /** How many of a provider's accounts are in use, or the name of the only one; '' while none is left out or all are disabled. */
 export function choiceText(view: SnapProvider, locale: Locale = 'en'): string {
   const { choice } = view
@@ -239,16 +246,10 @@ export function choiceText(view: SnapProvider, locale: Locale = 'en'): string {
  * one is, so is the whole.
  */
 export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
-  const used = counted(view)
-  // One seat an account: the sign-in it counts under, or its first in use where that one is off.
-  const seats = used.filter(c => {
-    if (!c.same_as) return true
-    const under = view.credentials.find(x => x.id === c.same_as)
-    return under !== undefined && !inUse(under) && used.find(x => x.same_as === c.same_as) === c
-  }).filter(c => !c.absent?.includes('7d'))
-  const plan = seats[0]?.plan?.trim()
-  const comparable = seats.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && seats.every(c => c.plan?.trim() === plan)
-  const weekly = seats.map(c => windowOf(c, '7d'))
+  const used = seats(view).filter(c => !c.disabled && inUse(c) && !c.absent?.includes('7d'))
+  const plan = used[0]?.plan?.trim()
+  const comparable = used.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && used.every(c => c.plan?.trim() === plan)
+  const weekly = used.map(c => windowOf(c, '7d'))
   const parts = weekly.map(w => w && !w.confirming && w.coverage !== 'confirming'
     ? w.remaining * 100 : null)
   const known = parts.filter((p): p is number => p !== null)
@@ -302,7 +303,7 @@ export function nextTurnMoves(acct: SessionAccount | null): boolean {
 /** Exclude the current reporting group even when the session uses another sign-in in it. */
 export function otherAccounts(view: SnapProvider, current: string): SnapCred[] {
   const own = view.credentials.find(c => c.id === current)?.same_as || current
-  return view.credentials.filter(c => !c.same_as && c.id !== own && c.id !== current)
+  return seats(view).filter(c => (c.same_as || c.id) !== own)
 }
 
 // A countdown is evidence only about the current block. Never infer the next account from it.
@@ -345,7 +346,7 @@ export function switchTargets(view: SnapProvider, current: string, blocked: read
  */
 export function cannotTake(c: SnapCred, model: string, now: number, locale: Locale = 'en'): string {
   const t = translate(locale)
-  const view = { health: '', credentials: [c] }
+  const view = { health: '', credentials: [{ ...c, same_as: '' }] }
   if (!inUse(c)) return `${c.label} ${standingText(view, c, now, locale)}`
   const back = recovery(view, '', now, { model, blocked: [c.id] }, locale)
   return back || `${c.label} ${t(c.disabled ? 'disabled' : 'unavailable')}`
