@@ -5,27 +5,23 @@
 [Configuration](#configuration) · [Policy](#policy) · [Band settings](#band-settings)
 
 **Local tools** shows one client at a time under **On this device**. Switching clients keeps
-unfinished inputs in this page. Save and Reset affect proxy settings only. For the Codex footer,
+unfinished inputs in this page. For the Codex footer,
 install from the extracted archive, check with `./setup doctor` and remove with `./setup remove --codex`.
 
 ## Configuration
 
-In Quota Pilot, **Settings** shows the running values while you edit. **Save** writes only
-`plugins.configs.quota-pilot.policy`. Wait for **Applied**. Reopening Settings checks the
-file against what runs. After a lost reply, automatic checks stop after twelve tries.
-**Check again** only reads the result. If a failed write left the file unchanged, the page says
-it was not saved and keeps your draft; **Save** tries again with one conditional write. Keep the page open while editing. Unsaved edits
-and the option to undo an applied change live only in that page.
+In Quota Pilot, every change in **Settings** counts at once. It writes only
+`plugins.configs.quota-pilot.policy`, and a message says what it did once the proxy runs it. **Undo**
+writes the previous policy the same way; its steps live only in the open page. If a write fails, the
+page goes back to what the file holds and offers **Try again**. After a lost reply it checks by
+itself up to twelve times, and **Check again** only reads the result.
 
-If two people edit the same field, choose **Use saved value** or **Keep edit** for each
-conflict. An ordered list is one choice. Other changes carry over. Review the result and
-save again. A different proxy blocks the save. Reconnect to the original one and retry.
+If another page or a file edit changed something meanwhile, both changes count and the message says
+what they do together. Where both changed one thing, the later one counts, which is yours. Another
+proxy's answer blocks changes. Reconnect to the first one.
 
 A rejected load keeps the previous settings active, except [which accounts are used](#accounts-in-use),
-and suspends extra usage rules. Follow the problem link, fix the marked value and save. If the draft
-cannot show the whole file, **Repair settings** asks you to confirm replacing the policy with the
-displayed draft. Check for omitted rules first. Correct unsupported extra usage options in the file.
-**Undo applied change** checks the previous policy and saves it through the same path.
+and suspends extra usage rules. The page says which value is wrong. Correct it in the file.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
 every 90 minutes. If all accounts serving Fable have used it up, try Opus on Claude first.

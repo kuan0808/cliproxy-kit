@@ -6,10 +6,13 @@ import { polledAfter, type Polled } from './useQuotaPilotUsage';
 
 export const QUOTA_PILOT_POLL_MS = 15_000;
 
-/** `failure` on a live snapshot says why the last read did not replace it. */
+/**
+ * `failure` on a live snapshot says why the last read did not replace it; `full`, that it was read
+ * with `?ledger=1` and so tells about extra usage too.
+ */
 export type QuotaPilotSnapshotState =
   | { status: 'loading' }
-  | { status: 'live'; snapshot: QuotaPilotSnapshot; failure: ReadFailure | null }
+  | { status: 'live'; snapshot: QuotaPilotSnapshot; failure: ReadFailure | null; full?: boolean }
   | { status: 'unavailable'; failure: ReadFailure };
 
 const LOADING: QuotaPilotSnapshotState = { status: 'loading' };
@@ -27,7 +30,7 @@ export function useQuotaPilotSnapshot(
 ): QuotaPilotSnapshotState {
   const key = useManagementKey();
   const version = useUsageVersion();
-  const [result, setResult] = useState<Polled<QuotaPilotSnapshot> | null>(null);
+  const [result, setResult] = useState<Polled<{ snapshot: QuotaPilotSnapshot; full: boolean }> | null>(null);
   /** The refresh whose own read was sent last. */
   const sent = useRef<number | null>(null);
 
@@ -45,7 +48,7 @@ export function useQuotaPilotSnapshot(
       try {
         const snapshot = await quotaPilotApi.getSnapshot(ledger);
         if (!disposed) {
-          setResult((prev) => polledAfter(prev, key, key, { value: snapshot }));
+          setResult((prev) => polledAfter(prev, key, key, { value: { snapshot, full: ledger } }));
           if (later) onLaterRead?.();
         }
       } catch (err: unknown) {
@@ -70,6 +73,6 @@ export function useQuotaPilotSnapshot(
   }, [key, version, ledger, onLaterRead]);
 
   if (!key || result?.key !== key) return LOADING;
-  if (result.value) return { status: 'live', snapshot: result.value, failure: result.failure };
+  if (result.value) return { status: 'live', ...result.value, failure: result.failure };
   return result.failure ? { status: 'unavailable', failure: result.failure } : LOADING;
 }

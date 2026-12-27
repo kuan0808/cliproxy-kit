@@ -78,20 +78,21 @@ filter, the search and the window you look at, and it opens as you left it.
   for says so on one line. Other Google sign-ins show usage only. No background Google checks run.
   CLIProxyAPI selects the account. No Google product can send or receive a replacement.
   See [Google products](architecture.md#google-products).
-- **Settings** shows the running five-hour floor and polling interval above the editor.
-  Search the provider list by name. A usage-only product keeps the shared settings and your
-  edits accessible. Select a model to compare the draft pick with the running pick.
-  **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
-  **Save** stays in view with the result, even at the end of a long form. Select a problem
-  to focus its field. If a file edit conflicts, choose **Use saved value** or **Keep edit**
-  for each difference and save again. The other views show what runs and a link back.
-  After **Applied**, **Undo applied change** writes the previous policy with the same checks.
-  [Recover a pending or rejected save](configuration.md#configuration).
-- **Account order** shows the predicted rank beside each masked account. With **My own order**, a
-  rank appears only where it differs from the account's place in the list. Select an active
-  session to check whether its binding wins. Replace or remove a missing reference. A new
-  sign-in needs a verified identity before it can inherit a place. The proxy can offer fewer
-  accounts and a caller can have an extra usage rule. Only changed results get a second explanation.
+- **Settings** lists every Claude and Codex account with its limits and when they reset. Every
+  change counts at once: a message says what it did, and **Undo** (or Cmd+Z, Ctrl+Z) takes it back.
+  - **Switch an account off** and it gets no request any more. The message offers to bring it back
+    at its weekly reset. Its sessions move with their next message.
+  - **Press an account** to use it first, use only it, or leave it out until its 5-hour or weekly
+    reset or until you turn it on. An account you sign in later waits while another one is off.
+  - **If all in use run out**, the others stay off, or take over until the reset. When nobody in use
+    can serve, the page says so and offers the others.
+  - Before a change that stops Claude or Codex, or starts paying, the page asks.
+  - The search finds a setting and shows what it is set to now.
+  - If a change is not saved, the page takes it back and says why. [More](configuration.md#configuration).
+- **Account order** stands beside the provider's name: **Earliest reset first**, **Most quota left
+  first** or **My own order**. Drag an account to move it, or use the arrow keys. Drag it below the
+  last one to leave it out, or well above the first to use only that one. Dragging makes the order
+  your own. An account that is gone from the proxy can be removed from the list.
 - **Replacement models** shows the winning rule and each step's result. **Customize** copies the
   inherited order. **Never replace** blocks inheritance until you choose **Use inherited order**.
   Preview an example before applying it to your draft. Check which routes will end, pause or

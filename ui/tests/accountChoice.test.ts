@@ -12,6 +12,7 @@ import {
   FRIDAY,
   NOW,
   PLAIN,
+  REMOVED,
   rule,
   SIGNED_OUT,
   SPENT,
@@ -136,11 +137,27 @@ describe('what a press makes of the settings', () => {
       'acc_b',
       'acc_a',
     ]);
-    expect(choice.accountOf(abc, p, 'acc_z').cannot?.why).toBe('removed');
-    const next = choice.forget(abc, p, 'acc_z', NOW);
+    const w = worldWith([...abc.accounts, account('z', REMOVED)]);
+    expect(letters(choice.accountsOf(w, p, 'claude'))).toBe('abcz');
+    const next = choice.forget(w, p, 'acc_z', NOW);
     expect(Object.keys(uses(next)!)).toEqual(['acc_a', 'acc_b', 'acc_c']);
     expect(next.account_order.claude).toEqual({ by: 'listed', accounts: ['acc_b', 'acc_a'] });
-    expect(letters(choice.accountsOf(abc, next, 'claude'))).toBe('abc');
+    expect(letters(choice.accountsOf(w, next, 'claude'))).toBe('abc');
+    expect(choice.waitingIn(w, without('b'), NOW)).toEqual([]);
+  });
+
+  test('a name the plugin does not list as gone: no account, and no press drops it', () => {
+    const p = choice.orderBy(without('b', 'stop', 'abcz'), 'claude', 'listed', ['acc_z', 'acc_b']);
+    expect(letters(choice.accountsOf(abc, p, 'claude'))).toBe('abc');
+    const laid = choice.laidOut(abc, p, 'claude', ['acc_c', 'acc_a'], ['acc_b'], NOW);
+    expect(laid.account_order.claude).toEqual({
+      by: 'listed',
+      accounts: ['acc_c', 'acc_a', 'acc_b', 'acc_z'],
+    });
+    expect(uses(laid)!.acc_z).toEqual({ in_use: true });
+    expect(uses(choice.leave(abc, p, 'acc_a', null, NOW))!.acc_z).toEqual({ in_use: true });
+    // Whoever it is, "only this one" means it too.
+    expect(uses(choice.onlyThis(abc, p, 'acc_a', NOW))!.acc_z).toEqual({ in_use: false });
   });
 
   test('no press changes the policy it was given', () => {
@@ -703,5 +720,53 @@ describe('what the snapshot says about an account', () => {
     expect(extra('extra_usage_off', 'off')).toMatchObject({ on: false });
     expect(extra('extra_usage_absent', 'unknown')).toMatchObject({ on: false });
     expect(extra('extra_usage_unread', 'unknown')).toBeNull();
+  });
+
+  test('for the eye: every limit of the account with its age, the plan, and what it does not have', () => {
+    const { accounts } = read([
+      {
+        plan: 'max',
+        absent: ['30d'],
+        windows: [
+          window('5h', 0.42, '2026-10-04T02:00:00Z'),
+          { ...window('7d', 0.1), stale: true },
+          window('7d_fable', 0.3),
+        ],
+        rest: { until: '2026-10-04T00:05:00Z', moments: 3 },
+      },
+    ]);
+    expect(accounts[0]).toMatchObject({
+      plan: 'max',
+      absent: ['30d'],
+      cannot: { why: 'rest', failures: 3 },
+      // An old reading is shown as that, and no rule counts with it.
+      week: null,
+      limits: [
+        { kind: '5h', left: 42, resetAt: Date.parse('2026-10-04T02:00:00Z'), stale: false },
+        { kind: '7d', left: 10, stale: true },
+      ],
+    });
+  });
+
+  test('who the plugin says is gone, and a choice it could not read', () => {
+    const removed = [{ reference: 'acc_z', label: 'z•••' }, { reference: 'acc_y' }];
+    const of = (more: object, claude: object = {}) =>
+      choice.worldOf(
+        normalizeQuotaPilotSnapshot({
+          ...rawSnapshot,
+          ...more,
+          providers: { claude: { credentials: [], ...claude } },
+        })!,
+        null
+      );
+    const gone = of({}, { choice: { removed } });
+    expect(gone.accounts.map((a) => [a.reference, a.label, a.cannot?.why])).toEqual([
+      ['acc_z', 'z•••', 'removed'],
+      ['acc_y', '', 'removed'],
+    ]);
+    // It counts only while the settings name it.
+    expect(letters(choice.accountsOf(gone, without('z', 'stop', 'z'), 'claude'))).toBe('z');
+    expect(choice.accountsOf(gone, PLAIN, 'claude')).toEqual([]);
+    expect([of({ accounts_unread: true }).unread, gone.unread]).toEqual([true, false]);
   });
 });

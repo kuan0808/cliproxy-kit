@@ -338,8 +338,6 @@ describe('usage report', () => {
       ['quota_forecast.seen', { days: 7, list: '' }],
       ['quota_settings.field_idle_poll_minutes_help'],
       ['quota_settings.field_rest_window_minutes_help'],
-      ['quota_settings.running_summary', { floor: 30, minutes: 10 }],
-      ['quota_settings.rest_example', { first: 5, next: 10, max: 60 }],
     ];
     for (const locale of ['en', 'zh-TW', 'zh-CN', 'ru']) {
       const t = i18n.getFixedT(locale);

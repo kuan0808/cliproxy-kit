@@ -49,8 +49,10 @@ const close = (text: string) =>
   text.replace(/([\u4e00-\u9fff，。：、]) +(?=[\u4e00-\u9fff「])/g, '$1');
 
 export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
-  const say = (key: string, params?: Record<string, unknown>) =>
-    close(t(`quota_choice.${key}`, params));
+  /** The words of one group of the language files. */
+  const words = (group: string) => (key: string, params?: Record<string, unknown>) =>
+    close(t(`${group}.${key}`, params));
+  const say = words('quota_choice');
   /** Rounded up, so nothing comes back before the time it says. */
   const minute = (at: number) => Math.ceil(at / 60_000) * 60_000;
   const today = (at: number) =>
@@ -76,7 +78,7 @@ export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
     return currency ? `${currency}\u00a0${figure}` : figure;
   };
   const label = (a: AccountFacts) => a.label || t('quota_settings.unknown_account');
-  return { t, locale, say, when, short, list, money, label };
+  return { t, locale, words, say, when, short, list, money, label };
 }
 export type Voice = ReturnType<typeof voiceOf>;
 

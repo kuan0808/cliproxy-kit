@@ -261,10 +261,10 @@ export function openPanelRoute(route: string) {
 }
 
 /**
- * Opens the panel's Plugins page from this page's own links. Leaving unmounts this page without a
- * `beforeunload`, so an unsaved Settings draft asks `question` first and a decline stays here.
+ * Opens a page of the panel from this page's own links. Leaving unmounts this page without a
+ * `beforeunload`, so while a change is being saved it asks `question` first and a no stays here.
  */
-export function openPluginsPage(draftDirty: boolean, question: string) {
-  if (draftDirty && !window.confirm(question)) return;
-  openPanelRoute('/plugins');
+export function leaveFor(route: string, saving: boolean, question: string) {
+  if (saving && !window.confirm(question)) return;
+  openPanelRoute(route);
 }

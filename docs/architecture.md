@@ -2164,9 +2164,8 @@ The Ledger groups their seven-day attempts and failures, with one availability n
 for products showing usage only. It lists verified project readings separately.
 **View usage** clears the search, selects that exact product and opens its last seven days,
 even after a different period or Across providers was selected. Usage also offers 30 days,
-sign-in filters and tokens. It assigns no quota shares. Settings and Forecast link to
-the same report. Settings can list inactive replacements. There is no Google pick,
-order, forecast or route.
+sign-in filters and tokens. It assigns no quota shares. Forecast links to
+the same report. There is no Google pick, order, forecast or route.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. Comparable accounts show mean remaining and the oldest of their
@@ -2196,39 +2195,39 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
-Settings reads the [policy operations](#policy-operations), the plugin stanza and snapshots.
-The searchable provider filter lists account counts and groups usage-only products. Selecting
-one keeps the shared controls, draft and action bar available. The summary uses the running
-floor and interval. Only a complete response starts the editor. It takes the rejected
-`active.file` when present, otherwise `active.effective`. The draft lives in page memory
-across view changes and reauthentication. No draft or save receipt goes into browser storage.
-Settings shows one requested model, chosen from those the filtered providers registered,
-in two sections; a third,
-[Local tools](#local-examples), holds nothing of the draft.
-**Accounts and models** has two cards. The first stages its provider's
-[account order](#account-order) (Claude and Codex only; another provider's accounts are the proxy's
-to pick): a method, and for `listed` the references in order, starting from the order the plugin
-ranks them now, with each account's deciding reading, the unlisted or unverified accounts after them
-and the references on demand. A missing reference can be replaced or removed. The same
-request compares the draft and running pick for a new or selected active session. The page
-shows one answer when they agree and reads the winning rule and shadowed rows from the plugin.
-The second card stages the model's replacement list
-(`fallback_map`): its own key, the pattern it inherits (the longest `provider:prefix*`, then
-`provider:*`, with the other models that pattern covers), an explicit empty list, or none, with each
-step's result. The editor offers automatic steps within the provider and questions
-only from Claude to Codex. The preview distinguishes a mapped band alert from an unavailable step. The
-manual switch menu is independent of this list. Both lists reorder by
-dragging an item's handle or by its arrow buttons, named for the item and direction; focus stays
-on the moved item's same arrow, or its other one at an end,
-and a live region always in the page announces the new place. **Undo**, **Discard** and **Reset draft to defaults** affect only the draft.
-Local tools, which shows nothing of the draft, does not offer the reset.
-The Settings tab marks unsaved edits. Leaving asks first until the file is known to hold the
-draft, even while a save waits for its reply. During a save the result replaces the unsaved label. Other views carry the same status and a way back.
-The other views continue to show what runs. Search highlights matching settings.
-The Ledger's footer and its likely pick open Settings, the latter on the
-chosen model; **Plugin settings** still opens the panel's own page and, since leaving through it
-fires no `beforeunload`, asks first in the same cases. A control that a link opens stays in view
-while the cards above it load, until the reader scrolls, presses or types.
+Settings shows every account of both providers, one row each, and changes count at once
+([Saving settings](#saving-settings)). Its parts are in
+[`components/settings`](../ui/src/features/quota/components/settings), the words of an account in
+[`settingsWords.ts`](../ui/src/features/quota/settingsWords.ts), and who is used in
+[`accountChoice.ts`](../ui/src/features/quota/accountChoice.ts), which follows the plugin's
+[rules](#the-accounts-a-pick-may-use): a component decides nothing about it.
+
+- **A row** has the masked name, what the account does now (first for new sessions, next, resting,
+  used up and until when, off, off until a time, new), its weekly and 5-hour limits, and when each
+  resets on one line of time: the next five hours, then seven days. The limit that decides now is
+  larger. An old reading is marked stale, an unknown one is a dash, and a limit nobody has used
+  since its reset has no reset pending. Emails and [references](#serving-accounts) never appear.
+- **On the plate** lie the accounts in use, in the order they are tried; below it the others. A row
+  is dragged by mouse or finger, moved with the arrow keys, Home and End, switched, or pressed for
+  its menu: use it first, use only it, leave it out until a reset or until it is turned on, bring
+  it back at one. Above the first place a dragged row stands alone; below the last it is left out.
+  The button beside the provider's name sets the [account order](#account-order), which a drag
+  makes the owner's own.
+- **While somebody is left out**, a line under the accounts says what happens when those in use
+  have run out, and **Use all** brings everyone back. When nobody in use can serve, a strip says so,
+  why, and who could take over until the reset, or who pays.
+- **An account the proxy no longer holds** stands in the list with **Remove from list** once the
+  plugin says that it is gone (`choice.removed`). A name it cannot match is not shown, and every
+  change keeps it: it may belong to a sign-in that is not identified yet. An account without a
+  reference has no switch, no menu and no grip, since the policy could not name it. While the
+  choice could not be read (`accounts_unread`) a strip says that every account is used.
+- **The search** on this page lists the settings that match instead of the accounts, each with what
+  it is set to now, and goes to the one that is picked. The provider tabs are for the other views,
+  which keep the picked one.
+
+The Ledger's likely pick and its line about extra usage open Settings at the top, with a way back;
+**Plugin settings** still opens the panel's own page. Leaving through it fires no `beforeunload`,
+so while a change is being saved the page asks first.
 
 **Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
 retry and rest, and the model's context limit. Each number shows its unit, its effect or the
@@ -2298,36 +2297,41 @@ The page's search finds these settings too and focuses them, while the draft loa
 
 #### Saving settings
 
-[`usePolicyEditor`](../ui/src/features/quota/hooks/usePolicyEditor.ts) holds the revision, draft
-history, outstanding field choices and save result for the page. Opening Settings or a change
-in snapshot policy reads the running schema and the plugin stanza. The file's policy can omit
-defaults. The plugin validates it when it differs from the effective object. A valid file ahead
-of the running digest starts read-only checks, including after the page was reopened.
+[`settingsStore.ts`](../ui/src/features/quota/settingsStore.ts) holds the settings of one sign-in:
+what the page shows, what the file holds, the undo steps, the message and the open question. Every
+change counts at once: the page shows it, one write follows, and changes made meanwhile go into the
+next write together ([ADR-0022](adr/0022-settings-save-at-once.md)). Opening Settings or a change in
+the snapshot's policy reads the running schema and the plugin stanza again. The file's policy can
+omit defaults, so the plugin validates it when it differs from the effective object.
 
-[`savePolicy`](../ui/src/features/quota/settingsSave.ts) checks the exact draft against the
-compiler's digest. It locks edits and double submissions, rereads
-`/v8/management/config/plugins/configs/quota-pilot` and checks the server, boot, load, applied
-digest and file tag. Existing stanzas require a strong `ETag`, sent as `If-Match`. An absent
-stanza has no tag. One management `PUT` replaces the `policy` child. The proxy owns all other
-fields. [The SDK host test](../plugin/hostcontract/operations_test.go) checks the surrounding
-settings and the server port.
+[`savePolicy`](../ui/src/features/quota/settingsSave.ts) checks the exact policy against the
+compiler's digest, rereads `/v8/management/config/plugins/configs/quota-pilot` and checks the server,
+boot, load, applied digest and file tag. Existing stanzas require a strong `ETag`, sent as
+`If-Match`. An absent stanza has no tag. One management `PUT` replaces the `policy` child. The proxy
+owns all other fields. [The SDK host test](../plugin/hostcontract/operations_test.go) checks the
+surrounding settings and the server port. At most twelve checks then compare the file and the applied
+digest: two after 150 ms each, the rest 750 ms apart.
 
-A changed file or precondition failure never triggers another write. Compare the base, draft
-and latest values. Keep edits to separate fields, including individual model keys, and ask
-about each field changed differently on both sides, naming accounts, models and clients as the
-cards do. Each provider order, replacement list or
-payer list is a unit. Combining rows by position could grant permission to a different caller.
-Drop obsolete undo history on rebase. Saving the reviewed draft requires a fresh press.
-
-After a write or lost reply, at most twelve checks spaced 750 ms apart compare the file to
-the submitted policy and the applied digest to the checked revision. An earlier rejection is
-ignored until a new load or boot. A file that still carries its tag from before the write, on
-any boot, was never written: the page says it was not saved, keeps the draft, and only a fresh
-Save sends another conditional write. **Check again** starts another read-only round. A different
-server blocks the draft. A rejection acts as under [Policy files](#policy-files), and the page
-shows the problem. **Repair settings** asks for confirmation when the page cannot
-represent the rejected policy. **Undo applied change** submits the previous effective policy
-to the same validation and conditional write in this page.
+- **The message** at the bottom says what a change did once the plugin runs it: who is used, where
+  new sessions start, and how many sessions move. It goes after nine seconds, not while it is
+  pointed at or has the keyboard's focus. After leaving an account out it offers its weekly reset as
+  the time to come back; both together are one step to undo.
+- **Undo** stands in the message, at the top of the page once the message has gone, and on Cmd+Z or
+  Ctrl+Z outside a text field. It takes back this page's part and keeps what another page wrote
+  since. The last 20 steps live in this page only. An account that has come since waits as new, and
+  one that would let an account pay again asks first.
+- **A question** comes before a change after which nobody of a provider can serve, or somebody would
+  pay. It names the provider, what follows and who comes back first.
+- **A change of another page or of the file** is never overwritten blindly. A refused write reads the
+  file again and puts on top only what this page changed: each account, order, model or rule by
+  itself, never by its place in a list, which could let another caller pay. One message says what
+  both do together. If both together would stop a provider, the page asks first. When the file moves
+  once more meanwhile, it stays as it is and **Try again** puts this page's change on top.
+- **A change that does not get through** is taken off the page again, and the message says why and
+  stays, on the other views too. **Try again** sends it once more. When nobody can tell whether it
+  arrived, **Check again** only reads. A file that still carries its tag from before the write, on
+  any boot, was never written. Another server's answer blocks changes until the first one is back. A
+  policy the plugin rejects acts as under [Policy files](#policy-files), and the page shows what runs.
 
 ### Stand-in screenshots
 

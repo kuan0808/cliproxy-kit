@@ -41,7 +41,7 @@ import {
 /** After a write: twice soon, for the plugin takes a file within a moment, then less often. */
 const CHECKS_MS = [150, 150, ...Array<number>(10).fill(750)];
 const STEPS = 20;
-const NOBODY: World = { accounts: [], models: { claude: [], codex: [] }, ran: null };
+const NOBODY: World = { accounts: [], models: { claude: [], codex: [] }, ran: null, unread: false };
 
 export type NoteKind =
   /** What a change did, once the plugin runs it. `elsewhere`: together with another page's. */
