@@ -106,7 +106,8 @@ of that reading. A recent reading for another window cannot make it fresh. A res
 says when it is tried again, such as `b••• · resting · back in 4m · Likely next a•••`. While you
 [leave an account out](band.md#accounts-you-leave-out), one line says `2 of 3 accounts in use`, and an
 account left out has no switch command. When nothing is sent, the line starts with `Stopped`. It says
-where to change your choice, which no command here does. Copy a switch command from an eligible row. It includes the session even when supplied by flag.
+where to change your choice, which no command here does. Copy a switch command from an eligible row.
+It includes the session even when supplied by flag.
 
 ```sh
 quota-session show --session claude:SESSION_ID

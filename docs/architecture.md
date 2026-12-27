@@ -387,7 +387,8 @@ mix with a resting account adds that starting now may still use it. Every surfac
 time rounded up to the whole minute, so it never names a minute before an account can serve;
 `retry_at` itself stays exact. `reason` is the page's English
 sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
-code it does not know. `qualified` says the request would stop before anything is sent. For the
+code it does not know, but the band and the terminal command say `Stopped` when it is qualified.
+`qualified` says the request would stop before anything is sent. For the
 codes above it is `false`: no client path qualifies for a stop while every account is in use
 ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the request still goes where the
 original order sends it, and no surface says that nothing was sent. This advisory leaves binding and
@@ -2529,7 +2530,7 @@ report the same deadline error without another fetch; a completed or failed call
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
 An account listed as `blocked` for the session's model cannot be selected. The Accounts
-tile gives ordinary weekly coverage across independent accounts. Only a complete set on
+tile gives ordinary weekly coverage across independent accounts in use. Only a complete set on
 comparable plans gets a mean. No predicted switch target is promised. The menu shows a
 known recovery time beside a blocked account.
 For a blocked account the band counts down to the latest of `back_at` and the resets of spent
@@ -2579,7 +2580,8 @@ the band redraws every 2 s, and counts every live number on its own clock shifte
 time. A retry that kept the session leaves a note for 15 minutes, `↪ Stayed on d••• after a lost
 connection · Retry succeeded; cache kept` (`cache kept` only when the retry read the cache); one
 that ended in a move shows the move. An imminent move off a resting account or a binding whose retry
-got no answer reads `! d••• · No answer · Likely next k•••`. Of the
+got no answer reads `! d••• · No answer · Likely next k•••`, and one off an account that is not in use
+`! d••• · not used for now · Likely next k•••`. Of the
 proxy's alerts, a running retry goes first, then the plugin's warnings, then the hang watch.
 `wording.ts` holds the English text and short form of the live, move, retry and fallback rows, and
 `mod/tests/wording-cases.ts` what each says. The other languages build these rows from the shared
