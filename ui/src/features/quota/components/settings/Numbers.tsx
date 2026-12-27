@@ -330,9 +330,14 @@ function Stepper(props: {
 
 // ---------- the size of a model ----------
 
-/** The built-in sizes by model, which the plugin tells from ticket 03 on. */
-const builtIn = (snapshot: QuotaPilotSnapshot | null) =>
-  (snapshot?.config as { contextBuiltIn?: Record<string, number> } | undefined)?.contextBuiltIn;
+/** The built-in sizes by model. Undefined when the plugin tells none, as an older one does. */
+function builtIn(snapshot: QuotaPilotSnapshot | null): Record<string, number> | undefined {
+  const sizes = {
+    ...snapshot?.providers.claude?.contextBuiltIn,
+    ...snapshot?.providers.codex?.contextBuiltIn,
+  };
+  return Object.keys(sizes).length ? sizes : undefined;
+}
 
 function Sizes({
   store,

@@ -45,9 +45,10 @@ export const snapshotWith = (
     generatedAtMs: NOW,
     bootId: 'boot',
     policy: { digest: more.digest ?? 'now', load: 1, rejection: null },
-    config: { fallbackMap, ...(more.sizes && { contextBuiltIn: more.sizes }) },
+    config: { fallbackMap },
     providers: {
       claude: {
+        contextBuiltIn: more.sizes ?? {},
         credentials: (more.stale ?? []).map((id) => ({ id, extraUsage: { stale: true } })),
       },
     },
