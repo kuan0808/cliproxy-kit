@@ -980,8 +980,10 @@ describe('what cannot be shown', () => {
     Object.assign(proxy, { file, running: without('b'), untaken: true });
     proxy.rejection = { path: 'policy', code: 'unknown_field' };
     await openSettings();
-    const refused = () => note().includes('Holds a name Quota Pilot does not know.');
-    await until(refused);
+    const why = 'Holds a name Quota Pilot does not know.';
+    const refused = () => note().includes(why);
+    // The strip above the accounts says it, so the message does not say it too.
+    expect([plain(document.querySelector('.trouble')).includes(why), note()]).toEqual([true, '']);
     await press(toggle('b'));
     await until(() => layout() === 'ca|b' && refused());
     expect([proxy.writes, proxy.file]).toEqual([[], file]);
@@ -992,6 +994,133 @@ describe('what cannot be shown', () => {
     await press(toggle('b'));
     await until(() => proxy.running === proxy.writes[0]);
     expect([layout(), proxy.writes[0].idle_poll_minutes]).toEqual(['cab|', 25]);
+  });
+
+  describe('a file that holds something the page cannot show', () => {
+    const strip = () => document.querySelector<HTMLElement>('.trouble');
+    const text = () => plain(dialog()!.querySelector('p'));
+    const KEEPS =
+      'The settings file holds something this page cannot show. Repairing replaces all Quota ' +
+      'Pilot settings in the file with the ones shown here, and the rest is lost.';
+    /** `mine` runs since it was accepted; then a hand wrote a name into the file. */
+    const misspelled = (mine: Policy) => {
+      const file = { ...mine, idle_poll_minutes: 45, reminder_percent: 5 };
+      Object.assign(proxy, { file, running: mine, load: 2 });
+      proxy.rejection = { path: 'policy', code: 'unknown_field' };
+      return file;
+    };
+    /** Opens the question of the strip and answers it. */
+    const answer = async (name: string) => {
+      await press(button('Repair settings', strip()!));
+      expect([named(dialog()!), focused()]).toEqual(['Repair settings', 'Leave it as it is']);
+      await press(button(name, dialog()!));
+      await until(() => !dialog());
+    };
+
+    test('after one that was accepted: no change is written over it', async () => {
+      const file = misspelled(without('b'));
+      await openSettings();
+      expect(document.querySelectorAll('.trouble')).toHaveLength(1);
+      expect(plain(strip())).toBe(
+        'Rejected. Previous settings still active.' +
+          'Plugin settings · Holds a name Quota Pilot does not know. ' +
+          'Remove it or correct its spelling.Repair settings'
+      );
+      expect(note()).toBe('');
+      await press(toggle('b'));
+      await until(() => note().startsWith('Rejected.'));
+      expect([layout(), proxy.writes, proxy.file]).toEqual(['ca|b', [], file]);
+      expect(strip()).toBeTruthy();
+    });
+
+    test('a no writes nothing, a yes writes what the page shows, once', async () => {
+      const mine = without('b');
+      const file = misspelled(mine);
+      await openSettings();
+      await answer('Leave it as it is');
+      await until(() => focused() === 'Repair settings');
+      await wait(100);
+      expect([proxy.writes, proxy.file]).toEqual([[], file]);
+      await answer('Repair settings');
+      await until(() => !strip());
+      expect([proxy.writes, proxy.running, layout()]).toEqual([[mine], mine, 'ca|b']);
+      await until(() => focused() === 'Settings');
+      expect(note()).toBe('');
+      // From here on a change counts again.
+      await press(toggle('b'));
+      await until(() => proxy.writes.length === 2 && note().includes('b•••'));
+      expect(layout()).toBe('cab|');
+    });
+
+    test('at a start that accepted no file: the same strip and the same way out', async () => {
+      misspelled(without('b'));
+      proxy.untaken = true;
+      await openSettings();
+      await answer('Repair settings');
+      await until(() => !strip());
+      expect([proxy.writes, layout()]).toEqual([[without('b')], 'ca|b']);
+    });
+
+    test('with a choice that could not be read either: one strip for both', async () => {
+      misspelled(PLAIN);
+      proxy.untaken = proxy.unread = true;
+      await openSettings();
+      expect(document.querySelectorAll('.trouble')).toHaveLength(1);
+      expect(plain(strip())).toBe(
+        'Your choice of accounts could not be read. Every account is used now.' +
+          'Rejected. Previous settings still active. ' +
+          'Plugin settings · Holds a name Quota Pilot does not know. ' +
+          'Remove it or correct its spelling.Repair settings'
+      );
+    });
+
+    test('the question names extra usage only when somebody is allowed to pay', async () => {
+      const none = { ...rule('a'), manual: false, automatic: false };
+      misspelled({ ...PLAIN, claude_extra_usage: [none] });
+      await openSettings();
+      await press(button('Repair settings'));
+      expect(text()).toBe(KEEPS);
+      misspelled({ ...PLAIN, claude_extra_usage: [rule('a')] });
+      await openSettings();
+      await press(button('Repair settings'));
+      expect(text()).toBe(`${KEEPS}Your permissions for extra usage count again after that.`);
+    });
+
+    test('without the accounts, and with none at all, the way out is there too', async () => {
+      misspelled(PLAIN);
+      proxy.snapshotStatus = 503;
+      await openPage();
+      await until(() => button('Retry') && button('Repair settings'));
+      [proxy.snapshotStatus, proxy.claude, proxy.codex] = [200, [], []];
+      await openSettings();
+      expect(button('Repair settings')).toBeTruthy();
+    });
+
+    test('corrected by hand under the open question: both go, the focus stays', async () => {
+      misspelled(PLAIN);
+      await openSettings();
+      await press(button('Repair settings'));
+      elsewhere(PLAIN);
+      await run(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await until(() => !strip());
+      expect([dialog(), proxy.writes]).toEqual([null, []]);
+      await until(() => focused() === 'Settings');
+    });
+
+    test('a repair that fails says so on another view too, and Try again repeats it', async () => {
+      misspelled(PLAIN);
+      proxy.fates = ['failing'];
+      proxy.slow = 30;
+      await openSettings();
+      await answer('Repair settings');
+      await press(document.getElementById('view-usage')!);
+      await until(() => button('Try again'));
+      expect(proxy.writes).toEqual([]);
+      await press(button('Try again'));
+      await until(() => proxy.running === proxy.writes[0]);
+      expect(proxy.writes).toEqual([PLAIN]);
+      await until(() => !button('Try again'));
+    });
   });
 
   test('loading, then failing, then there after Retry', async () => {

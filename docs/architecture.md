@@ -2331,11 +2331,12 @@ digest: two after 150 ms each, the rest 750 ms apart.
   any boot, was never written. Another server's answer blocks changes until the first one is back. A
   policy the plugin rejects acts as under [Policy files](#policy-files), and the page shows what runs.
   Of a rejected file found on opening it shows the file's values, but the choice of accounts the
-  plugin goes by, so a damaged choice is never written again. When the page cannot hold the rejected
-  file but an earlier one was accepted, it shows what runs, and a change writes that over the file's
-  policy, the fields it could not hold included. When a start has accepted no file and
-  the page cannot hold the rejected one (no `active.file`), it shows the defaults that run and writes
-  nothing: a change is taken back with the reason until the file is corrected by hand.
+  plugin goes by, so a damaged choice is never written again.
+- **A rejected file the page cannot show** (no `active.file`, as with an unknown field) is not written
+  over by any change, whether or not an earlier file was accepted: the page shows what runs, and a
+  change is taken back with the reason. A strip above the accounts gives that reason and offers
+  **Repair settings**, which asks first and then writes the settings shown over the file's policy.
+  The yes holds for the file as it was read: one that changed since is read again, not written over.
 
 ### Stand-in screenshots
 

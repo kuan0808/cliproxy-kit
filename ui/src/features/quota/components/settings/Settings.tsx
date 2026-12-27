@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, type ReactNode } from 'react';
 import { accountsOf, PROVIDERS } from '../../accountChoice';
-import { useSettingsState } from '../../settingsStore';
+import { unshown, useSettingsState } from '../../settingsStore';
 import { useSay } from '../../settingsWords';
 import { bumpUsageVersion } from '../../usageRefresh';
 import { failureText } from '../../usageFormat';
@@ -17,6 +17,7 @@ import { useHandOver } from './focus';
 import { Found } from './Found';
 import { accountHits, type Hit } from './hits';
 import { Pill } from './Pill';
+import { Repair } from './Repair';
 import styles from './settings.module.scss';
 
 interface SettingsProps {
@@ -28,7 +29,8 @@ interface SettingsProps {
 
 export function Settings({ failure, search, onSearch }: SettingsProps) {
   const { store, now } = useDesk();
-  const { status, failure: unread, policy, world, asking, consent } = useSettingsState(store);
+  const state = useSettingsState(store);
+  const { status, failure: unread, schema, policy, world, asking, consent } = state;
   const v = useSay(now);
   const { t } = v;
   const box = useRef<HTMLElement>(null);
@@ -60,6 +62,12 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
     });
   };
 
+  const listed =
+    !!world &&
+    !!policy &&
+    PROVIDERS.some((provider) => accountsOf(world, policy, provider).length > 0);
+  /** The accounts say it above themselves. Without them it stands alone. */
+  const alone = !listed && !!unshown(schema) && (world ? !search.trim() : !!failure);
   const accounts = () => {
     if (!world || !policy)
       return failure ? (
@@ -67,8 +75,7 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
       ) : (
         <p className={styles.muted}>{t('quota_settings.loading')}</p>
       );
-    if (PROVIDERS.some((provider) => accountsOf(world, policy, provider).length > 0))
-      return <Accounts world={world} policy={policy} />;
+    if (listed) return <Accounts world={world} policy={policy} />;
     return (
       <Block>
         <h2>{v.words('quota_accounts')('empty_title')}</h2>
@@ -88,11 +95,12 @@ export function Settings({ failure, search, onSearch }: SettingsProps) {
       const hits = accountHits(v, world, policy, now);
       return <Found search={search} hits={hits} onGo={go} />;
     }
-    return <>{accounts()}</>;
+    return accounts();
   };
   return (
     <>
       <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
+        {alone && <Repair />}
         {parts()}
       </section>
       <Pill />

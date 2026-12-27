@@ -5,7 +5,7 @@
 
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import type { QuotaPilotPolicySchema } from '@/types';
+import type { QuotaPilotPolicyProblem, QuotaPilotPolicySchema } from '@/types';
 import type { PayerRule, Target } from '@/types/policy.gen';
 import { unbroken } from '@/utils/time/relativeTime';
 import {
@@ -455,6 +455,17 @@ export const OFFERS = {
   check: 'quota_settings.check_again',
 } as const;
 
+/** Why the plugin refuses the settings: where the problem is, and what is wrong there. */
+export function reasonText(
+  v: Voice,
+  problem: QuotaPilotPolicyProblem,
+  schema: QuotaPilotPolicySchema | null,
+  p: Policy
+) {
+  const draft = { max: p.recovery.max_rest_minutes, sources: p.fallback_map };
+  return problemLine(v.t, problem, schema?.fields, draft, v.locale);
+}
+
 /** A message, one short sentence per line and at most four. */
 export function noteLines(
   v: Voice,
@@ -465,8 +476,7 @@ export function noteLines(
   const { t, say } = v;
   const { kind, from, to, world, stay, back, problem } = note;
   if (kind === 'rejected') {
-    const draft = { max: to.recovery.max_rest_minutes, sources: to.fallback_map };
-    const reason = problem ? problemLine(t, problem, schema?.fields, draft, v.locale) : '';
+    const reason = problem ? reasonText(v, problem, schema, to) : '';
     return [{ key: kind, text: t('quota_settings.write_rejected', { reason }), tone: 'stop' }];
   }
   if (kind === 'unpaid') return [{ key: kind, text: say(`stay_${stay ?? 'free'}`) }];

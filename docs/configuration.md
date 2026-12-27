@@ -21,9 +21,10 @@ what they do together. Where both changed one thing, the later one counts, which
 proxy's answer blocks changes. Reconnect to the first one.
 
 A rejected load keeps the previous settings active, except [which accounts are used](#accounts-in-use),
-and suspends extra usage rules. The page says which value is wrong. Correct it in the file
-before you change anything on the page: when the page cannot hold the whole file, as with an unknown
-field, a change there replaces the file's policy with the settings that run.
+and suspends extra usage rules. The page says what is wrong. When it cannot show all the file holds,
+as with an unknown field, no change there is saved until you correct the file. Or press **Repair
+settings**: after a question it replaces the file's policy with the settings shown, and the rest is
+lost. Extra usage rules shown there count again.
 
 For file edits, keep the other host and plugin settings in place. This example checks quota
 every 90 minutes. If all accounts serving Fable have used it up, try Opus on Claude first.
@@ -194,7 +195,7 @@ identity clears both grants. You can disable or remove a rule even while lookup 
 require fresh readings that show extra usage left and the included quota used up on every offered account
 the request [may use](#accounts-in-use). Claude can charge even with both permissions off.
 A rejected reload suspends extra usage rules until a valid reload. Settings keeps the rules, so its
-next change writes them back.
+next change, or [**Repair settings**](#configuration), writes them back.
 
 > [!IMPORTANT]
 > The extra usage preference is proven on CLIProxyAPI 8.1.23 only. On 8.0.66 to 8.0.69 a pick

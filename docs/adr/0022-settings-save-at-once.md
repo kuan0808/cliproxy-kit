@@ -18,7 +18,8 @@ no preview and no Save. [Saving settings](../architecture.md#saving-settings) de
 - Undo takes the place of the preview. It is offered in the message, at the top of the page and on
   the usual key, and it takes back this page's part only.
 - A question comes only before what an undo cannot repair: a provider that stops, so that running work
-  fails, and paying, which costs money. A question before every change would be answered unread.
+  fails, paying, which costs money, and replacing a file whose contents the page cannot show. A
+  question before every change would be answered unread.
 - A change that does not get through is taken off the page. What is shown is what runs or is being
   written, never something that waits for a press nobody remembers.
 - Two pages can change different things without asking anyone: only what this page changed goes on

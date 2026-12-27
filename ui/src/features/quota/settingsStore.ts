@@ -78,6 +78,8 @@ export interface Note {
   stay?: 'free' | 'paid';
   back?: { reference: string; at: number };
   problem?: QuotaPilotPolicyProblem;
+  /** It is about the repair of the file, which changes nothing that the page shows. */
+  repair?: boolean;
 }
 
 export interface SettingsState {
@@ -111,6 +113,13 @@ export interface SettingsState {
 
 /** A change that counted is not in the file yet, or needs his answer after all: leaving asks first. */
 export const unsaved = ({ writing, asking }: SettingsState) => writing || !!asking?.elsewhere;
+
+/**
+ * Why the plugin refuses a file that holds something the page cannot show. Until that is gone no
+ * change is written over it: only `repair`, which he has agreed to.
+ */
+export const unshown = (schema: QuotaPilotPolicySchema | null) =>
+  schema && !schema.active.file ? schema.active.rejection : null;
 
 /** A change whose message waits for the plugin. */
 interface Step {
@@ -157,9 +166,23 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   let past: Policy[] = [];
   let news: Step | null = null;
   /** What is being written. With `sent` it may be in the file, and only the file can tell. */
-  let flight: { policy: Policy; past: Policy[]; sent: Submission | null } | null = null;
+  let flight: {
+    policy: Policy;
+    past: Policy[];
+    sent: Submission | null;
+    /** The tag of the file it repairs. */
+    repairs: string | null;
+  } | null = null;
   /** The change a failure took off the page, for one more try. */
-  let redo: { base: Policy; to: Policy; past: Policy[]; news: Step | null } | null = null;
+  let redo: {
+    base: Policy;
+    to: Policy;
+    past: Policy[];
+    news: Step | null;
+    repairs: string | null;
+  } | null = null;
+  /** The tag of the file he agreed to replace, until that is being written. */
+  let repairing: string | null = null;
   /** The newest snapshot of the proxy whose settings these are. */
   let last: QuotaPilotSnapshot | null = null;
   /** A newer one that may be another proxy's: it counts once the settings are from the same start. */
@@ -235,11 +258,13 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     return { phase: 'unconfirmed', sent: 'sent' in result ? result.sent : sent };
   }
 
-  async function send(policy: Policy): Promise<SaveState | { invalid: QuotaPilotPolicyProblem }> {
-    // Refused since the start, and the page was not told what else the file holds: what it shows are
-    // the shipped settings, and writing them would reset the owner's.
-    const { rejection, digest, file } = revision!.schema.active;
-    if (rejection && !digest && !file) return { invalid: rejection };
+  async function send(
+    policy: Policy,
+    repairs: boolean
+  ): Promise<SaveState | { invalid: QuotaPilotPolicyProblem }> {
+    // The page was not told what else the file holds, and writing what it shows would lose that.
+    const rejection = unshown(revision!.schema);
+    if (rejection && !repairs) return { invalid: rejection };
     const input = submission(policy);
     try {
       const verdict = await quotaPilotApi.validatePolicy(input);
@@ -274,8 +299,10 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
 
   /** Back to what the file holds. Nothing is lost: with `again` one press does it once more. */
   function giveBack(kind: NoteKind, more: Partial<Note> = {}) {
-    redo = more.offers === 'again' ? { base: filed, to: state.policy!, past, news } : null;
-    const note = say(kind, { to: state.policy!, left: news?.left, ...more });
+    const repairs = flight?.repairs ?? null;
+    redo = more.offers === 'again' ? { base: filed, to: state.policy!, past, news, repairs } : null;
+    const repair = repairs !== null;
+    const note = say(kind, { to: state.policy!, left: news?.left, repair, ...more });
     news = flight = null;
     past = trimmed(filedPast, filed);
     set({ ...asked(filed), policy: filed, before: top(), writing: false, note });
@@ -286,6 +313,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   }
 
   function lock() {
+    repairing = null;
     if (!flight?.sent) giveBack('other_server');
     else set({ writing: false, note: say('other_server', { to: state.policy! }) });
     set({ locked: true, asking: null, consent: null });
@@ -323,16 +351,25 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     if (busy || closed || state.locked || !revision) return;
     busy = true;
     let conflicts = 0;
-    while (flight || !same(state.policy!, filed)) {
+    while (flight || repairing !== null || !same(state.policy!, filed)) {
       set({ writing: true });
+      if (!flight && repairing !== null) {
+        const repairs = repairing;
+        repairing = null;
+        // His yes was about that file, not about one that came since.
+        if (!unshown(revision.schema) || revision.tag !== repairs) continue;
+        flight = { policy: state.policy!, past, sent: null, repairs };
+      }
       if (!flight && opens(filed, state.policy!)) {
         const snapshot = await quotaPilotApi.getSnapshot(true).catch(() => null);
         if (closed) return;
         if (snapshot) see(snapshot);
         if (same(state.policy!, filed)) continue;
       }
-      flight ??= { policy: state.policy!, past, sent: null };
-      const result = flight.sent ? await follow(flight.sent) : await send(flight.policy);
+      flight ??= { policy: state.policy!, past, sent: null, repairs: null };
+      const result = flight.sent
+        ? await follow(flight.sent)
+        : await send(flight.policy, flight.repairs !== null);
       if (closed) return;
       if ('invalid' in result) {
         giveBack('rejected', { problem: result.invalid });
@@ -364,6 +401,20 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
           lock();
           break;
         }
+        if (flight.repairs !== null) {
+          const again = unshown(read.schema) && read.tag === flight.repairs;
+          if (again && ++conflicts > 1) {
+            giveBack('not_saved', { offers: 'again' });
+            adopt(read);
+            break;
+          }
+          // The same file, only loaded once more, is still the one he agreed to replace.
+          if (again) repairing = flight.repairs;
+          flight = null;
+          received(read);
+          if (!again && unshown(read.schema)) set({ note: say('conflict', { repair: true }) });
+          continue;
+        }
         if (++conflicts < 2) {
           if (rebase(read)) continue;
           break;
@@ -390,6 +441,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       break;
     }
     busy = false;
+    repairing = null;
     if (flight || state.locked) return;
     set({ writing: false });
     if (news) await tell(news);
@@ -463,7 +515,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       filed = theirs;
       set({ policy: filed });
     }
-    if (rejection) set({ note: say('rejected', { problem: rejection }) });
+    // What the page cannot show it says above the accounts, with the way out.
+    if (unshown(read.schema)) set({ note: null });
+    else if (rejection) set({ note: say('rejected', { problem: rejection }) });
   }
 
   /** Each snapshot the page reads, with `?ledger=1`: only that one tells about extra usage. */
@@ -582,6 +636,15 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     return 'counts';
   }
 
+  /** Writes what the page shows over the file with this tag. He was asked before. */
+  function repair(tag: string) {
+    if (!open() || !unshown(state.schema)) return;
+    repairing = tag;
+    redo = null;
+    set({ writing: true, note: null });
+    void run();
+  }
+
   return {
     get: () => state,
     subscribe: (listener: () => void) => {
@@ -593,6 +656,9 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     load,
     see,
     change,
+
+    /** Replaces a file the page cannot show with what it shows: only after a yes to just that. */
+    repair: () => repair(revision?.tag ?? ''),
 
     /** Completes the change the message is about: one message, and one undo for both. */
     amend: (next: Policy) => {
@@ -663,7 +729,11 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
     /** The change that did not get through, once more, on top of what the file holds by now. */
     retry: () => {
       if (!redo || !open()) return;
-      const { base, to, past: steps, news: step } = redo;
+      const { base, to, past: steps, news: step, repairs } = redo;
+      if (repairs !== null && same(to, filed)) {
+        repair(repairs);
+        return;
+      }
       const moved = !same(base, filed);
       const next = moved ? merge(world(), base, to, filed, now()) : to;
       const provider = moved && stoppedTogether(base, to, filed, next);
@@ -677,6 +747,7 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
       const from = moved || !step ? filed : step.from;
       // The page has shown the other page's change by now, so the message is about his alone.
       const kind = !step || (moved && step.kind === 'elsewhere') ? 'done' : step.kind;
+      repairing = repairs;
       take(next, moved ? [filed] : steps, { ...step, kind, from });
     },
 

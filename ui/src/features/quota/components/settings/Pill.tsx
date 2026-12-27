@@ -236,7 +236,8 @@ export function Trouble({ className, onSettings }: TroubleProps) {
     );
   }
   // A file that somebody else broke is told on Settings and by the Ledger.
-  if (!note || !failed(note) || (!note.offers && note.from === note.to)) return null;
+  const his = note && (note.offers || note.repair || note.from !== note.to);
+  if (!note || !failed(note) || !his) return null;
   const { offers } = note;
   return (
     <p className={className} role="status">

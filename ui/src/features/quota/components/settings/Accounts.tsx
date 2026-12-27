@@ -43,6 +43,7 @@ import {
 } from '../../accountChoice';
 import { useDeck } from '../../hooks/useDeck';
 import { orderOf, type OrderMethod } from '../../settingsDraft';
+import { unshown, useSettingsState } from '../../settingsStore';
 import { allPaid, paidText, useSay } from '../../settingsWords';
 import { planLabel, providerTitle } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
@@ -63,6 +64,7 @@ import {
   type RowLine,
   type Tag,
 } from './rows';
+import { Repair } from './Repair';
 import { Switch } from './Switch';
 import styles from './settings.module.scss';
 
@@ -93,7 +95,8 @@ export function ToAccounts({ quiet, route = '/auth-files' }: { quiet?: boolean; 
 }
 
 export function Accounts({ world, policy }: { world: World; policy: Policy }) {
-  const { now } = useDesk();
+  const { store, now } = useDesk();
+  const { schema } = useSettingsState(store);
   const { say, words } = useSay(now);
   const box = useRef<HTMLElement>(null);
   const [week, setWeek] = useState(0);
@@ -117,13 +120,17 @@ export function Accounts({ world, policy }: { world: World; policy: Policy }) {
       data-many={total > MANY || undefined}
       aria-label={say('open_accounts')}
     >
-      {world.unread && (
-        <div className={styles.trouble} role="status">
-          <p>
-            <strong>{words('quota_accounts')('unread')}</strong>
-            {words('quota_accounts')('unread_do')}
-          </p>
-        </div>
+      {unshown(schema) ? (
+        <Repair />
+      ) : (
+        world.unread && (
+          <div className={styles.trouble} role="status">
+            <p>
+              <strong>{words('quota_accounts')('unread')}</strong>
+              {words('quota_accounts')('unread_do')}
+            </p>
+          </div>
+        )
       )}
       {shown.map((provider, i) => (
         <Queue
