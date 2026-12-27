@@ -28,6 +28,7 @@ import { QuotaForecast } from '@/features/quota/components/QuotaForecast';
 import { QuotaLedger } from '@/features/quota/components/QuotaLedger';
 import { QuotaUsage } from '@/features/quota/components/QuotaUsage';
 import { Desk } from '@/features/quota/components/settings/Desk';
+import { HelpButton } from '@/features/quota/components/settings/Help';
 import { Trouble, UndoButton } from '@/features/quota/components/settings/Pill';
 import { Settings } from '@/features/quota/components/settings/Settings';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
@@ -361,6 +362,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 </button>
               )}
             </div>}
+            {view === 'settings' && <HelpButton />}
           </div>
         </div>
 
@@ -402,6 +404,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'settings' ? (
           <Settings
+            snapshot={snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null}
             failure={snapshot.status === 'loading' ? null : snapshot.failure}
             search={search}
             onSearch={setSearch}

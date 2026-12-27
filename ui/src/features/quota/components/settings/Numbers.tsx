@@ -12,6 +12,7 @@ import {
   boundsOf,
   fieldKey,
   problemText,
+  REMIND,
   ROW_KEYS,
   ROWS,
   stepNumber,
@@ -24,7 +25,8 @@ import { modelName } from '../../usageFormat';
 import { Layer } from '../Layer';
 import { useArrival, type PartProps } from './goto';
 import { Minus, Plus } from './pieces';
-import { numberRows, REMIND, rowChanged, rowValue } from './numberRows';
+import { numberRows, rowChanged, rowValue } from './numberRows';
+import page from './settings.module.scss';
 import styles from './rules.module.scss';
 
 type Ready = SettingsState & { policy: Policy; schema: NonNullable<SettingsState['schema']> };
@@ -60,18 +62,23 @@ export function Numbers({ store, snapshot, now, goto, onArrive }: PartProps) {
   if (!policy || !schema) return null;
   const ready = { ...state, policy, schema };
   return (
-    <section ref={box} className={styles.tray} data-part="rest" aria-labelledby="rest">
+    <section
+      ref={box}
+      className={`${page.tray} ${styles.part}`}
+      data-part="rest"
+      aria-labelledby="rest"
+    >
       <header className={styles.cap}>
         <h2 id="rest" tabIndex={-1}>
           {say('rest')}
         </h2>
       </header>
-      <ul className={`${styles.sheet} ${styles.pairs}`}>
+      <ul className={`${page.sheet} ${styles.pairs}`}>
         {numberRows(schema).map((row) => (
           <li key={row} data-part={row}>
             <button
               type="button"
-              className={styles.setting}
+              className={page.setting}
               aria-haspopup="dialog"
               onClick={(event) =>
                 setOpen({ row, el: event.currentTarget.querySelector('[data-value]')! })
@@ -229,7 +236,7 @@ function NumberRow({
   return (
     <div className={styles.number} data-field={path}>
       <div>
-        <label htmlFor={id} className={name && styles.srOnly}>
+        <label htmlFor={id} className={name ? page.srOnly : styles.label}>
           {label}
         </label>
         <small id={`${id}-help`} role="status" data-tone={stands?.bad ? 'stop' : undefined}>
@@ -238,7 +245,7 @@ function NumberRow({
         {value !== usual && !idle && (
           <button
             type="button"
-            className={styles.link}
+            className={page.link}
             onClick={(event) => {
               setText(null);
               setSaid(null);

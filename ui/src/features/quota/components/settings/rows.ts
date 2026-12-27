@@ -7,8 +7,10 @@ import type { CSSProperties } from 'react';
 import {
   backAt,
   lentUntil,
+  payingNow,
   queueOf,
   serving,
+  skipOf,
   standing,
   takersOf,
   there,
@@ -22,8 +24,8 @@ import {
 import { levelOf } from '../../constants';
 import { orderOf } from '../../settingsDraft';
 import type { SettingsState } from '../../settingsStore';
-import { allPaid, paidText, type Voice } from '../../settingsWords';
-import { kindLabel, providerTitle } from '../../usageFormat';
+import { allPaid, paidText, ruleKey, type Voice } from '../../settingsWords';
+import { kindLabel, modelName, providerTitle } from '../../usageFormat';
 
 type Asking = NonNullable<SettingsState['asking']>;
 
@@ -293,9 +295,25 @@ export function askWords(v: Voice, w: World, asking: Asking, now: number) {
     ? say('ask_spent') + (allPaid(w, next, now) ? '' : say('ask_paid'))
     : say(s.state === 'none' ? 'ask_none' : 'ask_out');
   const back = soon && say('ask_soon', { account: v.label(soon.account), when: v.when(soon.at) });
+  /** Those that go on with another provider's model once he says yes. One that is paid for does not ask. */
+  const bought = provider === 'claude' ? payingNow(w, next, now).map((rule) => rule.model) : [];
+  const asks = w.models[provider].filter((model) => {
+    const from = ruleKey(next, `${provider}:${model}`);
+    return (
+      !bought.includes(model) &&
+      (next.fallback_map[from] ?? []).some(
+        (step) => step.provider !== provider && skipOf(w, next, from, step, now) === null
+      )
+    );
+  });
+  const models = v.list([...new Set(asks.map(modelName))]);
   return {
     title: paid.length ? v.list(paid) : say('ask_title', { provider: providerTitle(provider) }),
-    lines: [...(elsewhere ? [v.say('ask_elsewhere')] : []), what + (back ?? '')],
+    lines: [
+      ...(elsewhere ? [v.say('ask_elsewhere')] : []),
+      what + (back ?? ''),
+      ...(asks.length ? [v.words('quota_rules')('ask_codex', { models })] : []),
+    ],
     pays: paid.length > 0,
   };
 }

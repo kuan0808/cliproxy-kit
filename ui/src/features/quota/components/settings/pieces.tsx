@@ -1,5 +1,6 @@
 /** The small things that several parts of the settings page draw. */
-import type { MouseEvent, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import page from './settings.module.scss';
 import styles from './rules.module.scss';
 
 export const Plus = () => (
@@ -14,7 +15,7 @@ export const Minus = () => (
 );
 export const Grip = () => (
   <svg
-    className={styles.grip}
+    className={page.grip}
     data-grip=""
     viewBox="0 0 10 16"
     width="10"
@@ -25,26 +26,6 @@ export const Grip = () => (
       [2, 8].map((x) => <circle key={`${x} ${y}`} cx={x} cy={y} r="1.35" />)
     )}
   </svg>
-);
-
-/** On or off, at once. `pending` shows it on while the page still asks for the rest. */
-export const Switch = (props: {
-  on: boolean;
-  label: string;
-  pending?: boolean;
-  onPress: (event: MouseEvent<HTMLButtonElement>) => void;
-}) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={props.on}
-    aria-label={props.label}
-    data-pending={props.pending || undefined}
-    className={styles.switch}
-    onClick={props.onPress}
-  >
-    <span />
-  </button>
 );
 
 /** One of a few, all of them in view. */

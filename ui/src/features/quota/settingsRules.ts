@@ -24,7 +24,7 @@ import { addStep, supportsReplacement } from './settingsDraft';
 import { ruleKey } from './settingsWords';
 
 /** As many steps as the plugin takes. */
-export const MOST_STEPS = 8;
+const MOST_STEPS = 8;
 
 export interface Path {
   /** As the settings file writes it: `claude:claude-fable-5-2`, or a pattern such as `claude:*`. */
@@ -47,7 +47,7 @@ export const stepId = (step: Pick<Target, 'provider' | 'model'>) =>
   `${step.provider}:${step.model}`;
 
 /** The pattern that decides for a model without steps of its own; '' for none. */
-export function patternFor(p: Policy, key: string): string {
+function patternFor(p: Policy, key: string): string {
   const others = { ...p.fallback_map };
   delete others[key];
   const found = ruleKey({ ...p, fallback_map: others }, key);

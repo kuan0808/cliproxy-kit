@@ -72,7 +72,7 @@ export function PayAgain({ rules, policy }: { rules: PayerRule[]; policy: Policy
                   {v.label(accountOf(world, policy, rule.account_reference))}
                   <span>{modelName(rule.model)}</span>
                 </strong>
-                <small>{v.t(`quota_settings.payer_${payMode(rule)}`)}</small>
+                <small>{v.t(`quota_rules.extra_${payMode(rule)}`)}</small>
                 <small>{amountsText(v, world, policy, rule.account_reference)}</small>
               </li>
             ))}

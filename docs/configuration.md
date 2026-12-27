@@ -4,8 +4,7 @@
 
 [Configuration](#configuration) · [Policy](#policy) · [Band settings](#band-settings)
 
-**Local tools** shows one client at a time under **On this device**. Switching clients keeps
-unfinished inputs in this page. For the Codex footer,
+**Help** at the top of Settings shows how to set up the tools on your computer. For the Codex footer,
 install from the extracted archive, check with `./setup doctor` and remove with `./setup remove --codex`.
 
 ## Configuration
@@ -155,8 +154,10 @@ history or approves a switch. With `transfer.mode: suggest`, the first eligible 
 stops the list. Choose **Use** in the [Claude Code band](band.md#choosing-another-provider)
 for future turns or **Keep current model** for this episode. Neither replays the last request.
 
+In Settings, **When a model runs out** shows each list as a path, and **Switching to Codex** sets the
+mode: **Asks first** (`suggest`), **Only by hand** (`manual`) or **Off** (`off`).
 `manual` keeps the independent menu. Both `manual` and `off` retain and skip questions.
-`off` also pauses active crossings. **Enable questions** takes you to the mode selector.
+`off` also pauses active crossings.
 A paused route can resume when enabled unless you choose **Back to requested model** first.
 
 A known unregistered or spent model is skipped, including one on a spent shared limit.
@@ -172,11 +173,12 @@ the original list. A healthy original model takes over after the return idle int
 
 #### Low-quota reminders
 
-With **Remind below** set to 20%, an account with 60% weekly and 12% five-hour quota
-left has 12% available. A second account with 20% available prevents a warning. If that
-account drops to 10%, the band or `quota-session` shows the first account's five-hour
-limit, 12% remaining and the reading's age. Stale or incomplete readings give no warning.
-When all accounts run out, the replacement rules apply separately.
+Set it in Settings under **Remind when all quota is low**, while **Switching to Codex** is **Asks
+first**. With 20%, an account with 60% weekly and 12% five-hour quota left has 12% available. A
+second account with 20% available prevents a warning. If that account drops to 10%, the band or
+`quota-session` shows the first account's five-hour limit, 12% remaining and the reading's age.
+Stale or incomplete readings give no warning. When all accounts run out, the replacement rules apply
+separately.
 
 A new warning can appear after recovery to at least 20%, a new window cycle or a rule change.
 This uses included Claude or Codex quota only. It never moves a session or approves spending.
@@ -184,12 +186,14 @@ Switching to `manual` or `off` clears the reminder.
 
 #### Claude extra usage
 
-After one successful main turn, use **Switch account** or **Change model** then **Identify this client** in the band
-or run `quota-session identify --session claude:ID`. In Claude settings choose **Add rule**.
-Match **Verified client** to that reference (`payer_scope`), select the exact model and account
-(`account_reference`) and leave `mode: standard`. Each row of `claude_extra_usage` starts with
-**Allow once** (`manual`) and **Allow automatic preference** (`automatic`) off. Changing any
-identity clears both grants. You can disable or remove a rule even while lookup fails.
+In Settings, switch on **Extra usage** and choose one account (`account_reference`), one exact model
+and when to pay: **Only when I press** (`manual`) or **Automatically when used up** (`automatic`).
+It counts only for Claude Code with one client key (`payer_scope`), which the page knows after one
+successful main turn. With several keys, tell yours by when it was last used. **Allow paying**
+writes the rule to `claude_extra_usage` with `mode: standard`. **Stop paying** removes it, even
+while a lookup fails. For a rule in the file, get the reference with **Identify this client** in the
+band's **Switch account** or **Change model** menu, or with
+`quota-session identify --session claude:ID`.
 
 [Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions
 require fresh readings that show extra usage left and the included quota used up on every offered account

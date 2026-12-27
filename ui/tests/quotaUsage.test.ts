@@ -336,8 +336,9 @@ describe('usage report', () => {
       ['quota_usage.event_wait_hm', wait],
       ['quota_usage.event_wait_h', wait],
       ['quota_forecast.seen', { days: 7, list: '' }],
-      ['quota_settings.field_idle_poll_minutes_help'],
-      ['quota_settings.field_rest_window_minutes_help'],
+      ['quota_rules.help_rest_window_minutes'],
+      ['quota_rules.help_idle_poll_minutes'],
+      ['quota_rules.help_poll_long'],
     ];
     for (const locale of ['en', 'zh-TW', 'zh-CN', 'ru']) {
       const t = i18n.getFixedT(locale);

@@ -64,6 +64,7 @@ import {
   type RowLine,
   type Tag,
 } from './rows';
+import { Grip } from './pieces';
 import { Repair } from './Repair';
 import { Switch } from './Switch';
 import styles from './settings.module.scss';
@@ -608,21 +609,6 @@ function Queue({ provider, world, policy, axis }: QueueProps) {
 }
 
 const GONE = { removed: 'gone_removed', disabled: 'm_disabled', login: 'cannot_login' } as const;
-
-const Grip = () => (
-  <svg
-    className={styles.grip}
-    data-grip=""
-    viewBox="0 0 10 16"
-    width="10"
-    height="16"
-    aria-hidden="true"
-  >
-    {[2, 8, 14].flatMap((y) =>
-      [2, 8].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.35" />)
-    )}
-  </svg>
-);
 
 interface LineProps {
   line: RowLine;

@@ -2,7 +2,7 @@
 
 import { useTranslation } from 'react-i18next';
 import { searchText } from '../../searchText';
-import type { Hit } from './hits';
+import type { Hit } from './goto';
 import styles from './settings.module.scss';
 
 const MOST = 8;
@@ -10,10 +10,12 @@ const MOST = 8;
 interface FoundProps {
   search: string;
   hits: Hit[];
+  /** Whether every part has added its own. Without that, nothing can be said to be missing. */
+  complete: boolean;
   onGo: (hit: Hit) => void;
 }
 
-export function Found({ search, hits, onGo }: FoundProps) {
+export function Found({ search, hits, complete, onGo }: FoundProps) {
   const { t } = useTranslation();
   const query = searchText(search);
   const found = hits
@@ -23,15 +25,17 @@ export function Found({ search, hits, onGo }: FoundProps) {
     .slice(0, MOST);
   if (!found.length)
     return (
-      <p className={styles.muted} role="status">
-        {t('quota_settings.find_none', { query: search.trim() })}
-      </p>
+      complete && (
+        <p className={styles.muted} role="status">
+          {t('quota_settings.find_none', { query: search.trim() })}
+        </p>
+      )
     );
   return (
     <div className={styles.tray}>
       <ul className={styles.sheet} aria-label={t('quota_settings.find_label')}>
         {found.map((hit) => (
-          <li key={`${hit.part} ${hit.label}`}>
+          <li key={`${hit.place} ${hit.label}`}>
             <button type="button" className={styles.setting} onClick={() => onGo(hit)}>
               <span>
                 <strong>{hit.label}</strong>

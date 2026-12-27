@@ -5,31 +5,21 @@ import { extraText } from '../../settingsExtra';
 import { amount, fieldKey, ROWS } from '../../settingsFields';
 import type { SettingsState } from '../../settingsStore';
 import type { Voice } from '../../settingsWords';
-import type { Goto } from './goto';
+import type { Hit } from './goto';
 import { numberRows, rowValue } from './numberRows';
-
-export interface Find {
-  /** 'help' opens Help; everything else is a place on the page. */
-  to: Goto | 'help';
-  label: string;
-  place: string;
-  value?: string;
-  /** Also searched, and not shown. */
-  more: string;
-}
 
 const HELP = ['first', 'bars', 'ring', 'drag', 'undo'].map((key) => `how_${key}`);
 const RUNS = ['runs', 'runs_1', 'runs_2', 'runs_3', 'runs_4', 'runs_press'];
 const TOOLS = ['local_sub', 't_claude', 't_pool', 'local_codex', 't_gemini', 'find_local'];
 
-export function findsBelow(v: Voice, state: SettingsState, clients: Clients, now: number): Find[] {
+export function findsBelow(v: Voice, state: SettingsState, clients: Clients, now: number): Hit[] {
   const { t, locale } = v;
   const { policy, schema } = state;
   const say = (key: string, params: Record<string, unknown> = {}) =>
     t(`quota_rules.${key}`, params);
   const help = (keys: string[]) => keys.map((key) => t(`quota_help.${key}`)).join(' ');
   const place = v.say('help');
-  const always: Find[] = [
+  const always: Hit[] = [
     { to: 'help', label: t('quota_help.how'), place, more: help([...HELP, ...RUNS]) },
     { to: 'help', label: t('quota_help.local'), place, more: help(TOOLS) },
   ];
@@ -47,7 +37,7 @@ export function findsBelow(v: Voice, state: SettingsState, clients: Clients, now
       ]
     : [];
   const rest = say('rest');
-  const numbers = numberRows(schema).flatMap((row): Find[] => {
+  const numbers = numberRows(schema).flatMap((row): Hit[] => {
     const name = say(`row_${row}`);
     const value = rowValue(t, policy, row, locale);
     if (row === 'size')

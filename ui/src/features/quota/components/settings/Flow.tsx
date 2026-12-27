@@ -55,6 +55,7 @@ import { modelName, providerTitle } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { show, useArrival, type PartProps } from './goto';
 import { Grip, Plus } from './pieces';
+import page from './settings.module.scss';
 import styles from './rules.module.scss';
 
 const ICONS: Record<string, string> = { claude, codex };
@@ -115,7 +116,12 @@ export function Flow(props: PartProps & { clients: Clients }) {
   const more = withoutPath(w, policy, fresh);
   const { mode } = policy.transfer;
   return (
-    <section ref={box} className={styles.tray} data-part="models" aria-labelledby="models">
+    <section
+      ref={box}
+      className={`${page.tray} ${styles.part}`}
+      data-part="models"
+      aria-labelledby="models"
+    >
       <header className={styles.cap}>
         <h2 id="models" tabIndex={-1}>
           {say('models')}
@@ -132,7 +138,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
           </button>
         )}
       </header>
-      <div className={styles.sheet}>
+      <div className={page.sheet}>
         {paths.map((path) => (
           <Path
             key={path.key}
@@ -157,7 +163,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
           <strong>{say('codex_first')}</strong>
           <button
             type="button"
-            className={styles.pick}
+            className={page.pick}
             aria-haspopup="dialog"
             aria-label={`${say('codex_first')}, ${v.say(`transfer_${mode}`)}`}
             onClick={(event) => setOpen({ what: 'codex', el: event.currentTarget })}
@@ -542,7 +548,7 @@ function Path({
           {say('model_drop')}
         </button>
       )}
-      <span id={`${id}-hint`} className={styles.srOnly}>
+      <span id={`${id}-hint`} className={page.srOnly}>
         {v.say('hint')}
       </span>
       {open && steps[shown] && (
@@ -561,7 +567,7 @@ function Path({
             return (
               <>
                 {note && (
-                  <p className={styles.menuNote} data-tone={state.why === 'context' ? 'stop' : ''}>
+                  <p className={page.menuNote} data-tone={state.why === 'context' ? 'stop' : ''}>
                     {note}
                   </p>
                 )}
@@ -577,20 +583,20 @@ function Path({
                     </Item>
                   )}
                   {steps.length > 1 && (
-                    <div className={styles.place}>
+                    <div className={page.place}>
                       <span>
                         {v.say('m_place')} <b>{shown + 1}</b> / {steps.length}
                       </span>
                       <button
                         type="button"
-                        disabled={shown === 0}
+                        aria-disabled={shown === 0 || undefined}
                         onClick={() => nudge(open.step, -1)}
                       >
                         {v.say('m_earlier')}
                       </button>
                       <button
                         type="button"
-                        disabled={shown === steps.length - 1}
+                        aria-disabled={shown === steps.length - 1 || undefined}
                         onClick={() => nudge(open.step, 1)}
                       >
                         {v.say('m_later')}

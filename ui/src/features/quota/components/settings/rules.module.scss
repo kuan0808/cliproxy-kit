@@ -1,67 +1,28 @@
 @use '../../../../styles/mixins' as *;
 
 /* The parts below the accounts: the way a request goes when a model runs out, extra usage, and the
-   quiet rows with the numbers. */
-.tray,
+   quiet rows with the numbers. The tray, its plate, a row and what is pressed are those of
+   settings.module.scss. */
+.part {
+  /* From where a name ends to what it says. */
+  --step: 52px;
+}
+/* These lie in a layer, outside of the page that has the tokens. */
 .preview,
-.numbers,
-.field {
-  --ease: cubic-bezier(0.23, 1, 0.32, 1);
-  --tray: #f0eee8;
-  --plate: #fffefb;
-  --hair: #ebe8e0;
-  --on: #5c554c;
-  --dots: #c6c0b4;
-  --node: #f0ede6;
-  --stop-ink: #8c2a1b;
-  --edge: 0 0 0 1px rgba(45, 42, 38, 0.055), 0 1px 2px rgba(45, 42, 38, 0.04);
-  --press: color-mix(in srgb, var(--text-primary) 5%, transparent);
+.numbers {
   --ink: var(--text-primary);
   --soft: var(--text-secondary);
+  --node: #f0ede6;
+  --stop-ink: #8c2a1b;
+  --fill: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
-:global([data-theme='dark']) :is(.tray, .preview, .numbers, .field) {
-  --tray: #1e1c19;
-  --plate: #292622;
-  --hair: #38332e;
-  --on: #b9b1a6;
-  --dots: #5d564e;
+:global([data-theme='dark']) :is(.preview, .numbers) {
   --node: #37322d;
   --stop-ink: var(--warning-text);
-  --edge: 0 0 0 1px rgba(255, 255, 255, 0.045);
-}
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 
-/* ---------- the tray and its plate ---------- */
+/* ---------- the rim ---------- */
 
-.tray {
-  /* Where a name ends, and from there to what it says. */
-  --lead: 214px;
-  --step: 52px;
-  margin: 0;
-  padding: 6px;
-  border-radius: 22px;
-  background: var(--tray);
-  min-width: 0;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  container: qp-part / inline-size;
-}
-.sheet {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-radius: 16px;
-  background: var(--plate);
-  box-shadow: var(--edge);
-}
 .cap {
   display: flex;
   align-items: center;
@@ -91,54 +52,15 @@
     margin-left: auto;
     background: color-mix(in srgb, var(--ink) 7%, transparent);
   }
-  .switch {
+  > [role='switch'] {
     margin-left: auto;
   }
-  .tray[data-part='extra'] & {
+  [data-part='extra'] > & {
     min-height: 52px;
     padding-block: 0;
   }
 }
 
-/* ---------- small things to press ---------- */
-
-.pick,
-.quiet,
-.link,
-.strong {
-  font: inherit;
-  cursor: pointer;
-  transition:
-    transform 140ms ease-out,
-    background-color 150ms ease;
-  &:active {
-    transform: scale(0.97);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--ink);
-    outline-offset: 2px;
-  }
-}
-.pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  min-height: 32px;
-  padding: 4px 8px 4px 10px;
-  border: 0;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--ink) 7%, transparent);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-  svg {
-    flex: none;
-    color: var(--soft);
-  }
-}
 .quiet {
   display: inline-flex;
   align-items: center;
@@ -149,102 +71,26 @@
   border-radius: 10px;
   background: var(--node);
   color: var(--ink);
+  font: inherit;
   font-size: 14px;
   font-weight: 500;
   line-height: 1.4;
   white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 140ms ease-out,
+    background-color 150ms ease;
   svg {
     flex: none;
     color: var(--soft);
   }
-}
-.link {
-  min-height: 32px;
-  padding: 4px 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--border-hover);
-  text-underline-offset: 4px;
-}
-.strong {
-  min-height: 38px;
-  padding: 7px 17px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--bg-secondary);
-  font-size: 14px;
-  font-weight: 600;
-}
-.switch {
-  position: relative;
-  flex: none;
-  width: 48px;
-  height: 44px;
-  margin: 0 -5px;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 11px 5px;
-    border-radius: 99px;
-    background: color-mix(in srgb, var(--soft) 42%, var(--tray));
-    transition: background-color 180ms ease;
-  }
-  span {
-    position: absolute;
-    top: 13px;
-    left: 7px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-    transition:
-      transform 220ms var(--ease),
-      width 140ms ease-out;
-  }
-  &:is([aria-checked='true'], [data-pending])::before {
-    background: var(--on);
-  }
-  &:is([aria-checked='true'], [data-pending]) span {
-    transform: translateX(16px);
-  }
-  &:active span {
-    width: 21px;
-  }
-  &[aria-checked='true']:active span {
-    transform: translateX(13px);
+  &:active {
+    transform: scale(0.97);
   }
   &:focus-visible {
-    outline: none;
-    &::before {
-      outline: 2px solid var(--ink);
-      outline-offset: 2px;
-    }
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
-}
-:global([data-theme='dark']) .switch {
-  span {
-    background: #a39b8f;
-  }
-  &:is([aria-checked='true'], [data-pending]) span {
-    background: #1e1c19;
-  }
-}
-.grip {
-  flex: none;
-  fill: var(--text-secondary);
-  opacity: 0.5;
 }
 
 /* ---------- when a model runs out ---------- */
@@ -293,7 +139,7 @@
   }
   /* The control stands where the first step stands. */
   &[data-codex] {
-    > .pick {
+    > [aria-haspopup] {
       flex: none;
       margin-left: var(--step);
     }
@@ -380,7 +226,7 @@
     transform 160ms var(--ease),
     box-shadow 180ms ease-out,
     background-color 150ms ease;
-  .grip {
+  [data-grip] {
     margin: 0 12px 0 0;
   }
   img {
@@ -595,6 +441,7 @@
     width: auto;
     padding: 0 14px 0 12px;
     border-radius: 12px;
+    text-align: left;
     > span {
       display: inline;
     }
@@ -610,102 +457,36 @@
   }
 }
 
-/* ---------- one line, its value on the right ---------- */
+/* ---------- who pays, and the quiet rows ---------- */
 
-.setting {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px 16px;
-  width: 100%;
-  min-height: 54px;
-  padding: 8px 18px 8px 16px;
-  border: 0;
-  border-radius: 16px;
-  box-sizing: border-box;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  transition: background-color 140ms ease;
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 16px;
-    right: 18px;
-    height: 1px;
-    background: var(--hair);
+.payer {
+  cursor: default;
+  small {
+    word-break: keep-all;
   }
   > span:first-child {
+    flex: 0 0 calc(var(--lead) + var(--step) - 32px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+  }
+  > span + span {
     flex: 1 1 auto;
     min-width: 0;
-  }
-  strong {
     font-size: 15px;
-    font-weight: 500;
     line-height: 1.45;
   }
-  small {
-    display: block;
-    font-size: 13px;
-    line-height: 1.5;
-    color: var(--soft);
-  }
-  [data-value] {
+  > .quiet {
     flex: none;
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    font-size: 15px;
-    line-height: 1.45;
-    color: var(--soft);
-    svg {
-      flex: none;
-    }
-    &[data-changed] {
-      color: var(--ink);
-      font-weight: 500;
-    }
   }
-  &[data-still] {
-    small {
-      word-break: keep-all;
-    }
-    > span:first-child {
-      flex: 0 0 calc(var(--lead) + var(--step) - 32px);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0 10px;
-    }
-    > span + span {
-      flex: 1 1 auto;
-      min-width: 0;
-      font-size: 15px;
-      line-height: 1.45;
-    }
-    > .quiet {
-      flex: none;
-    }
-    > .quiet + small {
-      margin-left: 2px;
-    }
-  }
-  &:focus-visible {
-    outline: 2px solid var(--ink);
-    outline-offset: -2px;
+  > .quiet + small {
+    margin-left: 2px;
   }
 }
-.sheet > .setting:first-child::before,
-.sheet > li:first-child > .setting::before {
+/* The first of them stands right under the rim. */
+.payer:first-child::before {
   opacity: 0;
-}
-button.setting {
-  cursor: pointer;
-  &:active {
-    background: var(--press);
-  }
 }
 .pairs {
   display: grid;
@@ -713,64 +494,20 @@ button.setting {
   background:
     linear-gradient(var(--hair), var(--hair)) center / 1px calc(100% - 32px) no-repeat,
     var(--plate);
-  > li:nth-child(2) > .setting::before {
+  > li:nth-child(2) > button::before {
     opacity: 0;
+  }
+  [data-value] svg {
+    flex: none;
+  }
+  [data-changed] {
+    color: var(--ink);
+    font-weight: 500;
   }
 }
 
 /* ---------- in the layers ---------- */
 
-.menuNote {
-  margin: 0;
-  padding: 4px 10px 10px;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--text-secondary);
-  &[data-tone='stop'] {
-    color: var(--stop-ink);
-  }
-}
-.place {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 4px 3px 10px;
-  font-size: 15px;
-  font-weight: 500;
-  span {
-    flex: 1 1 auto;
-  }
-  b {
-    font-weight: 600;
-  }
-  button {
-    min-height: 34px;
-    padding: 4px 12px;
-    border: 0;
-    border-radius: 9px;
-    background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-    color: inherit;
-    font: inherit;
-    font-size: 14px;
-    cursor: pointer;
-    &:disabled {
-      opacity: 0.45;
-      cursor: default;
-    }
-    &:not(:disabled):active {
-      transform: scale(0.96);
-    }
-    &:focus-visible {
-      outline: 2px solid var(--text-primary);
-      outline-offset: 1px;
-    }
-  }
-}
-.choice,
-.preview,
-.numbers {
-  --fill: color-mix(in srgb, var(--text-primary) 9%, transparent);
-}
 .lead {
   margin: 0 0 18px;
   font-size: 15px;
@@ -788,6 +525,7 @@ button.setting {
   }
 }
 .choice {
+  --fill: color-mix(in srgb, var(--text-primary) 9%, transparent);
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -879,7 +617,7 @@ button.setting {
       margin-left: 8px;
     }
   }
-  .strong:disabled {
+  > button:disabled {
     background: var(--fill);
     color: var(--text-secondary);
     cursor: not-allowed;
@@ -920,7 +658,7 @@ button.setting {
   > div {
     min-width: 0;
   }
-  label:not(.srOnly) {
+  .label {
     display: block;
     font-size: 15px;
     font-weight: 500;
@@ -1070,18 +808,11 @@ button.setting {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .pick:hover,
   .cap .quiet:hover {
     background: color-mix(in srgb, var(--ink) 11%, transparent);
   }
   .quiet:hover {
     background: color-mix(in srgb, var(--node) 92%, var(--ink));
-  }
-  .link:hover {
-    text-decoration-color: currentColor;
-  }
-  .strong:not(:disabled):hover {
-    opacity: 0.88;
   }
   .more:hover {
     background: var(--node);
@@ -1093,9 +824,6 @@ button.setting {
   .pays.pays:hover {
     background: color-mix(in srgb, var(--amber-10) 92%, var(--ink));
   }
-  button.setting:hover {
-    background: var(--press);
-  }
   .stepper button:not(:disabled):hover {
     background: var(--floating-surface);
   }
@@ -1106,22 +834,18 @@ button.setting {
 
 /* ---------- narrower windows ---------- */
 
-@container qp-part (max-width: 900px) {
+@container qp (max-width: 900px) {
   .pairs {
     grid-template-columns: minmax(0, 1fr);
     background: var(--plate);
-    > li:nth-child(2) > .setting::before {
+    > li:nth-child(2) > button::before {
       opacity: 1;
     }
   }
 }
 
 @include mobile {
-  .tray {
-    --lead: 16px;
-    border-radius: 20px;
-  }
-  .tray[data-part='extra'] .cap {
+  [data-part='extra'] > .cap {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 0 14px;
@@ -1134,13 +858,17 @@ button.setting {
     }
   }
   .cap {
+    flex-wrap: wrap;
+    column-gap: 8px;
     padding-right: 14px;
+    /* Where the button leaves less than this, it goes below. */
+    > h2 {
+      flex: 1 1 110px;
+    }
   }
-  .pick,
-  .link,
-  .quiet,
-  .strong {
+  .quiet {
     min-height: 44px;
+    padding-inline: 10px;
   }
   .path {
     display: block;
@@ -1162,7 +890,7 @@ button.setting {
     }
     &[data-codex] {
       justify-content: space-between;
-      > .pick {
+      > [aria-haspopup] {
         margin: 0;
       }
       > small {
@@ -1187,44 +915,24 @@ button.setting {
       }
     }
   }
-  .setting {
-    padding-inline: 16px 14px;
-    > span:first-child {
-      flex: 1 1 0;
+  .payer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    padding-block: 11px;
+    > span + span {
+      font-size: 14px;
+      color: var(--soft);
     }
-    [data-value] {
-      flex: 0 1 auto;
-      max-width: 56%;
-      text-align: right;
+    > span + span + .quiet {
+      grid-area: 1 / 2 / span 2;
     }
-    &[data-still] {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 0 12px;
-      padding-block: 11px;
-      > span + span {
-        font-size: 14px;
-        color: var(--soft);
+    > .quiet:first-child {
+      justify-self: start;
+      + small {
+        grid-column: 1 / -1;
+        margin: 6px 0 0;
       }
-      > span + span + .quiet {
-        grid-area: 1 / 2 / span 2;
-      }
-      > .quiet:first-child {
-        justify-self: start;
-        + small {
-          grid-column: 1 / -1;
-          margin: 6px 0 0;
-        }
-      }
-    }
-  }
-  .place {
-    min-height: 48px;
-    font-size: 16px;
-    button {
-      min-height: 44px;
-      min-width: 64px;
-      font-size: 15px;
     }
   }
   .choice span {
@@ -1252,23 +960,28 @@ button.setting {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .switch::before,
-  .switch span,
   .step,
-  .strong,
   .quiet,
-  .link,
-  .pick,
   .more {
     transition: none;
   }
   .hop[data-held='up'] .step,
   .step:active,
-  .strong:active,
   .quiet:active,
-  .pick:active,
-  .link:active,
   .more:active {
     transform: none;
+  }
+}
+
+/* The narrowest phones: what goes to a line of its own starts where the line starts. */
+@container qp (max-width: 310px) {
+  [data-part='models'] > .cap {
+    padding-block: 12px;
+    > .quiet {
+      margin-left: 0;
+    }
+  }
+  .path[data-plain] > p {
+    margin-left: 0;
   }
 }

@@ -47,7 +47,9 @@ import {
 import { modelName } from '../../usageFormat';
 import { Layer } from '../Layer';
 import { show, useArrival, type PartProps } from './goto';
-import { Choice, Plus, Switch } from './pieces';
+import { Choice, Plus } from './pieces';
+import { Switch } from './Switch';
+import page from './settings.module.scss';
 import styles from './rules.module.scss';
 
 type Props = PartProps & { clients: Clients };
@@ -97,7 +99,12 @@ export function ExtraUsage(props: Props) {
   const again = last.find((rule) => !rules.some((other) => sameRule(other, rule)));
 
   return (
-    <section ref={box} className={styles.tray} data-part="extra" aria-labelledby="extra">
+    <section
+      ref={box}
+      className={`${page.tray} ${styles.part}`}
+      data-part="extra"
+      aria-labelledby="extra"
+    >
       <header className={styles.cap}>
         <h2 id="extra" tabIndex={-1}>
           {say('extra')}
@@ -113,7 +120,7 @@ export function ExtraUsage(props: Props) {
         )}
       </header>
       {rules.length > 0 && (
-        <ul className={styles.sheet}>
+        <ul className={page.sheet}>
           {rules.map((rule) => {
             const gone = clientGone(clients, rule);
             const account = world && accountOf(world, policy, rule.account_reference);
@@ -128,8 +135,7 @@ export function ExtraUsage(props: Props) {
             return (
               <li
                 key={`${rule.account_reference} ${rule.model} ${rule.payer_scope}`}
-                className={styles.setting}
-                data-still=""
+                className={`${page.setting} ${styles.payer}`}
               >
                 <span>
                   <strong>{account ? v.label(account) : t('quota_settings.unread_account')}</strong>
@@ -150,7 +156,7 @@ export function ExtraUsage(props: Props) {
               </li>
             );
           })}
-          <li className={styles.setting} data-still="">
+          <li className={`${page.setting} ${styles.payer}`}>
             {world && (policy.claude_extra_usage?.length ?? 0) < MOST_RULES && (
               <button
                 type="button"
@@ -192,7 +198,7 @@ function Unread({ clients }: { clients: Clients }) {
   return (
     <small>
       {t('quota_settings.payer_selectors_unread')}{' '}
-      <button type="button" className={styles.link} onClick={clients.retry}>
+      <button type="button" className={page.link} onClick={clients.retry}>
         {t('quota_settings.retry')}
       </button>
     </small>
@@ -329,7 +335,7 @@ function Panel({
         {wish.client && <small>{say('extra_scope', { when: times.get(wish.client) })}</small>}
         <button
           type="button"
-          className={styles.strong}
+          className={page.strong}
           disabled={!ready}
           onClick={() => {
             // Judged again on the settings as they are at this moment.

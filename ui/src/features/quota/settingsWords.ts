@@ -35,14 +35,11 @@ import {
 } from './accountChoice';
 import { fallbackSource } from './pickText';
 import { orderOf, sameValue, valueAt } from './settingsDraft';
-import { amount, fieldKey, LIMIT_CARDS, problemLine } from './settingsFields';
+import { amount, fieldKey, NUMBERS, problemLine, REMIND } from './settingsFields';
 import type { Note } from './settingsStore';
 import { formatDayTime, formatTime, modelName, providerTitle } from './usageFormat';
 
 const DAY = 86_400_000;
-const REMIND = 'transfer.remind_below_percent';
-/** The numbers of the page, in its order. */
-const NUMBERS: string[] = [...LIMIT_CARDS.flatMap((card) => [...card.fields]), REMIND];
 
 export type Line = { key: string; text: string; tone?: 'stop' };
 

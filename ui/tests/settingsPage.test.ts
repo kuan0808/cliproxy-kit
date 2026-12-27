@@ -81,14 +81,18 @@ describe('the search', () => {
     elsewhere(without('b'));
     await openSettings();
     await type(find(), 'run out');
-    expect(hits()).toHaveLength(2);
+    expect(hits().map((hit) => hit.slice(0, 24))).toEqual([
+      'If all in use run out, o',
+      'If all in use run out, o',
+      'How to read this pageHel',
+    ]);
     await press(document.querySelector<HTMLElement>('section ul button')!);
     await until(() => document.activeElement?.hasAttribute('data-out'));
     expect(part().contains(document.activeElement)).toBe(true);
 
     // Codex leaves nobody out, so that control is not there: its name takes the focus.
     await type(find(), 'codex');
-    await press([...document.querySelectorAll<HTMLElement>('section ul button')].pop()!);
+    await press(button(/^If all in use run out/));
     await until(() => focused() === 'Codex');
   });
 
@@ -331,13 +335,13 @@ describe('the way in and out', () => {
     expect([focused(), layout(), leaves(), proxy.writes]).toEqual(['Settings', 'a|cb', true, []]);
   });
 
-  test('the Ledger opens the settings at their top, and the way back is there', async () => {
+  test('the links of the Ledger lead to their part, and the way back is there', async () => {
     proxy.view = rawModelView;
     await openPage('ledger');
     await until(() => button(/^Edit extra usage permissions/));
     await press(button(/^Edit extra usage permissions/));
-    await until(() => part());
-    expect([tab('settings').getAttribute('aria-pressed'), focused()]).toEqual(['true', 'Settings']);
+    await until(() => focused() === 'Extra usage');
+    expect(tab('settings').getAttribute('aria-pressed')).toBe('true');
     await press(button('Back to Ledger'));
     await until(() => tab('ledger').getAttribute('aria-pressed') === 'true');
 
@@ -352,8 +356,9 @@ describe('the way in and out', () => {
     });
     await until(() => button('Edit order'));
     await press(button('Edit order'));
-    await until(() => part());
-    expect(focused()).toBe('Settings');
+    // It has no way of its own yet: one is started, and nothing counts before its first step.
+    await until(dialog);
+    expect(dialog()!.getAttribute('aria-label')).toBe('When Fable 5.2 runs out, use');
     expect(proxy.writes).toEqual([]);
   });
 

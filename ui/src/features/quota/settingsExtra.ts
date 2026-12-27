@@ -36,7 +36,7 @@ export const MOST_RULES = 256;
 
 /** The rules that allow something. One that allows nothing stays in the file and is not shown. */
 export const allowed = (p: Policy) => payerRules(p).filter(payMode);
-export const withRules = (p: Policy, rules: PayerRule[]): Policy => {
+const withRules = (p: Policy, rules: PayerRule[]): Policy => {
   const next = { ...p, claude_extra_usage: rules };
   if (!rules.length) delete (next as Policy).claude_extra_usage;
   return next;

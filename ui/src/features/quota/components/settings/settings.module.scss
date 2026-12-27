@@ -220,10 +220,11 @@
       transform 220ms var(--ease),
       width 140ms ease-out;
   }
-  &[aria-checked='true']::before {
+  /* It shows on while the page still asks for the rest. */
+  &:is([aria-checked='true'], [data-pending])::before {
     background: var(--on);
   }
-  &[aria-checked='true'] span {
+  &:is([aria-checked='true'], [data-pending]) span {
     transform: translateX(16px);
   }
   &:active span {
@@ -244,7 +245,7 @@
   span {
     background: #a39b8f;
   }
-  &[aria-checked='true'] span {
+  &:is([aria-checked='true'], [data-pending]) span {
     background: #1e1c19;
   }
 }
@@ -486,7 +487,7 @@
 .grip {
   flex: none;
   margin-right: calc(var(--icon) - 10px);
-  fill: var(--soft);
+  fill: var(--soft, var(--text-secondary));
   opacity: 0.5;
   transition: opacity 140ms ease;
   .row[data-fixed] & {
@@ -1463,6 +1464,9 @@ button.setting:active {
   font-size: 14px;
   line-height: 1.55;
   color: var(--text-secondary);
+  &[data-tone='stop'] {
+    color: var(--warning-text);
+  }
 }
 .place {
   --fill: color-mix(in srgb, var(--text-primary) 10%, transparent);

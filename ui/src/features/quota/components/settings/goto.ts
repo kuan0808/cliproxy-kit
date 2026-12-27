@@ -1,12 +1,31 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { QuotaPilotSnapshot } from '@/types';
+import type { Provider } from '../../accountChoice';
 import type { SettingsStore } from '../../settingsStore';
 import type { RowKey } from '../../settingsFields';
 
 /** A place on the page that a search hit or a link of another view leads to. */
 export type Goto =
+  /** `focus` takes the focus in it. The heading does without this, or when that is not there. */
+  | { part: Provider; focus?: string }
   /** `model` is a `provider:model` whose path is shown, or started. */
-  { part: 'models'; model?: string } | { part: 'extra' } | { part: RowKey; field?: string };
+  | { part: 'models'; model?: string }
+  | { part: 'extra' }
+  | { part: RowKey; field?: string };
+
+/** The button of Help: it has the focus once the Help that a hit opened is closed. */
+export const HELP_BUTTON = 'settings-help';
+
+/** What the search finds: a setting, or a part of Help. */
+export interface Hit {
+  to: Goto | 'help';
+  label: string;
+  place?: string;
+  /** What it is set to now. */
+  value?: string;
+  /** Other words people may type for it. Never shown. */
+  more: string;
+}
 
 /** What each part below the accounts works with. */
 export interface PartProps {

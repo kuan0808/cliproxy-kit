@@ -31,9 +31,10 @@ Cards while Claude waits, one line while it works:
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
-**Identify this client.** After a successful Claude turn, open **Switch account** or **Change model** and choose
-**Identify this client**. Match the reference in [Settings](configuration.md#claude-extra-usage).
-This works before the first rule. Shared sessions cannot identify a single owner.
+**Identify this client.** After a successful Claude turn, open **Switch account** or **Change
+model** and choose **Identify this client**. It shows the reference that a rule for
+[extra usage](configuration.md#claude-extra-usage) in the file names. This works before the first rule.
+Shared sessions cannot identify a single owner.
 
 **Prefer** appears between turns for a verified client with permission for every named model
 on one account. The accounts serving the model must have used up their included quota.

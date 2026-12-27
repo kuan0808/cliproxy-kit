@@ -2,9 +2,7 @@ import type { TFunction } from 'i18next';
 import type { QuotaPilotPolicySchema } from '@/types';
 import type { Policy } from '../../accountChoice';
 import { valueAt } from '../../settingsDraft';
-import { amount, ROW_KEYS, ROWS, type RowKey } from '../../settingsFields';
-
-export const REMIND = 'transfer.remind_below_percent';
+import { amount, REMIND, ROW_KEYS, ROWS, type RowKey } from '../../settingsFields';
 
 /** The number that a row shows. A failing account is about its rest, not about the retry. */
 const SHOWN: Record<Exclude<RowKey, 'size'>, string> = {

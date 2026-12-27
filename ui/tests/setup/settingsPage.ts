@@ -8,6 +8,7 @@ import i18n from '@/i18n';
 import { submitKey } from '@/services/api/client';
 import type { Policy } from '@/features/quota/accountChoice';
 import type { Order } from '@/types/policy.gen';
+import policySchema from '../../../plugin/policy/schema.json';
 import { FABLE, NOW, OPUS, PLAIN } from '../fixtures/accountChoice';
 import { withDom } from './dom';
 
@@ -48,6 +49,8 @@ const start = () => ({
   removed: [] as { reference: string; label: string }[],
   /** Observed products beside the two providers. */
   observed: undefined as object | undefined,
+  /** The client keys used so far; null where the listing cannot be read. */
+  selectors: null as null | { selector: string; last_request: string }[],
   /** What it says besides when one model is asked for. */
   view: undefined as object | undefined,
   /** Status of every answer of the plugin, and of the snapshot alone. */
@@ -59,8 +62,8 @@ const start = () => ({
 export let proxy = start();
 
 /** The plugin takes no policy with a name it does not know, and hands none to the page. */
-const unknownIn = (policy: Policy) =>
-  Object.keys(policy).some((name) => name !== 'accounts_in_use' && !(name in PLAIN));
+const KNOWN = [...Object.keys(PLAIN), 'accounts_in_use', 'claude_extra_usage'];
+const unknownIn = (policy: Policy) => Object.keys(policy).some((name) => !KNOWN.includes(name));
 
 /** Another page, or a hand in the file. */
 export const elsewhere = (policy: Policy) => {
@@ -152,6 +155,8 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
   }
   if (proxy.status !== 200)
     return Response.json({ error: 'unavailable' }, { status: proxy.status });
+  if (path.endsWith('/quota-pilot/selectors') && proxy.selectors)
+    return Response.json({ selectors: proxy.selectors });
   if (path === `${SETTINGS}/policy` && init?.method === 'PUT') {
     const wanted = JSON.parse(String(init.body)) as Policy;
     const fate = proxy.fates.shift();
@@ -177,6 +182,7 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
   if (path.endsWith('/schema'))
     return Response.json(
       {
+        schema: policySchema,
         active: {
           ...(!proxy.untaken && { digest: digest(proxy.running) }),
           load: proxy.load,
@@ -186,7 +192,9 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
         },
         defaults: { policy: PLAIN },
         server: { boot_id: 'boot' },
-        capabilities: { options: { claude_extra_usage: true } },
+        capabilities: {
+          options: { claude_extra_usage: true, 'transfer.remind_below_percent': true },
+        },
       },
       { headers }
     );
@@ -338,7 +346,7 @@ export function openPage(view: 'settings' | 'ledger' | 'usage' = 'settings') {
 /** The page with the settings and the accounts on it. */
 export async function openSettings() {
   await openPage();
-  await until(() => document.querySelector('[data-part]') || button('Open the account page'));
+  await until(() => part('claude') || part('codex') || button('Open the account page'));
 }
 export const button = (name: string | RegExp, from: ParentNode = document) =>
   [...from.querySelectorAll<HTMLElement>('button')].find((el) => {

@@ -18,7 +18,9 @@ import {
 } from '../../localExamples';
 import { sentences } from '../../settingsFields';
 import { Layer } from '../Layer';
+import { HELP_BUTTON } from './goto';
 import { Grip } from './pieces';
+import page from './settings.module.scss';
 import styles from './help.module.scss';
 
 const COPIED_MS = 2500;
@@ -137,7 +139,7 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
                 <li>{say('t_claude_3')}</li>
               </ol>
               <p>{say('t_cache')}</p>
-              <Copy text={cacheTtlFragment('1h')!} />
+              <Copy text={cacheTtlFragment('1h')} />
               <p>{say('t_prompt')}</p>
             </Tool>
             <Tool name={say('t_pool')}>
@@ -189,5 +191,36 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
         </section>
       </div>
     </Layer>
+  );
+}
+
+/** Opens it from the top of the page, whatever could be read. */
+export function HelpButton() {
+  const { t } = useTranslation();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  return (
+    <>
+      <button
+        id={HELP_BUTTON}
+        type="button"
+        className={page.help}
+        aria-haspopup="dialog"
+        onClick={(event) => setAnchor(event.currentTarget)}
+      >
+        <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
+          <circle cx="9" cy="9" r="7.2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path
+            d="M7 7.2a2 2 0 1 1 2.9 1.8c-.6.3-.9.7-.9 1.4"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+          />
+          <circle cx="9" cy="12.7" r="0.95" fill="currentColor" />
+        </svg>
+        {t('quota_choice.help')}
+      </button>
+      {anchor && <Help anchor={anchor} onClose={() => setAnchor(null)} />}
+    </>
   );
 }

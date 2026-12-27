@@ -94,41 +94,33 @@ you left it.
   first** or **My own order**. Drag an account to move it, or use the arrow keys. Drag it below the
   last one to leave it out, or well above the first to use only that one. Dragging makes the order
   your own. An account that is gone from the proxy can be removed from the list.
-- **Replacement models** shows the winning rule and each step's result. **Customize** copies the
-  inherited order. **Never replace** blocks inheritance until you choose **Use inherited order**.
-  **Review replacement rules** lists warnings by source and step.
-- **Quota and waiting** shows the next checks, affected active sessions and a rest example.
-  Enter a session length and optionally reserve tokens for the reply. An exact fit counts.
-  Clear an override to inherit the model limit. A missing limit leaves fit unknown.
-- **Remind below** appears under **Ask when used up** on proxies that support
-  [low-quota reminders](configuration.md#low-quota-reminders). Another mode clears
-  the threshold.
-- **Claude extra usage** in Settings. After a successful Claude turn, use **Identify this client**
-  in the band's **Switch account** or **Change model** menu, or run `quota-session identify --session claude:ID`.
-  Select **Add rule**, choose the exact model and account and match **Verified client** to
-  that reference. Get permission for possible charges from the account owner and everyone
-  sharing the key. **Allow once** requires a [one-turn choice](clients.md#in-a-terminal).
-  **Allow automatic preference** works independently. Both apply only to standard mode
-  and start off. Changing the model, account or client resets both. If lookup fails, retry,
-  disable a permission or remove a rule. [Rules](architecture.md#payer-rules) take effect
-  once the proxy accepts the change.
-- **Local tools** (in Settings): setup examples to copy into your own clients, one client at a
-  time under **On this device**. They come from choices in the page, which sends nothing and asks
-  for no key or address. Each client says how to check the result and how to undo it.
+- **When a model runs out** (in Settings) shows what comes instead, step by step, until it stops. A
+  model of the same provider takes over by itself. Codex after Claude asks you first. A step that
+  would be skipped now says why. Press a step to move or remove it, or drag it. The button at the end
+  of the row adds one, and **Set up another model** starts a row of its own. **Switching to Codex**
+  changes all of them at once: **Asks first**, **Only by hand** or **Off**.
+  [More](configuration.md#replacement-models).
+- **Extra usage** (in Settings) is off until you allow it. Switch it on, then choose one account, one
+  model and when to pay: **Only when I press** for a [single message](clients.md#in-a-terminal), or
+  **Automatically when used up**. The panel says who pays, for what, and whether it starts right
+  now. Ask the account owner and everyone sharing the client key before you press **Allow paying**.
+  **Stop paying** ends it. If no client is known yet, finish a turn in Claude Code first.
+  [Rules](configuration.md#claude-extra-usage).
+- **Other settings** (in Settings) says what each one does now. Press a row for its numbers and what
+  they mean: when 5-hour quota is low, when an idle session changes accounts, accounts that keep
+  failing, the [reminder](configuration.md#low-quota-reminders), how often quota is read and the
+  context size of a model. The reminder needs **Asks first** under **Switching to Codex**.
+- **Help** (at the top of Settings) explains the page, what happens when quota runs out, and how to
+  set up the tools on your computer. You fill in the address and key yourself: the page sends
+  nothing and asks for neither.
   - **Claude Code:** the `/config` steps for the band's [two settings](configuration.md#band-settings),
-    the prompt cache lifetime as an `env` fragment to merge into `settings.json` (in
-    `CLAUDE_CONFIG_DIR`, or `~/.claude` by default), where your own handoff prompt goes, and which
-    README sections say how to [connect](../README.md#quick-start) to the proxy or
-    [go back](../README.md#update-and-uninstall) to a direct sign-in.
-  - **quota-pool:** the install commands and the [query](clients.md#for-agents) for the models,
-    floor and window you pick. An empty floor asks for no verdict and 0 is a floor. A missing or
-    ambiguous limit gives no verdict. A window other than the week also requires Python 3.
-  - **Codex:** the install and check commands, then what you pick: check a thread, watch it, switch
-    its account or enable [the footer](clients.md#in-codexs-footer). See
-    [`quota-session`](clients.md#in-a-terminal).
+    the line for `~/.claude/settings.json` that keeps the prompt cache for one hour, and where your
+    own handoff prompt goes.
+  - **quota-pool:** the install command and a first [query](clients.md#for-agents).
+  - **Codex:** how to install [`quota-session`](clients.md#in-a-terminal) and turn on
+    [the footer](clients.md#in-codexs-footer), and how to take the footer away.
   - **Gemini:** the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` lines for Gemini CLI's `.env`.
-    Sign in with Google bypasses the proxy. **View Gemini usage** appears when a Gemini API
-    sign-in is connected.
+    Sign in with Google bypasses the proxy.
 - **Refresh:** checks enabled Claude and Codex accounts due for an update. It waits up to
   20 seconds for quota reads. A pick or `quota-pool` timing out first cannot cancel a shared
   request. The Ledger keeps the last valid reading and shows its age. After success or a

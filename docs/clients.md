@@ -115,10 +115,10 @@ quota-session prefer ACCOUNT_ID --session claude:SESSION_ID
 quota-session cancel-preference --session claude:SESSION_ID
 ```
 
-After a successful main turn, `identify` prints a reference you can match in
-[Claude extra usage](configuration.md#claude-extra-usage), even before the first rule.
-With **Allow once** enabled, copy an eligible `prefer` command from `show`. Check the masked
-account, ID, exact model and possible charge. Type `yes` to reserve the next main turn for
+After a successful main turn, `identify` prints the reference of this client key, which a
+[Claude extra usage](configuration.md#claude-extra-usage) rule names, even before the first rule.
+With **Only when I press** allowed in Settings, copy an eligible `prefer` command from `show`. Check
+the masked account, ID, exact model and possible charge. Type `yes` to reserve the next main turn for
 up to ten minutes. Use `cancel-preference` while pending. Both commands require a terminal
 and default to No. Neither sends a turn or switches the account. A refused command says
 **Not applied** with the reason. **Unconfirmed** means no matching receipt came back; run `show`.

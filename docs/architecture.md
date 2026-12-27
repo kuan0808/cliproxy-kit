@@ -1628,20 +1628,24 @@ was minted for: a rotated key mints a new one and leaves rules naming the old on
 lives only in the saved state, as a hash of the scope ([Files](#files)); no snapshot, decision, log,
 pool or listing shows the scope or its hash.
 
-In Settings, **Claude extra usage** offers **Add rule** even with no rows. An empty field of a
-new rule, or the account a changed model emptied, says what to choose once it was left. A press
-elsewhere leaves it only when the press ends, so nothing moves under the pointer.
-Models, accounts and clients show by name, with the end of the code only where two names are equal.
-Match the verified client reference from **Identify this client** or `quota-session identify`
-explicitly.
-Select the exact registered Claude model and verified account. If a lookup fails, retry or
-disable or remove a rule. Enabling a permission requires both lookups. Changing the model, account or
-selector clears both permissions. Enabling either attests authority for possible charges from
-the account owner and all holders of that key. The plugin cannot verify that consent.
-A session already on the account can incur charges with both permissions off.
+In Settings, **Extra usage** lists every rule that allows something, in the order the accounts
+would pay, each with its own **Stop paying**; the switch in its head stops them all. A rule whose
+two permissions are off allows nothing: it stays in the file and is not shown. Only the panel behind
+that switch writes a new permission, or the question after an undo or **Repair settings** that would
+bring one back. It asks for one account, one exact model, when to pay (**Only when I press** is
+`manual`, **Automatically when used up** is `automatic`) and, when the plugin knows more than one
+client key, which one, told apart by when it was last used. A selector is never shown. The panel
+says in one sentence who pays, for what and before which replacement, whether it starts at once, and
+what Claude last said about the limit. **Allow paying** waits until the account is known to be in
+use, to serve the model and to have extra usage on at Claude; an account that is off or lent is
+turned on there first. Without a verified client, a client list or the model's accounts there is no
+yes to press. That yes attests authority for possible charges from the account owner and all holders
+of that key. The plugin cannot verify that consent. A session already on the account can incur
+charges without any rule.
 
-The page holds policy fields only, so a file with an unrecognized field in a payer rule has no
-`active.file`. [Saving settings](#saving-settings) says what a change does then.
+A field the page does not know in a rule stays in it when the page changes that rule. A file the
+plugin refuses for such a field has no `active.file`, so [Saving settings](#saving-settings) says
+what a change does then. While a file is refused, the part says that permissions are suspended.
 
 ### Policy operations
 
@@ -2231,66 +2235,64 @@ Settings shows every account of both providers, one row each, and changes count 
   it is set to now, and goes to the one that is picked. The provider tabs are for the other views,
   which keep the picked one.
 
-The Ledger's likely pick and its line about extra usage open Settings at the top, with a way back;
+The Ledger's likely pick opens Settings at the path of its model, and its line about extra
+usage opens **Extra usage**, each with a way back;
 **Plugin settings** still opens the panel's own page. Leaving through it fires no `beforeunload`,
 so the page asks first while a change is being saved, or needs an answer because another page
 changed something too. A question that comes before a change has saved nothing, so leaving is free.
 
-**Quota and waiting** groups freshness and the five-hour floor, independent idle settings,
-retry and rest, and the model's context limit. Each number shows its unit, its effect or the
-meaning of zero where allowed, and the schema bounds on error. The page shows upcoming
-checks, affected counts and a rest example. A problem in `errors` is shown at its field with
-`aria-invalid`, and the control's `aria-describedby` names the error before the help; an emptied
-field is sent as `null` (`expected_number`, worded as empty), never as zero. The context
-card uses the selected model and gives the limit under the edited and the running policy with their source from
-`preview.context` and `preview.running.context`; emptying the field or **Use the built-in size** takes the
-model's key out of `context_lengths` (inherit), other models' own limits are listed with the same
-action, and a session length to check is sent as `input_tokens` with optional `max_output` to show how far it fits or runs
-over (`need_tokens`).
+**When a model runs out** draws one path for each entry of `fallback_map`, in
+[`settingsRules.ts`](../ui/src/features/quota/settingsRules.ts), and for each model an extra usage
+rule names: what is tried in turn, what happens at each step, and the stop at the end.
 
-The Across providers card under the orders sets [`transfer.mode`](#transfer-mode) for every model.
-The [reminder](#low-quota-reminders) field requires the matching schema capability and
-Ask when used up. Another mode clears the value, and validation and the write omit it there.
+- **A step** within the provider is taken by itself and one that crosses to Codex asks, which is all
+  the policy allows, so nobody picks a mode. A step that would be passed over now says so and why,
+  in the plugin's words (`config.fallback_map` of the snapshot) while what runs is what the page
+  shows, else worked out from the accounts. An account that pays by itself stands on the path before
+  the steps, since it is tried first.
+- **It is changed on the path:** a step is dragged by mouse or finger, moved with the arrow keys, or
+  removed in its menu, and the button at the end adds one, up to eight. A pattern such as
+  `claude:*` has its own row. **Set up another model** starts with a copy of the pattern's steps
+  where one covers the model; removing the row gives the pattern back. A path without steps blocks a
+  broader pattern.
+- **Switching to Codex** sets [`transfer.mode`](#transfer-mode) for every path.
+
+**Other settings** has a row for each group of numbers with what it does now, and the numbers behind
+it: the five-hour floor, idle moves, failures, the [reminder](#low-quota-reminders), polling and the
+context sizes. A number counts when its field is left, on Enter or with its buttons, within the
+schema's bounds; the first rest never goes above the longest one. An emptied field, or one that is no
+number, writes nothing and says why, with `aria-invalid` and `aria-describedby` on it. Every number
+that is not the default offers the way back to it. The reminder needs the schema capability, and rests
+while **Switching to Codex** is not **Asks first**: validation and the write leave it out then. A
+context size shows the built-in one in grey; emptying the field takes the model's key out of
+`context_lengths`.
+
+**Extra usage** is described under [Payer rules](#payer-rules). **Help**, at the top of this view,
+opens whatever could be read, and tells how to read the page, what happens when quota runs out, and
+how the tools on a computer are set up.
 
 #### Local examples
 
-**Local tools** generates setup examples for the reader to copy into a client on their own
-machine, from choices made in the page (`ui/src/features/quota/localExamples.ts`). It sends
-nothing: no request leaves the page from it, it asks for no key, address or file, and reads none.
-Its choices live in the page's memory apart from the policy, so Undo and a change being saved leave
-them as they are. **On this device** renders one client at a time. Changing
-clients preserves unfinished local input. A copy confirmation is temporary and local to that command.
+**Help** shows how each client on the reader's own machine is set up, one at a time: fixed commands
+and lines from [`localExamples.ts`](../ui/src/features/quota/localExamples.ts), each with a button
+that copies it. Nothing is sent and no key, address or file is asked for or read: where a command
+needs an address or a client key it holds a placeholder. Where the browser refuses the clipboard, the
+text is selected instead.
 
-- **Claude Code.** The band's two settings as numbers (0 to 100 and 0 to 10,000,000, as the band
-  keeps them; 0 never suggests a handoff, or asks before every switch while the cache is warm),
-  given as steps in `/config` under the manifest's own titles (`mod/.claude-plugin/plugin.json`,
-  which the tests compare), with the defaults to undo with. The prompt cache lifetime is apart: Auto sets nothing, 5 minutes or 1 hour gives the
-  one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
-  `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`), with how to take it out. The handoff note's prompt says where a file of
-  the reader's goes (`quota-band/handoff-prompt.md`) and how to undo it. A last
-  line points to the README: its step 3 to connect, then `/quota` to check, and its
-  **Update and uninstall** to go back to a direct sign-in.
-- **Agents' quota query.** Models from those the providers registered, none for the accounts
-  alone; a floor, empty for no verdict and 0 a floor of its own; and a window, the week (schema 1)
-  or a schema 2 window. `poolWindows` adds observed canonical durations, families and calendar
-  names such as `day@pacific`, but not a plain `7d`, which the week already covers. The chooser
-  names each window as the Ledger does. The install and query commands copy separately.
-  Check the requested scope in the JSON and remove the installed script to undo. The examples
-  run through the public parser in an isolated environment. Schema 2 verifies the
-  scope, the row references and that each verdict follows from its rows' readings before emitting
-  the original body. Unknown and ambiguous windows never substitute a weekly verdict.
-- **Codex.** Export `QUOTA_POOL_URL` and `QUOTA_POOL_KEY` before starting Codex. In the unpacked
-  folder, `./setup install --link` adds the command. For the [footer](#the-codex-status-line)
-  use `./setup install --codex --link`, enable Custom status line under `/experimental`, restart
-  and select **Quota Pilot** under `/statusline`. With `~/.local/bin` on PATH, `./setup doctor`
-  checks the installation offline. A validated thread ID gives a live `quota-session show`
-  check before `watch` or a same-provider `switch`. Select the default and run
-  `./setup remove --codex` to remove the footer alone, or `./setup remove` to uninstall.
-- **Gemini.** Put the `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` placeholders in the
-  first `.env` Gemini CLI loads, replace them locally and choose **Use Gemini API key**
-  in `/auth`. Send one request and check Usage. Remove both lines and change the sign-in to undo. **Sign in with Google**
-  bypasses the proxy. Vertex AI through this client is unverified. With a Gemini API
-  sign-in, **View Gemini usage** opens the product's usage. No extension is offered.
+- **Claude Code.** The band's two settings, given as steps in `/config` under the manifest's own
+  titles and defaults (`mod/.claude-plugin/plugin.json`, which the tests compare). The prompt cache
+  lifetime is apart: the one `env` key `CLAUDE_CODE_PROMPT_CACHE_TTL` as a JSON fragment to merge into
+  `settings.json`. The last line says where a handoff prompt of the reader's own goes
+  (`quota-band/handoff-prompt.md`).
+- **quota-pool.** The install command, the two variables it reads, and a query for one model with a
+  floor. The tests run it through the public parser in an isolated environment.
+- **Codex.** The commands of [clients.md](clients.md#in-codexs-footer), which the tests compare: the
+  checked download with `./setup install --link`, then the [footer](#the-codex-status-line) with
+  `setup install --codex`, **Custom status line** under `/experimental`, a restart and **Quota
+  Pilot** under `/statusline`. `setup remove --codex` removes the footer alone.
+- **Gemini.** The `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` lines for Gemini CLI's `.env`, then
+  **Use Gemini API key** in `/auth`. **Sign in with Google** bypasses the proxy. Vertex AI through
+  this client is unverified. No extension is offered.
 
 #### Saving settings
 
