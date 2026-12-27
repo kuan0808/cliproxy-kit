@@ -388,7 +388,7 @@ describe('the chosen model preflight', () => {
       'zh-TW': ['帳號登入失效，請在 proxy 重新登入。', '帳號全部先不用了，請在設定裡打開一個。'],
       'zh-CN': ['账号登录失效，请在代理重新登录。', '账号全部先不用了，请在设置里打开一个。'],
       ru: [
-        'Вход недействителен. Войдите снова на прокси.',
+        'Вход истёк. Войдите снова на прокси.',
         'Все аккаунты выключены. Включите один в настройках.',
       ],
     };
@@ -506,20 +506,20 @@ describe('the session previewed', () => {
         'route_unfit',
         'route_too_long',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context limit, or choose “Back to requested model” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context size, or choose “Back to requested model” in the band.',
       ],
       // A Codex session has no band: like Intercept, the line says to start a new session.
       [
         'route_unfit',
         'route_too_long',
         'new_session',
-        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context limit, or start a new session to leave the route.',
+        'Stopped: this session is routed to gpt-6.1-sol but is too long for it. Raise or clear its context size, or start a new session to leave the route.',
       ],
       [
         'route_unfit',
         'route_context_unknown',
         'back',
-        'Stopped: this session is routed to gpt-6.1-sol, whose context limit is unknown. Set one, or choose “Back to requested model” in the band.',
+        'Stopped: this session is routed to gpt-6.1-sol, whose context size is unknown. Set it, or choose “Back to requested model” in the band.',
       ],
     ]) {
       const pick = buildLedgerPick(view, stopped(code, cause, leave));

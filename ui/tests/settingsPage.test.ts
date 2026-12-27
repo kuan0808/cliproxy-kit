@@ -268,7 +268,7 @@ describe('the message', () => {
     await until(() => button('Try again'));
     expect(layout()).toBe('cab|');
     await wait(STAYS_MS * 1.5);
-    expect(note()).toBe('Couldn’t save. The file is unchanged. Try again.');
+    expect(note()).toBe('Couldn’t save. The file is unchanged.');
 
     await press(tab('ledger'));
     await until(() => button('Try again'));

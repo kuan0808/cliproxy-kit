@@ -422,7 +422,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain(
       '<span>When a Claude model starting with claude-fable is used up:</span>' +
         '<span>1. Opus 5.5 (Claude)</span>' +
-        '<span>2. gpt-6-sol (Codex) · Skipped · provider switching off</span>' +
+        '<span>2. gpt-6-sol (Codex) · Skipped · switching to Codex is off</span>' +
         '<span>3. Sonnet 5.5 (Claude)</span>'
     );
     expect(markup).not.toContain('your choice in');
@@ -432,7 +432,7 @@ describe('QuotaLedger rendering', () => {
       expect(zh).toContain(
         '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
           '<span>1. Opus 5.5（Claude）</span>' +
-          '<span>2. gpt-6-sol（Codex） · 略過，跨供應商切換設為「關閉」</span>' +
+          '<span>2. gpt-6-sol（Codex） · 略過，「改用 Codex」是「關閉」</span>' +
           '<span>3. Sonnet 5.5（Claude）</span>'
       );
       expect(zh).not.toContain('在額度列由你選擇');
