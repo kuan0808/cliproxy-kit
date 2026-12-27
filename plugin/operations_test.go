@@ -478,6 +478,41 @@ func TestPreviewNamesAnUnqualifiedStop(t *testing.T) {
 	})
 }
 
+// A request the choice of accounts would stop has the same form of stop, with the time the account in use
+// is back and none of the fields of a held route, and no effect.
+func TestPreviewGivesTheTimeOfAStopOfTheChoice(t *testing.T) {
+	withPoolHost(t, func(t *testing.T, h *poolHost) {
+		h.files = []pluginapi.HostAuthFileEntry{
+			{ID: "claude-a.json", AuthIndex: "1", Provider: "claude", Email: "ada@example.com"},
+			{ID: "claude-b.json", AuthIndex: "2", Provider: "claude", Email: "bea@example.com"},
+		}
+		back := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+		h.usage = map[string]func() (int, string){
+			"claude-a.json": func() (int, string) {
+				return http.StatusOK, fmt.Sprintf(`{"five_hour":{"utilization":10,"resets_at":%q},"seven_day":{"utilization":100,"resets_at":%q}}`,
+					time.Now().Add(time.Hour).UTC().Format(time.RFC3339), back.Format(time.RFC3339))
+			},
+			"claude-b.json": usageWithOpus(3*24*time.Hour, 20, ""),
+		}
+		pollOnce(t.Context(), 0, false)
+		readServed()
+		var entries []string
+		for i, file := range h.files {
+			info := core.CredInfo{ID: file.ID, Index: file.AuthIndex, Provider: file.Provider, Email: file.Email}
+			reference, _ := state.SetLoginIdentity(info, fmt.Sprintf("claude:0000000%d-0000-4000-8000-000000000000/12345678-1234-4123-8123-abcdef012345", i), "", true)
+			if reference == "" {
+				t.Fatal("no reference")
+			}
+			entries = append(entries, fmt.Sprintf(`%q:{"in_use":%t}`, reference, i == 0))
+		}
+		status, doc := previewDraft(t, `{"accounts_in_use":{"claude":{"when_used_up":"stop","accounts":{`+strings.Join(entries, ",")+`}}}}`, opusRequest)
+		if want := fmt.Sprintf(`{"code":"used_up","retry_at":%q}`, back.Format(time.RFC3339)); status != http.StatusOK ||
+			doc.Get("preview.stop").Raw != want || doc.Get("preview.decision.outcome").Str != core.OutcomeStop || doc.Get("preview.effects").Raw != `[]` {
+			t.Fatalf("%d, want the stop %s: %s", status, want, doc.Raw)
+		}
+	})
+}
+
 func TestReplacementProblemNamesTheSubmittedSourceAndRow(t *testing.T) {
 	newPanel(t)
 	for _, tc := range []struct{ source, step, field, code string }{

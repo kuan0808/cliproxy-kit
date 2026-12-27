@@ -162,7 +162,10 @@ early reset ends a stop at once.
 While the accounts that are off take over, a session on an account read as used up leaves it with its
 next request, at the same reading at which `stop` would stop it. It does not wait for that account to
 turn a request away, because one with extra usage switched on at Claude would not refuse and would
-start to cost money. The session then stays where it went until an account in use can serve again, or
+start to cost money. Nor does it wait for a retry there when the proxy does not offer the account at
+the moment, and the move has the kind `quota`. A request that [stops](#stops-of-the-choice) does not
+wait for such a retry either, unless a [payer rule](#payer-rules) lets the account serve on. The
+session then stays where it went until an account in use can serve again, or
 until that account is used up too. Without a choice, and while another account in use can serve, the
 [ordinary rule](#choosing-an-account) holds.
 
@@ -1640,7 +1643,8 @@ positive value; `input_tokens` can be zero.
   timestamps and existing retry and rest deadlines.
 - `snapshot_id` (`<boot_id>:<nanoseconds>`) and `generated_at` name the moment it read.
 - `stop` is null or the [preflight code](#stop-reasons) and optional `retry_at` from
-  `decision.stop`. A remaining host decision gives `host_selects` with its `why`.
+  `decision.stop`, also for a [stop of the choice](#stops-of-the-choice), whose `effects` are empty. A
+  remaining host decision gives `host_selects` with its `why`.
   The two held-route exceptions are `route_suspended` or `route_unfit`, with `params.cause` (the
   decision's `reason_code`), `params.provider`, `params.model` and `params.leave`, when the session's held route
   cannot run the turn: the real turn is stopped, and `effects` is empty.

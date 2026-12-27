@@ -2082,7 +2082,7 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	s.noteExtraPickLocked(in, root, d, d.extra, now)
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
-	if d.away {
+	if d.away || d.sheds {
 		delete(s.episodes, ek)
 	}
 	s.episodeLocked(ek, root, b, now)
@@ -2152,7 +2152,7 @@ func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
 	if b != nil && (b.Reason == switchedReason || !s.idleEnoughLocked(b, now)) {
 		provider, _, _ := strings.Cut(key, "|")
-		if !offer.limited || offer.poolOf(provider).has(b.AuthID) {
+		if !offer.limited || !offer.poolOf(provider).leaves(b.AuthID, in.Model) {
 			return false
 		}
 	}

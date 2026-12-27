@@ -623,6 +623,88 @@ func TestAPickObeysTheChoice(t *testing.T) {
 		}
 		picks(t, f.decide("claude:s1", opus, fourOffered...), "c")
 	})
+	t.Run("also when the proxy does not offer the used-up account and its retry is held", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, whenUsedUp string // "" for no choice
+			left             float64
+			want             string
+		}{
+			{"no choice", "", 0, OutcomeDecline},
+			{"others, not used up", "others", .5, OutcomeDecline},
+			{"others", "others", 0, OutcomePick},
+			{"stop, not used up", "stop", .5, OutcomeDecline},
+			{"stop", "stop", 0, OutcomeStop},
+		} {
+			f := newChosen(t)
+			served(f.State, f.c, "claude:s1", "a", false)
+			if tc.whenUsedUp != "" {
+				f.only(tc.whenUsedUp, "a")
+			}
+			f.c.add(135 * time.Second)
+			failed(f.State, f.c, "a", "", 0, `Post "http://x": EOF`, 135*time.Second, 0)
+			f.left("a", tc.left)
+			if tc.want == OutcomePick {
+				if v := f.Build().Sessions["s1"]; v.Retry != nil || !v.SwitchImminent {
+					t.Fatalf("%s: the session says it retries: %+v", tc.name, v.Retry)
+				}
+			}
+			d := f.decide("claude:s1", opus, fourOffered[1:]...)
+			if d.Outcome != tc.want {
+				t.Fatalf("%s: %+v", tc.name, d)
+			}
+			if held := len(f.episodes) > 0; held != (tc.want == OutcomeDecline) {
+				t.Fatalf("%s: retries held %+v", tc.name, f.episodes)
+			}
+			switch tc.want {
+			case OutcomePick:
+				picks(t, d, "b")
+				if d.why != (leaving{MoveQuota, "5-hour quota used up"}) || rowOrder(d) != "b,c,d,a" {
+					t.Fatalf("%+v, rows %s", d.why, rowOrder(d))
+				}
+			case OutcomeStop:
+				stops(t, d, RankUsedUp, 400)
+			}
+		}
+	})
+	t.Run("nor for the record of its last attempt", func(t *testing.T) {
+		for whenUsedUp, want := range map[string]string{"others": OutcomePick, "stop": OutcomeStop} {
+			f := newChosen(t)
+			f.only(whenUsedUp, "a")
+			picks(t, f.decide("claude:s1", opus, fourOffered...), "a")
+			served(f.State, f.c, "claude:s1", "a", false)
+			f.decide("claude:s1", opus, fourOffered...)
+			f.left("a", 0)
+			if d := f.decide("claude:s1", opus, fourOffered[1:]...); d.Outcome != want {
+				t.Fatalf("%s: %+v", whenUsedUp, d)
+			}
+		}
+	})
+	t.Run("a used-up account that may pay is still waited for", func(t *testing.T) {
+		f := newExtraFix(t)
+		f.rules(f.rule("c", xOpus))
+		f.chooses("stop", map[string]policy.AccountUse{"a": {}, "b": {}, "c": {InUse: true}})
+		d, id := f.turn(abc, nil)
+		f.want(d, "c", ExtraUsageAutomatic, "")
+		f.serve(id, "c")
+		failed(f.s, f.c, "c", "", 0, `Post "http://x": EOF`, 10*time.Second, 0)
+		if d, _ := f.turn([]Candidate{xa, xb}, nil); d.Outcome != OutcomeDecline {
+			t.Fatalf("%+v", d)
+		}
+	})
+	t.Run("the account it goes to is read first when its quota is unknown", func(t *testing.T) {
+		f := newChosen(t)
+		f.use("claude", "others", map[string]policy.AccountUse{"a": {InUse: true}, "b": {}})
+		served(f.State, f.c, "claude:s1", "a", false)
+		f.creds["b"].Windows = nil
+		in := PickInput{Provider: "claude", Model: opus, Canonical: "claude:s1", Candidates: fourOffered}
+		if f.NeedsQuotaRead(in) {
+			t.Fatal("read for a session that stays")
+		}
+		f.left("a", 0)
+		if !f.NeedsQuotaRead(in) {
+			t.Fatal("b is chosen blind")
+		}
+	})
 	t.Run("while another account in use can serve, the ordinary rule holds", func(t *testing.T) {
 		f := newChosen(t)
 		f.only("others", "a", "b")
@@ -731,6 +813,16 @@ func TestAStoppedPreviewNamesTheBoundAccountOnce(t *testing.T) {
 		name, bound, code string
 		adjust            func(*chosen)
 	}{
+		{"others, all used up", "a", RankUsedUp, func(f *chosen) {
+			f.only("others", "a")
+			f.left("a", 0)
+			f.left("b", 0)
+			f.left("c", 0)
+		}},
+		{"on one that is used up and held back", "a", StopCooling, func(f *chosen) {
+			f.left("a", 0)
+			f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(3*time.Minute) })
+		}},
 		{"on an account that is off", "b", DecisionNotInUse, func(f *chosen) { f.left("a", 0) }},
 		{"on the one the proxy holds back", "a", StopCooling, func(f *chosen) {
 			f.change("a", func(c *CredInfo) { c.Unavailable, c.NextRetryAfter = true, f.c.t.Add(3*time.Minute) })

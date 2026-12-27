@@ -84,8 +84,8 @@ type previewRequest struct {
 }
 
 // previewStop is why the pick cannot simply proceed: host_selects when quota-pilot leaves the
-// request to the proxy, the shared reason when accounts rest or cannot serve and,
-// no stop being qualified (docs/adr/0014), the pick still sends the request to the chosen one, and
+// request to the proxy, the shared reason when accounts rest or cannot serve, whether the pick still
+// sends the request to the chosen one (docs/adr/0014) or the choice of accounts stops it, and
 // route_suspended or route_unfit when the session's held route cannot run the turn, which is then
 // stopped before any account is picked.
 type previewStop struct {
@@ -428,7 +428,7 @@ func readRequest(n *yaml.Node) (previewRequest, *policy.Problem) {
 }
 
 func stopOf(d core.Decision) *previewStop {
-	if d.Outcome == core.OutcomeStop {
+	if d.Stop != nil && (d.Stop.Code == core.StopRouteSuspended || d.Stop.Code == core.StopRouteUnfit) {
 		return &previewStop{Code: d.Stop.Code, Params: map[string]string{"cause": d.ReasonCode, "provider": d.Stop.Provider, "model": d.Stop.Model, "leave": d.Params["leave"]}}
 	}
 	if d.Stop != nil {

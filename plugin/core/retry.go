@@ -277,11 +277,12 @@ func WaitText(d time.Duration) string {
 	return fmt.Sprintf("%dh", m/60)
 }
 
-// retryViewLocked is a session's live episode for its next turn's model, for the snapshot.
+// retryViewLocked is a session's live episode for its next turn's model, for the snapshot; nil for one
+// whose next request leaves the account instead of waiting for it (usable.leaves).
 func (s *State) retryViewLocked(provider, root, model string, now time.Time) *RetryView {
 	key := provider + "|" + root
 	e := s.episodeLocked(episodeKey{key, modelKey(model)}, root, s.bindings[key], now)
-	if e == nil {
+	if e == nil || s.usableLocked(provider, model, now, nil).leaves(e.account, model) {
 		return nil
 	}
 	return &RetryView{Account: e.account, Cause: e.cause, FirstFailureAt: e.firstEnd, Try: e.tries,

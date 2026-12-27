@@ -205,8 +205,9 @@ func (s *State) eventsLocked(now time.Time) Events {
 			out.Return.add(r.At.Add(s.cfg.returnAfterIdle()))
 		}
 	}
-	for _, e := range s.episodes {
-		if e.tryAt.IsZero() && e.giveUp().After(now) {
+	for ek, e := range s.episodes {
+		provider, _, _ := strings.Cut(ek.binding, "|")
+		if e.tryAt.IsZero() && e.giveUp().After(now) && !s.usableLocked(provider, ek.model, now, nil).leaves(e.account, ek.model) {
 			out.Retry.add(e.giveUp())
 		}
 	}

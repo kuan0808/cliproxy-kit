@@ -171,7 +171,12 @@ func (p usable) has(id string) bool {
 // ones that are off take over, nothing waits for a refusal: the reading that would stop the request
 // moves it, as an account with extra usage switched on would not refuse and would cost money.
 func (p usable) sheds(c *Cred, model string) bool {
-	return p.filling && c != nil && p.s.heldLocked(c, model, p.now, true).code == RankUsedUp
+	return p.filling && p.spent(c, model)
+}
+
+// spent says whether an account of a limited provider is read as used up.
+func (p usable) spent(c *Cred, model string) bool {
+	return p.limited && c != nil && p.s.heldLocked(c, model, p.now, true).code == RankUsedUp
 }
 
 // leaves says whether a session on the account goes elsewhere with its next request, whatever else holds

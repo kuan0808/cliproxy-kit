@@ -110,6 +110,7 @@ type Decision struct {
 	stale   []string // the accounts whose old readings stop it (chosenStop.stale)
 	unbound bool     // chosen without a session: nothing is kept of the pick
 	away    bool     // the bound account is not in use, so its retry ends
+	sheds   bool     // the bound account is read as used up and nothing waits for it, so its retry ends
 }
 
 // DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
@@ -191,22 +192,36 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
 	e, ended := s.episodeFateLocked(ek, b, sess, now)
+	var boundCred *Cred
 	if b != nil {
-		d.Bound = b.AuthID
+		d.Bound, boundCred = b.AuthID, s.creds[b.AuthID]
+		for _, c := range in.Candidates {
+			if c.ID == b.AuthID {
+				boundCred = s.candidateLocked(c)
+				break
+			}
+		}
 	}
-	var pool usable
+	d.extra = s.extraEvalLocked(in, root, b != nil && b.extra)
 	if b != nil && offer.limited {
 		provider, _, _ := strings.Cut(key, "|")
-		pool = offer.poolOf(provider)
+		pool := offer.poolOf(provider)
 		if d.away = !pool.has(b.AuthID); d.away {
 			// Nothing waits for an account that is not in use.
 			e, ended = nil, nil
 			if !slices.ContainsFunc(d.Rows, func(r DecisionRow) bool { return r.AuthID == b.AuthID }) {
 				d.Rows = append(d.Rows, s.notInUseLocked(provider, b.AuthID, now))
 			}
+		} else if able > 0 {
+			d.sheds = pool.sheds(boundCred, in.Model)
+		} else if pool.spent(boundCred, in.Model) && !s.authorizedLocked(d.extra, boundCred, now) {
+			// With nobody offered to go to, only an account that may pay is worth waiting for.
+			d.sheds = pool.filling || s.chosenStopLocked(provider, in.Model, offer.offered, now) != nil
+		}
+		if d.sheds {
+			e, ended = nil, nil
 		}
 	}
-	d.extra = s.extraEvalLocked(in, root, b != nil && b.extra)
 	if d.extra.automatic {
 		d.ExtraUsageCheck = d.extra.check
 		// On a manual placement the absence of an automatic rule should
@@ -224,16 +239,6 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	manual, reason := s.manualPickLocked(sess, d.extra, ranked, now)
 	d.choiceReason = reason
 	bound := b != nil && offered[b.AuthID]
-	var boundCred *Cred
-	if b != nil {
-		boundCred = s.creds[b.AuthID]
-		for _, c := range in.Candidates {
-			if c.ID == b.AuthID {
-				boundCred = s.candidateLocked(c)
-				break
-			}
-		}
-	}
 	// A conditional choice is explicit even on a warm session. Leave a
 	// missing binding's retry hold intact, and do not displace it on press.
 	if manual != nil && !bound && e != nil {
@@ -255,7 +260,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	if b != nil && b.extra && d.extra.exec != nil && d.extra.exec.suppressed {
 		return s.unboundLocked(d, in, ranked, b, boundCred, bound, now)
 	}
-	refused := bound && (s.refusedLocked(b, boundCred, best, in.Model, now) || pool.sheds(boundCred, in.Model))
+	refused := bound && (s.refusedLocked(b, boundCred, best, in.Model, now) || d.sheds)
 	// A resting account gives its sessions to one that can serve and is not resting, when offered;
 	// so does a binding marked `hung` (retry.go): another hang beats no answer only when alone.
 	var other *Ranked
@@ -316,7 +321,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	case hung:
 		d.why = leaving{kind: MoveHung}
 	case b != nil && !bound:
-		d.why = s.leftOutLocked(b.AuthID, d.away)
+		d.why = s.unofferedLocked(&d, b, in.Model, now)
 	case bound:
 		d.why = leaving{MoveIdle, s.classifyLocked(boundCred, in.Model, now).Reason}
 	}
@@ -455,7 +460,7 @@ func (s *State) spentLocked(d Decision, in PickInput, offer splitOffer, ranked [
 		case bound:
 			d.why = leaving{MoveQuota, s.classifyLocked(s.creds[b.AuthID], in.Model, now).Reason}
 		default:
-			d.why = s.leftOutLocked(b.AuthID, d.away)
+			d.why = s.unofferedLocked(&d, b, in.Model, now)
 		}
 		s.leftLocked(&d, b)
 		if manual != nil {
@@ -482,6 +487,14 @@ func (s *State) stoppedLocked(d Decision, in PickInput, offer splitOffer, now ti
 	return d
 }
 
+// unofferedLocked is why a pick that does not offer the bound account leaves it.
+func (s *State) unofferedLocked(d *Decision, b *Binding, model string, now time.Time) leaving {
+	if d.sheds {
+		return leaving{MoveQuota, s.classifyLocked(s.creds[b.AuthID], model, now).Reason}
+	}
+	return s.leftOutLocked(b.AuthID, d.away)
+}
+
 func (s *State) unseenLocked(id string) DecisionRow {
 	return DecisionRow{AuthID: id, ReasonCode: DecisionUnseen, Reason: "not offered",
 		Params: map[string]string{"move": s.leftOutLocked(id, false).kind}}
@@ -491,6 +504,9 @@ func (s *State) unseenLocked(id string) DecisionRow {
 // notes in d that it was not offered.
 func (s *State) awaitsLocked(d *Decision, in PickInput, b *Binding, ek episodeKey, e *episode, mayWait bool, now time.Time) bool {
 	d.Rows = append(d.Rows, s.unseenLocked(b.AuthID))
+	if d.sheds {
+		return false
+	}
 	// The episode keeps the request on its account until it is offered again.
 	if e != nil && e.tries < retries && now.Before(e.giveUp()) {
 		d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, in.Candidates), e.giveUp(), e
@@ -542,7 +558,7 @@ func (s *State) unboundLocked(d Decision, in PickInput, ranked []Ranked, b *Bind
 	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, best.ID, DecisionNew, best.Reason
 	d.why = leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
 	if !bound {
-		d.why = s.leftOutLocked(b.AuthID, d.away)
+		d.why = s.unofferedLocked(&d, b, in.Model, now)
 		if !d.away {
 			d.Rows = append(d.Rows, s.unseenLocked(b.AuthID))
 		}
