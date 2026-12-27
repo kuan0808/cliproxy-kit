@@ -24,8 +24,7 @@
 ## 更新與移除
 
 - **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy。執行 `claude plugin update quota-band@cliproxy-kit` 和 `/reload-plugins` 更新額度列。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
-- **退回 0.6.0 之前的版本：** 在插件商店重新安裝 Quota Pilot，版本選舊的 release，舊版就讀得到全部資料，不需重新啟動 proxy。只有 CLIProxyAPI 8.1.5 以下的版本例外：更新後如果還沒重新啟動過 proxy，請先重新啟動，進行中的請求都會中斷。沒有先重新啟動的話，舊版會從你更新的那一刻接著執行，忘掉之後各對話換過的帳號和標題。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。
-- **有帳號先不用時，退回 0.6.0 以前（含）的版本：** 請先在設定按「全部都用」。舊版會拒絕含有[帳號選擇](configuration.zh-TW.md#使用哪些帳號)的設定，改用預設值，因此會使用全部帳號。
+- **退回 0.4.1 以前（含）的版本：** 在插件商店重新安裝 Quota Pilot，版本選舊的 release，舊版就讀得到全部資料，不需重新啟動 proxy。只有 CLIProxyAPI 8.1.5 以下的版本例外：更新後如果還沒重新啟動過 proxy，請先重新啟動，進行中的請求都會中斷。沒有先重新啟動的話，舊版會從你更新的那一刻接著執行，忘掉之後各對話換過的帳號和標題。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。舊版不會讀取更新後才有的設定：它會使用全部帳號，[先不用](configuration.zh-TW.md#使用哪些帳號)的也一樣，並沿用檔案裡留著的舊設定。你的新設定會留在檔案裡，再次更新後就恢復生效。
 - 要修改規則，請打開[設定](configuration.zh-TW.md#設定)。每次修改都會立刻生效，頁面會說明結果，不需重新啟動 proxy。
 - **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列，其餘照[它改了什麼](#它改了什麼)還原。
 
@@ -71,7 +70,7 @@
 | `quota-pool` 說 `KEY_OVER_HTTP` | 這個網址會讓金鑰以明文跨網路傳送：改用 HTTPS，或位於 `127.0.0.1` 或 `localhost` 的本機 proxy。只有網路已經加密連線，例如 VPN，才設定 `ALLOW_HTTP=1`。 |
 | `quota-pool` 說 `PROXY_UNREACHABLE` | proxy 沒有回應：啟動 CLIProxyAPI，確認選用的網址和連接埠能連到它。Codex 的沙箱會擋下網路，在沙箱裡看到這個訊息不代表 proxy 停了：請在沙箱外執行同一個指令。 |
 | `quota-pool` 說 `POOL_SCHEMA_UNSUPPORTED` | proxy 上的 quota-pilot 沒有 schema 2 額度池，或用每週文件回應：到插件商店更新 quota-pilot。在那之前，你問的時段視為無法判斷，每週的結論不能拿來回答它。 |
-| `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把網址直接指向 CLIProxyAPI。0.6.0 以前（含）的指令在有帳號先不用時也會這樣回報：請[重新安裝指令](clients.zh-TW.md#給-agent-用)。 |
+| `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把網址直接指向 CLIProxyAPI。 |
 | `quota-pool --session` 說 `SESSION_NOT_SUPPORTED` | proxy 上的 quota-pilot 沒有對話資源：到插件商店更新 quota-pilot。在那之前，這段對話的狀態無從得知。 |
 | `quota-pool --session` 回應 `session: null` | 查看 `reason`。proxy 啟動後，請用自己的金鑰完成一輪主要請求。若有多位擁有者，請另開對話。 |
 | `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3` 來檢查回應：安裝 Python 3。 |

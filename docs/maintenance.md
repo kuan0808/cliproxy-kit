@@ -31,16 +31,16 @@
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
-- **Going back to a version before 0.6.0:** install Quota Pilot again from the Plugin Store and
+- **Going back to 0.4.1 or older:** install Quota Pilot again from the Plugin Store and
   choose the older release as its version: it reads everything, with no restart. Only on CLIProxyAPI
   8.1.5 or older, if the proxy has not restarted since the update, restart it first, which interrupts
   every request in flight. Without that restart the older release goes on there from the moment you
   updated and forgets the accounts and titles sessions got since. After a crash of the proxy it can
   miss up to a day of changes to sessions, routes and quota readings. The usage log stays whole
   either way.
-- **Going back to 0.6.0 or older while an account is off:** press **Use all** in Settings first. An
-  older version refuses settings that hold a [choice of accounts](configuration.md#accounts-in-use)
-  and runs on the defaults, so it uses every account.
+  It does not read the settings made since. It uses every account, also one that is
+  [off](configuration.md#accounts-in-use), and goes on with its own settings where they are still in
+  the file. Yours stay there and count again once you update.
 - To change routing, open [Settings](configuration.md#configuration). Each change counts at once, and a message says what it did. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
@@ -90,7 +90,7 @@
 | `quota-pool` says `KEY_OVER_HTTP` | The address would send the key unencrypted across the network: use HTTPS, or a local proxy at `127.0.0.1` or `localhost`. Set `ALLOW_HTTP=1` only if the network already encrypts the connection, such as a VPN. |
 | `quota-pool` says `PROXY_UNREACHABLE` | The proxy did not answer: start CLIProxyAPI and check that the chosen address and port reach it. In Codex's sandbox, which blocks the network, this does not show that the proxy is down: run the same command outside the sandbox. |
 | `quota-pool` says `POOL_SCHEMA_UNSUPPORTED` | The proxy's quota-pilot has no schema 2 pool, or answered with the weekly document: update quota-pilot from the Plugin Store. Until then the window you asked about is unmeasured; the weekly verdict does not answer it. |
-| `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. A command from 0.6.0 or older also says this while an account is not in use: [install it again](clients.md#for-agents). |
+| `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
 | `quota-pool --session` says `SESSION_NOT_SUPPORTED` | The proxy's quota-pilot has no session resource: update quota-pilot from the Plugin Store. Until then nothing is known of the session. |
 | `quota-pool --session` returns `session: null` | Read `reason`. Complete a main turn with your key after startup. If the session has multiple owners, start a new one. |
 | `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` to check the answer: install Python 3. |

@@ -139,9 +139,8 @@ policy:
 A mistake elsewhere in the file does not undo the choice. If this part itself is wrong, the last
 choice stays while the proxy runs. At a start there is none to keep, so every account is used.
 
-Quota Pilot 0.6.0 and older refuse the whole `policy` when it holds a choice: they run on the
-defaults and use every account. Press **Use all** for Claude and for Codex before you go back to
-one, and your other settings stay.
+Quota Pilot 0.4.1 and older do not read `policy`, so they use every account. The choice stays in the
+file and counts again once you update.
 
 #### Replacement models
 

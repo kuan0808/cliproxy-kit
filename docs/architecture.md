@@ -1417,10 +1417,9 @@ with `unread`. A stale, confirming or missing reading is never `short`.
 The command checks the answer with `python3 -I` before it prints it unchanged: strict JSON with
 duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, the models, window and
 floor of the call, rows that point at listed accounts, and counts and a verdict that follow from the
-rows' own readings. It takes any `why_not`; the command of 0.6.0 and older takes only the three it
-knows, and answers `POOL_RESPONSE_INVALID` while an account is not in use. It does not work a row's
-reading out again from the account's windows: a group
-of sign-ins combines several. An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
+rows' own readings. It takes any `why_not`. It does not work a row's reading out again from the
+account's windows: a group of sign-ins combines several.
+An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
 one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
 them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.

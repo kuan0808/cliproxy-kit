@@ -10,6 +10,8 @@ A control acting on a guessed match could change another session. Require an una
 between the requesting principal and the actual session, checked again at dispatch. Without it,
 allow only the existing pool or observation capabilities.
 
+0.6.0 was never released: people went from 0.4.1 to 0.6.1, which has all this record says of 0.6.0.
+
 ## Sessions saved without the mark
 
 One exception to the unambiguous link: an owned session restored from a record without the
