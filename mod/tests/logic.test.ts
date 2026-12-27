@@ -29,8 +29,8 @@ import {
   cannotTake,
   choiceText,
   inUse,
-  notUsed,
   standing,
+  standingText,
   missingText,
   providerOfModel,
   switchTargets,
@@ -42,8 +42,9 @@ import {
   weeklyFor,
   currentModel,
 } from '../hooks/logic'
-import { windowName, type Locale } from '../hooks/copy'
+import { translate, windowName, type Locale, type Translate } from '../hooks/copy'
 import { localDeadline } from '../hooks/wording'
+import { sharedWords } from './shared-words'
 import { windowNames } from './window-names'
 import type { CacheInfo, Pending, Snap, SnapCred, SnapProvider } from '../types'
 
@@ -140,6 +141,18 @@ describe('cache', () => {
     expect(late).toMatchObject({ reason: 'expired', why: 'cache expired 1h ago' })
     // One cold spell keeps its key until the next reply.
     expect(coldTurn({ ...WARM, lastAt: NOW - 2 * H }, acct, 'claude-opus-5-5', NOW + 60_000)?.key).toBe(late?.key)
+    // A move that is certain at the next turn is as cold, for the reason the plugin gives.
+    const leaves = (switch_reason: string, next_auth_id?: string) => {
+      const snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason, next_auth_id } } }
+      return coldTurn(WARM, sessionAccount(snap, 's1'), 'claude-opus-5-5', NOW)
+    }
+    for (const [reason, why] of [
+      ['resting after 2 failures', 'resting'], ['got no answer', 'got no answer'], ['not in use', 'not used for now'], ['disabled', 'disabled'],
+    ] as const) {
+      expect(leaves(reason, 'claude-k'), reason).toMatchObject({ reason: 'moved', why: `moves to k•••, d••• ${why}`, tokens: 412_000 })
+      expect(leaves(reason), reason).toBeNull()
+    }
+    expect(leaves('weekly quota used up', 'claude-k')).toBeNull()
     // Nothing to rewrite before the first reply.
     expect(coldTurn({ ...WARM, prompt: 0, lastAt: 0 }, acct, 'sonnet', NOW)).toBeNull()
   })
@@ -202,8 +215,8 @@ describe('settings', () => {
 })
 
 describe('accounts', () => {
-  const weekly = (view: SnapProvider) => {
-    const { left, parts, stale } = pooled(view)
+  const weekly = (view: SnapProvider, session?: { blocked?: string[] }) => {
+    const { left, parts, stale } = pooled(view, session)
     return { left: left === null ? null : Number(left.toFixed(3)), parts: parts.map(p => p === null ? null : Number(p.toFixed(3))), stale }
   }
   test('weekly mean needs comparable seats', async () => {
@@ -498,23 +511,38 @@ describe('accounts', () => {
     expect(cannotTake(view.credentials[1]!, 'claude-opus-5-5', NOW)).toBe('k••• unavailable')
     expect(cannotTake({ ...k, disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
     // One that is off says so first: its quota coming back does not turn it on.
-    const until = iso(76 * H)
+    const until = new Date(2026, 11, 25, 15, 59, 30).toISOString()
     expect(cannotTake({ ...k, use: 'off' }, 'claude-opus-5-5', NOW)).toBe('k••• not used for now')
-    expect(cannotTake({ ...k, use: 'off', use_until: until }, 'claude-opus-5-5', NOW)).toBe(`k••• not used for now, back ${localDeadline(Date.parse(until), NOW, 'en')}`)
+    expect(cannotTake({ ...k, use: 'off', use_until: until }, 'claude-opus-5-5', NOW)).toMatch(/^k••• not used for now, back Dec 25\D+16:00$/)
     expect(cannotTake({ ...k, use: 'off', disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
     expect(cannotTake({ ...k, use: 'new' }, 'claude-opus-5-5', NOW)).toBe('k••• new, not used yet')
     expect(cannotTake({ ...k, use: 'filling' }, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
+    // One that may serve this session and cannot says what stops it, not that it is off.
+    expect(cannotTake({ ...k, use: 'off' }, 'claude-opus-5-5', NOW, 'en', { blocked: ['claude-k'] })).toBe('k••• not used for now')
+    expect(cannotTake({ ...k, use: 'off' }, 'claude-opus-5-5', NOW, 'en', { blocked: [] })).toBe('k••• back in 1d 6h')
+  })
+
+  test('a time is said up to the minute, with the day when it is another', () => {
+    const noon = new Date(2026, 11, 23, 12, 0).getTime()
+    const friday = new Date(2026, 11, 25, 15, 59, 30).getTime()
+    expect(localDeadline(new Date(2026, 11, 23, 14, 29, 30).getTime(), noon, 'en')).toBe('14:30')
+    // How a day and a time are joined is the runtime's.
+    expect(localDeadline(friday, noon, 'en')).toMatch(/^Dec 25\D+16:00$/)
+    expect(localDeadline(friday, noon, 'zh-TW')).toMatch(/^12月25日\D*16:00$/)
+    expect(localDeadline(friday, noon, 'zh-CN')).toMatch(/^12月25日\D*16:00$/)
+    expect(localDeadline(friday, noon, 'ru')).toMatch(/^25 дек\D+16:00$/)
   })
 
   test('an account is in use by the four values that say so, or by none', () => {
-    const d = SNAP.providers.claude!.credentials[0]!
+    const view = SNAP.providers.claude!
+    const d = view.credentials[0]!
     for (const [use, used] of [[undefined, true], ['on', true], ['lent', true], ['filling', true], ['off', false], ['new', false], ['another day', false]] as const) {
       expect(inUse({ ...d, use }), String(use)).toBe(used)
-      expect(notUsed({ ...d, use }, NOW) === '', String(use)).toBe(used)
+      expect(standing(view, { ...d, use }) !== 'not used', String(use)).toBe(used)
     }
     // A time that has passed is not said.
-    expect(notUsed({ ...d, use: 'off', use_until: iso(-H) }, NOW)).toBe('not used for now')
-    expect(notUsed({ ...d, use: 'another day' }, NOW)).toBe('not used for now')
+    expect(standingText(view, { ...d, use: 'off', use_until: iso(-H) }, NOW)).toBe('not used for now')
+    expect(standingText(view, { ...d, use: 'another day' }, NOW)).toBe('not used for now')
   })
 
   test('the weekly mean and the count are of the accounts in use', () => {
@@ -534,6 +562,21 @@ describe('accounts', () => {
     expect(choiceText(view(['off', 'new', 'off'], 0))).toBe('0 of 3 accounts in use')
     expect(choiceText(view([undefined, undefined, undefined], 3, false))).toBe('')
     expect(choiceText(SNAP.providers.claude!)).toBe('')
+    // One that is off and serves the session for the others counts too, never a new one or beyond them all.
+    const model = view(['on', 'off', 'off'], 1)
+    expect(choiceText(model, 'en', { blocked: ['claude-k'] })).toBe('2 of 3 accounts in use')
+    expect(weekly(model, { blocked: ['claude-k'] }).parts).toEqual([58, 93])
+    expect(choiceText(model, 'en', { blocked: ['claude-k', 'claude-m'] })).toBe('Only d••• is used')
+    expect(choiceText(model, 'en', {})).toBe('3 of 3 accounts in use')
+    expect(choiceText(view(['on', 'off', 'off'], 3), 'en', {})).toBe('3 of 3 accounts in use')
+    expect(choiceText(view(['off', 'new', 'off'], 0), 'en', { blocked: ['claude-m'] })).toBe('Only d••• is used')
+    // Two sign-ins of one account that takes over count once, and not where the account is in use already.
+    const twice = (uses: string[], in_use: number) => {
+      const v = view(uses, in_use)
+      return choiceText({ ...v, credentials: v.credentials.map(c => c.id === 'claude-m' ? { ...c, same_as: 'claude-k' } : c) }, 'en', {})
+    }
+    expect(twice(['on', 'off', 'off'], 1)).toBe('2 of 3 accounts in use')
+    expect(twice(['on', 'on', 'off'], 2)).toBe('2 of 3 accounts in use')
   })
 
   test('two sign-ins of one account hold one seat, whichever is in use', () => {
@@ -551,15 +594,19 @@ describe('accounts', () => {
   test('an account that is off is not left out of a session it still serves', () => {
     const d = SNAP.providers.claude!.credentials[0]!
     const view: SnapProvider = { health: 'healthy', credentials: [d], choice: { limited: true, when_used_up: 'fill_in', in_use: 1, total: 2 } }
-    const says = (use: string, blocked?: string[]) => standing(view, { ...d, use }, NOW, 'en', blocked && { blocked })
-    expect(says('off')).toEqual({ out: true, text: 'not used for now' })
-    expect(says('off', [d.id])).toEqual({ out: true, text: 'not used for now' })
-    expect(says('off', [])).toEqual({ out: false, text: 'taking over for now' })
-    // A new one never takes over.
-    expect(says('new', [])).toEqual({ out: true, text: 'new, not used yet' })
-    expect(says('filling', [])).toEqual({ out: false, text: 'taking over for now' })
-    expect(says('on', [])).toEqual({ out: false, text: '' })
-    expect(standing({ ...view, choice: undefined }, { ...d, use: 'lent' }, NOW)).toEqual({ out: false, text: '' })
+    const says = (use: string, blocked?: string[], of = view, disabled = false) => {
+      const c = { ...d, use, disabled }
+      return [standing(of, c, blocked && { blocked }), standingText(of, c, NOW, 'en', blocked && { blocked })]
+    }
+    expect(says('off')).toEqual(['not used', 'not used for now'])
+    expect(says('off', [d.id])).toEqual(['not used', 'not used for now'])
+    expect(says('off', [])).toEqual(['taking over', 'taking over for now'])
+    // A new or a disabled one never takes over.
+    expect(says('new', [])).toEqual(['not used', 'new, not used yet'])
+    expect(says('off', [], view, true)).toEqual(['not used', 'disabled'])
+    expect(says('filling', [])).toEqual(['taking over', 'taking over for now'])
+    expect(says('on', [])).toEqual(['in use', ''])
+    expect(says('lent', [], { ...view, choice: undefined })).toEqual(['in use', ''])
   })
 
   test('a meter without a reading says whether the account has no such window', async () => {
@@ -667,6 +714,16 @@ describe('a quota window', () => {
   for (const [locale, names] of Object.entries(windowNames)) {
     test(`is named as every surface names it in ${locale}`, () => {
       expect(Object.fromEntries(Object.keys(names).map(kind => [kind, windowName(kind, locale as Locale)]))).toEqual(names)
+    })
+  }
+})
+
+describe('the words the band and quota-session both say', () => {
+  for (const [n, locale] of (['zh-TW', 'zh-CN', 'ru'] as const).entries()) {
+    test(`are the approved ones in ${locale}`, () => {
+      const t = translate(locale)
+      const said = Object.keys(sharedWords).map(en => [en, t(en as Parameters<Translate>[0], '{0}', '{1}')])
+      expect(said).toEqual(Object.entries(sharedWords).map(([en, others]) => [en, others[n]]))
     })
   }
 })

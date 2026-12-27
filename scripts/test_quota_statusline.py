@@ -10,7 +10,6 @@ up, and HOME is a temporary directory."""
 import datetime
 import importlib.util
 import json
-import math
 import os
 import socket
 import subprocess
@@ -257,8 +256,8 @@ check(words.startswith('Quota Pilot No replacement available'), f'no paused rout
 
 # What the choice of accounts says here: why nothing is sent, that this account is left out, and that
 # the choice could not be read. How many are in use stands in show and watch.
-at = datetime.datetime.fromtimestamp(math.ceil((time.time() + 170) / 60) * 60)
-soon = at.strftime('%H:%M' if at.date() == datetime.date.today() else '%Y-%m-%d %H:%M')
+LATER = datetime.datetime(2099, 12, 25, 15, 59, 30).astimezone().isoformat()  # never today
+BACK = '2099-12-25 16:00'
 chosen = owned('codex:' + T1)
 chosen['pool'] = json.loads(json.dumps(POOL))
 chosen['pool']['codex']['choice'] = dict(limited=True, when_used_up='stop', in_use=1, total=2)
@@ -275,9 +274,9 @@ def footer_of(d):
 plain = footer_of(owned('codex:' + T1))
 check(footer_of(chosen) == plain, f'no count here: {footer_of(chosen)}')
 for stop, words in [
-    (dict(code='used_up', account=X, retry_at=iso(170)), f'Stopped: x••• · Quota used up · {soon}'),
+    (dict(code='used_up', account=X, retry_at=LATER), f'Stopped: x••• · Quota used up · {BACK}'),
     (dict(code='signed_out', account=X), 'Stopped: x••• · Signed out · Sign in again on the proxy'),
-    (dict(code='accounts_off', account=Y, retry_at=iso(170)), f'Stopped: All accounts are off · y••• back {soon}'),
+    (dict(code='accounts_off', account=Y, retry_at=LATER), f'Stopped: All accounts are off · y••• back {BACK}'),
 ]:
     said = footer_of({**chosen, 'stop': dict(stop, qualified=True, provider='codex', model='gpt-6.3-astra')})
     check(said == f'Quota Pilot {words} x••• gpt-6.3-astra', f'stopped: {said}')

@@ -4,7 +4,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
-import { choiceText, fmtDuration, fmtPercent, missingText, planLabel, restingNow, sevIn, standing, type Palette, type SessionAccount } from './logic'
+import { choiceText, fmtDuration, fmtPercent, missingText, planLabel, restingNow, sevIn, standing, standingText, type Palette, type SessionAccount } from './logic'
 import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
@@ -91,7 +91,8 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   for (const { provider, view, accounts } of providers) {
     const health = failed ? [t('stale'), P.orange] : view.health === 'healthy' ? [t('ready'), P.green] : view.health === 'exhausted' ? [t('used up'), P.red] : [t('unknown'), P.dim]
     // How many are in use, while one is left out: beside the health, or under the name without the room.
-    const chosen = choiceText(view, locale)
+    const session = acct?.provider === provider ? acct.session : undefined
+    const chosen = choiceText(view, locale, session)
     const beside = cells(title(provider)) + cells(chosen) + cells(health[0]!) + 4 <= cols
     rows.push(
       <Box key={`h-${provider}`} marginTop={rows.length ? 1 : 0} width={cols} justifyContent="space-between">
@@ -108,11 +109,10 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
-      const use = standing(view, c, now, locale, acct?.provider === provider ? acct.session : undefined)
       // Left out by the reader's own choice, which is no fault: no quota or rest changes it, so neither is said.
-      const out = use.out && !c.disabled
+      const out = !c.disabled && standing(view, c, session) === 'not used'
       const status = [
-        c.disabled ? '' : use.text, planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '',
+        c.disabled ? '' : standingText(view, c, now, locale, session), planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '',
         ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
       ].filter(Boolean)
       rows.push(

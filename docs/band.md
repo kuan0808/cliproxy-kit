@@ -66,7 +66,7 @@ nothing itself: that place is **Quota Pilot**, **Settings**.
 | **Weekly mean** | `2 of 3 accounts in use`, or `Only a••• is used` |
 | The row above, while this conversation is on an account you left out | `c••• · not used for now · Likely next a•••` |
 | **Account**, and the switch menu, where it has no button | `not used for now, back Dec 25, 16:00`. A new account waits as `new, not used yet`. |
-| `quota` | How many are in use beside the provider's name, and the same words first at each account left out. One that serves for them meanwhile says `taking over for now`. |
+| `quota` | How many are in use beside the provider's name, and the same words first at each account left out. One that serves for them meanwhile says `taking over for now` and counts as in use. |
 | The row above, when nothing is sent | [`Stopped: ...`](#when-an-account-fails) with the cause and the time |
 
 `Your choice of accounts could not be read. Every account is used.` stays until the choice can be
