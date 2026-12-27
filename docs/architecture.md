@@ -2338,7 +2338,9 @@ digest: two after 150 ms each, the rest 750 ms apart.
   any boot, was never written. Another server's answer blocks changes until the first one is back. A
   policy the plugin rejects acts as under [Policy files](#policy-files), and the page shows what runs.
   Of a rejected file found on opening it shows the file's values, but the choice of accounts the
-  plugin goes by, so a damaged choice is never written again.
+  plugin goes by, so a damaged choice is never written again. When a start has accepted no file and
+  the page cannot hold the rejected one (no `active.file`), it shows the defaults that run and writes
+  nothing: a change is taken back with the reason until the file is corrected by hand.
 
 ### Stand-in screenshots
 

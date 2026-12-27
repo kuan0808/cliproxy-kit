@@ -38,7 +38,9 @@ const start = () => ({
   codex: ['e', 'f'],
   /** What the snapshot says besides about one of them. */
   more: {} as Record<string, object>,
-  /** No choice of accounts was read since the start, so no file was taken: nothing has a digest. */
+  /** No file was taken since the start: the shipped settings run, and nothing has a digest. */
+  untaken: false,
+  /** No choice of accounts was read since the start either. */
   unread: false,
   /** Why the plugin refuses the file; what runs is `running`. */
   rejection: null as null | { path: string; code: string },
@@ -56,9 +58,15 @@ const start = () => ({
 });
 export let proxy = start();
 
+/** The plugin takes no policy with a name it does not know, and hands none to the page. */
+const unknownIn = (policy: Policy) =>
+  Object.keys(policy).some((name) => name !== 'accounts_in_use' && !(name in PLAIN));
+
 /** Another page, or a hand in the file. */
 export const elsewhere = (policy: Policy) => {
   proxy.file = proxy.running = policy;
+  proxy.rejection = null;
+  proxy.untaken = proxy.unread = false;
   proxy.tag = `"elsewhere-${proxy.load++}"`;
 };
 
@@ -129,7 +137,7 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
       sequence: ++proxy.sequence,
       generated_at: new Date(NOW).toISOString(),
       policy: {
-        ...(!proxy.unread && { digest: digest(running) }),
+        ...(!proxy.untaken && { digest: digest(running) }),
         load,
         ...(rejection && { rejection }),
       },
@@ -160,7 +168,7 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
       setTimeout(() => {
         mine.running = mine.file;
         mine.rejection = null;
-        mine.unread = false;
+        mine.untaken = mine.unread = false;
         mine.load++;
       }, proxy.lag);
     return Response.json({ status: 'ok' }, { headers: { ...headers, ETag: proxy.tag } });
@@ -170,11 +178,11 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
     return Response.json(
       {
         active: {
-          ...(!proxy.unread && { digest: digest(proxy.running) }),
+          ...(!proxy.untaken && { digest: digest(proxy.running) }),
           load: proxy.load,
           effective: proxy.running,
           rejection: proxy.rejection,
-          file: proxy.rejection && proxy.file,
+          file: proxy.rejection && !unknownIn(proxy.file) ? proxy.file : null,
         },
         defaults: { policy: PLAIN },
         server: { boot_id: 'boot' },
@@ -184,6 +192,10 @@ const answer = async (input: string | URL | Request, init?: RequestInit): Promis
     );
   if (path.endsWith('/validate')) {
     const { policy } = JSON.parse(String(init?.body)) as { policy: Policy };
+    if (unknownIn(policy)) {
+      const errors = [{ path: 'policy', code: 'unknown_field' }];
+      return Response.json({ valid: false, warnings: [], errors }, { status: 422 });
+    }
     const names = Object.keys(policy.accounts_in_use?.claude?.accounts ?? {});
     const wrong = names.find((name) => !name.startsWith('acc_'));
     if (wrong) {

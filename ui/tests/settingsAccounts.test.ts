@@ -919,7 +919,7 @@ describe('what cannot be shown', () => {
     proxy.file = { ...without('b'), idle_poll_minutes: 25 };
     proxy.file.accounts_in_use!.claude.accounts['b@example.com'] = { in_use: false };
     proxy.rejection = { path: 'policy.accounts_in_use.claude.accounts', code: 'invalid_name' };
-    proxy.unread = true;
+    proxy.untaken = proxy.unread = true;
     await openSettings();
     expect(plain(document.querySelector('.trouble')!)).toStartWith('Your choice of accounts');
     expect(layout()).toBe('cab|');
@@ -932,6 +932,26 @@ describe('what cannot be shown', () => {
     expect(proxy.writes[0].idle_poll_minutes).toBe(25);
     await until(() => !document.querySelector('.trouble'));
     expect([layout(), proxy.running]).toEqual(['cb|a', proxy.writes[0]]);
+  });
+
+  test('a start with a misspelled name in the file: no press writes over its other settings', async () => {
+    const mine = { ...without('b'), idle_poll_minutes: 25 };
+    const file = { ...mine, reminder_percent: 5 };
+    // The shipped settings run with the file's choice, and the page is not told what else it holds.
+    Object.assign(proxy, { file, running: without('b'), untaken: true });
+    proxy.rejection = { path: 'policy', code: 'unknown_field' };
+    await openSettings();
+    const refused = () => note().includes('Holds a name Quota Pilot does not know.');
+    await until(refused);
+    await press(toggle('b'));
+    await until(() => layout() === 'ca|b' && refused());
+    expect([proxy.writes, proxy.file, button('Undo')]).toEqual([[], file, undefined]);
+    // Once the name is corrected, the same press counts and keeps the rest.
+    elsewhere(mine);
+    await openSettings();
+    await press(toggle('b'));
+    await until(() => proxy.running === proxy.writes[0]);
+    expect([layout(), proxy.writes[0].idle_poll_minutes]).toEqual(['cab|', 25]);
   });
 
   test('loading, then failing, then there after Retry', async () => {

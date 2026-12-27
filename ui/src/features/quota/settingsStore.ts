@@ -236,6 +236,10 @@ export function createSettingsStore({ now = Date.now, checks = CHECKS_MS } = {})
   }
 
   async function send(policy: Policy): Promise<SaveState | { invalid: QuotaPilotPolicyProblem }> {
+    // Refused since the start, and the page was not told what else the file holds: what it shows are
+    // the shipped settings, and writing them would reset the owner's.
+    const { rejection, digest, file } = revision!.schema.active;
+    if (rejection && !digest && !file) return { invalid: rejection };
     const input = submission(policy);
     try {
       const verdict = await quotaPilotApi.validatePolicy(input);
