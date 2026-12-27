@@ -288,10 +288,17 @@ func (s *State) compactRouteLocked(in RouteInput, now time.Time) (Route, bool) {
 // before a reply has come from the new one. Where the host reaches an account over a WebSocket of its
 // own, it keeps a client's socket on the account of its last reply and offers no other: the pick would
 // undo the switch. Naming the provider, with the model unchanged, frees it to offer them all, on a new
-// socket when the request continues one it holds.
+// socket when the request continues one it holds. The same frees a socket whose account is not in use.
 func (s *State) switchDecisionLocked(sess *session, in RouteInput, provider, root string) RouteDecision {
 	b := s.bindings[provider+"|"+root]
-	if !in.Socket || b == nil || b.Reason != switchedReason || b.AuthID == sess.ServedAuth {
+	if !in.Socket {
+		return RouteDecision{}
+	}
+	if c := s.creds[sess.ServedAuth]; c != nil && c.Provider == provider &&
+		!s.usableLocked(provider, in.RequestedModel, s.now(), nil).has(c.ID) {
+		return RouteDecision{Handled: true, Provider: provider, Model: in.RequestedModel, Reason: "account " + notInUse}
+	}
+	if b == nil || b.Reason != switchedReason || b.AuthID == sess.ServedAuth {
 		return RouteDecision{}
 	}
 	return RouteDecision{Handled: true, Provider: provider, Model: in.RequestedModel, Reason: "account " + switchedReason}
@@ -626,6 +633,7 @@ type InterceptDecision struct {
 	Terminate bool
 	Reconnect bool
 	ErrorCode string // error.details.error_code, read by Claude Code
+	StopCode  string // the stop reason's code, for a stop because of the choice of accounts
 	Message   string
 }
 
@@ -657,6 +665,58 @@ func (s *State) NeedsOfferRegistry(in InterceptInput) bool {
 	defer s.mu.Unlock()
 	r := s.routes[root]
 	return r.episode != "" && r.scope == in.Identity.Scope && !s.transferOffLocked(root, r)
+}
+
+// NeedsStopRead tells whether Intercept would stop the request on what was read a while ago, so the
+// quota is worth reading first: a reset that came early ends the stop.
+func (s *State) NeedsStopRead(in InterceptInput) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	stop := s.frontStopLocked(in.Model, now)
+	return stop != nil && !stop.asOf.IsZero() && now.Sub(stop.asOf) >= stopEvidenceAge
+}
+
+// frontStopLocked is the stop of a request for model before an account is picked: no account in use
+// can serve it, for a cause that stays. What can end within minutes, or only an offer can tell, is the
+// pick's to decide. So is a model whose provider its name does not say, one that a payer rule may
+// serve, and one that another provider on the proxy serves too.
+func (s *State) frontStopLocked(model string, now time.Time) *chosenStop {
+	provider := ProviderOfModel(model)
+	if provider == "" || !s.limitedLocked(provider, now) {
+		return nil
+	}
+	stop := s.chosenStopLocked(provider, model, nil, now)
+	if stop == nil || stop.passing || stop.Code == StopNoAccount || s.mayPayLocked(provider, model, now) {
+		return nil
+	}
+	key := modelKey(model)
+	for id, r := range s.registry {
+		if r.Provider != provider && !s.inventory[id].Disabled && registers(r.Models, key) {
+			return nil
+		}
+	}
+	return stop
+}
+
+// mayPayLocked tells whether a payer rule names the model and an account that is on and only used up,
+// on a proxy whose picks can use one.
+func (s *State) mayPayLocked(provider, model string, now time.Time) bool {
+	if provider != "claude" || s.pickIDs == pickIDsMissing {
+		return false
+	}
+	for _, rule := range s.cfg.ClaudeExtraUsage {
+		if modelKey(rule.Model) != modelKey(model) {
+			continue
+		}
+		for id, c := range s.creds {
+			if s.identities[id].Reference == rule.AccountReference && c.Provider == provider &&
+				s.standingLocked(provider, id, now).Use == UseOn && s.heldLocked(c, model, now, false).code == RankUsedUp {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Intercept runs after the route decision and before credential selection. A request routed to
@@ -704,6 +764,10 @@ func (s *State) Intercept(in InterceptInput) (out InterceptDecision) {
 	}()
 	if in.Identity.Protocol == "claude" {
 		s.sessions[in.Identity.Root].noteBandScope(in.Identity.Scope)
+	}
+	// Whatever the request is for: a turn, a subagent, a title, a compact or a token count.
+	if stop := s.frontStopLocked(in.Model, now); stop != nil {
+		return InterceptDecision{Terminate: true, StopCode: stop.Code, Message: stop.Reason}
 	}
 	size := RouteInput{BodyBytes: in.BodyBytes, Attachments: in.Attachments, MaxOutput: in.MaxOutput}
 	changed := InterceptDecision{Terminate: true, Message: "quota-pilot: the replacement changed before dispatch. Check the model and try again."}

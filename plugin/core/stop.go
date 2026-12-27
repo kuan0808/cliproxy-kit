@@ -1,6 +1,10 @@
 package core
 
 import (
+	"cmp"
+	"fmt"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +38,11 @@ const (
 	// its model (route_unfit). Provider and Model name the route's target.
 	StopRouteSuspended = "route_suspended"
 	StopRouteUnfit     = "route_unfit"
+	// While an account of the provider is not in use (accounts.go), a request that no account in use
+	// can take is stopped before it is sent.
+	StopSignedOut   = "signed_out"   // every account in use that could serve is signed out
+	StopRemoved     = "removed"      // the accounts the choice uses are no longer on the proxy
+	StopAccountsOff = "accounts_off" // no account of the provider is in use
 )
 
 // StopReason is the C3 reason a request for Model meets now.
@@ -45,9 +54,12 @@ type StopReason struct {
 	// RetryAt is when an account can serve the model again, when that is known; zero otherwise,
 	// and a reader then says what can change it instead of a time.
 	RetryAt time.Time `json:"retry_at,omitzero"`
-	// Qualified says the request would stop before anything is sent, on a client path qualified
-	// for that stop (ADR-0014). No path is, so it is false: the request still goes where the
-	// original order sends it, and no reader may say that nothing was sent.
+	// Account is the account the time belongs to, or the only one in use; "" when none is.
+	Account string `json:"account,omitempty"`
+	// Qualified says the request stops before anything is sent. That is so only while an account of
+	// the provider is not in use and none that is in use can take the request (docs/adr/0021). Every
+	// other request still goes where the order sends it, a resting account included (ADR-0014), so
+	// no reader may say then that nothing was sent.
 	Qualified bool `json:"qualified"`
 	// Counts is how many accounts each cause holds, given with StopMixed only.
 	Counts StopCounts `json:"counts,omitzero"`
@@ -91,6 +103,9 @@ func (n StopCounts) words() string {
 // on each sign-in and the earliest reliable opportunity across sign-ins.
 // A held retry and a stopped route already have their own explanations.
 func (s *State) stopLocked(d *Decision, serving string, now time.Time) *StopReason {
+	if d.Stop != nil {
+		return d.Stop // the choice of accounts stopped it
+	}
 	if d.Outcome != OutcomePick && d.Outcome != OutcomeKeep && d.Outcome != OutcomeHost {
 		return nil
 	}
@@ -214,4 +229,196 @@ func retryMinute(at time.Time) time.Time {
 func (s *State) ratedLocked(c *Cred, model string, now time.Time) bool {
 	f := s.refusals[c.ID]
 	return f.kind == FailRate && modelKey(f.model) == modelKey(model) && now.Sub(f.at) <= refusalLookback
+}
+
+// offeredOthers refuses a pick whose offer holds no account in use although one could serve.
+const offeredOthers = "quota-pilot: The proxy offered only accounts that are not in use. Send the message again."
+
+// chosenStop is a stop because of the choice of accounts, and how a request that meets it is answered.
+type chosenStop struct {
+	StopReason
+	// passing says the proxy holds the account back for a while, which the client's own waiting
+	// outlasts: 503, where a cause that stays answers 400 and is shown at once.
+	passing bool
+	asOf    time.Time // when the oldest of what proves it was read; zero for the setting alone
+}
+
+func (c *chosenStop) status() int {
+	if c.passing {
+		return 503
+	}
+	return 400
+}
+
+// chosenAccount is an account the choice lets serve, by the best of its sign-ins.
+type chosenAccount struct {
+	id, label string
+	hold
+	otherwise bool // it is held for this model and could serve another
+}
+
+// chosenStopLocked is why no account in use can take a request for model, with the ones that are off
+// counted where they take over; nil while one can, or when the proxy's list is not known. offered are
+// the accounts the proxy offers now, nil where it has offered none yet.
+func (s *State) chosenStopLocked(provider, model string, offered map[string]bool, now time.Time) *chosenStop {
+	choice := s.cfg.AccountsInUse[provider]
+	labels := s.labelsLocked()
+	var used []chosenAccount
+	var back chosenAccount // the first that comes back by itself
+	for reference, entry := range choice.Accounts {
+		standing := entryAt(entry, now)
+		counts := standing.InUse() || choice.WhenUsedUp == fillIn
+		var best *chosenAccount
+		for id, identity := range s.identities {
+			if identity.Reference != reference {
+				continue
+			}
+			a := chosenAccount{id: id, label: identity.Label, hold: hold{code: StopRemoved, asOf: s.inventoryAt}}
+			if c := s.creds[id]; c != nil && c.Provider == provider {
+				a.label, a.hold = cmp.Or(labels[id], a.label), s.heldLocked(c, model, now, offered[id])
+				a.otherwise = (a.code == RankUsedUp || a.code == StopNoAccount) && !s.quotaRank(c.withFalls(), "", now, true).Blocked
+			}
+			if best == nil || a.before(*best, now) {
+				best = &a
+			}
+		}
+		if best == nil {
+			best = &chosenAccount{hold: hold{code: StopRemoved, asOf: s.inventoryAt}}
+		}
+		if best.code == StopRemoved && !s.inventoryLoaded {
+			return nil
+		}
+		if counts {
+			if best.able() {
+				return nil
+			}
+			used = append(used, *best)
+		} else if !standing.Until.IsZero() && (back.until.IsZero() || standing.Until.Before(back.until)) {
+			back = *best
+			back.until = standing.Until
+		}
+	}
+	subject := strings.ToUpper(provider[:1]) + provider[1:]
+	stop := &chosenStop{StopReason: StopReason{Provider: provider, Model: modelKey(model), Qualified: true}}
+	say := func(code string, a chosenAccount, words string) *chosenStop {
+		stop.Code, stop.Account, stop.RetryAt = code, a.id, a.until.UTC()
+		stop.Reason = "quota-pilot: " + subject + " has stopped. " + words + " Change it on the Quota Pilot page, Settings."
+		return stop
+	}
+	if len(used) == 0 {
+		words := "All its accounts are off."
+		if !back.until.IsZero() {
+			words += " " + back.name() + " is back " + stopTime(back.until) + "."
+		}
+		return say(StopAccountsOff, back, words)
+	}
+	slices.SortFunc(used, func(a, b chosenAccount) int {
+		switch {
+		case a.before(b, now):
+			return -1
+		case b.before(a, now):
+			return 1
+		}
+		return cmp.Compare(a.id, b.id)
+	})
+	first := used[0]
+	allUsedUp := true
+	stop.asOf = first.asOf
+	for _, a := range used {
+		allUsedUp = allUsedUp && a.code == RankUsedUp
+		if a.otherwise {
+			subject = modelTitle(model)
+		}
+		if a.asOf.Before(stop.asOf) {
+			stop.asOf = a.asOf
+		}
+	}
+	switch first.code {
+	case RankUsedUp:
+		until := ""
+		if !first.until.IsZero() {
+			until = " until " + stopTime(first.until)
+		}
+		words := "Only " + first.name() + " is used, and its " + s.quotaWords(first) + " is used up" + until + "."
+		if len(used) > 1 {
+			words = fmt.Sprintf("The %d accounts in use are used up.", len(used))
+			if !allUsedUp {
+				words = fmt.Sprintf("None of the %d accounts in use can serve now.", len(used))
+			}
+			if until != "" {
+				words += " " + first.name() + " is back first, " + stopTime(first.until) + "."
+			}
+		}
+		if until == "" {
+			words += " Check again later."
+		}
+		return say(first.code, first, words)
+	case StopCooling, StopRateLimited:
+		stop.passing = true
+		if first.until.IsZero() {
+			return say(first.code, first, "The proxy holds "+first.name()+" back for a short time. Send the message again later.")
+		}
+		return say(first.code, first, "The proxy holds "+first.name()+" back until "+stopTime(first.until)+".")
+	case StopSignedOut:
+		return say(first.code, first, first.name()+" is signed out. Sign it in again on the proxy.")
+	case StopNoAccount:
+		return say(first.code, first, first.name()+" does not serve this model.")
+	case DecisionDisabled:
+		return say(first.code, first, first.name()+" is off on the proxy.")
+	}
+	return say(StopRemoved, first, first.name()+" is no longer on the proxy.")
+}
+
+func (a chosenAccount) name() string { return cmp.Or(a.label, "An account in use") }
+
+// before orders accounts by which can serve first: one that can, then the earliest time, then the
+// causes without one. The proxy's own hold with no time given ends within minutes, so it counts as
+// ending now.
+func (a chosenAccount) before(b chosenAccount, now time.Time) bool {
+	order := []string{"", RankUsedUp, StopSignedOut, DecisionDisabled, StopRemoved, StopNoAccount}
+	key := func(x chosenAccount) (int, time.Time) {
+		switch {
+		case !x.until.IsZero():
+			return 1, x.until
+		case x.code == StopCooling || x.code == StopRateLimited:
+			return 1, now
+		case x.code == "":
+			return 0, now
+		}
+		return 1 + slices.Index(order, x.code), now
+	}
+	ra, ta := key(a)
+	rb, tb := key(b)
+	return ra < rb || ra == rb && ta.Before(tb)
+}
+
+// quotaWords names the window that is used up as a sentence has it: "5-hour quota".
+func (s *State) quotaWords(a chosenAccount) string {
+	if weeklyViewKind(a.window) {
+		label := windowLabel(a.window)
+		return strings.ToLower(label[:1]) + label[1:] + " quota"
+	}
+	if c := s.creds[a.id]; c != nil {
+		if days := c.Windows[a.window].DurationSeconds / 86400; days > 0 {
+			return fmt.Sprintf("%d-day quota", days)
+		}
+	}
+	return "quota"
+}
+
+func stopTime(at time.Time) string { return retryMinute(at.UTC()).Format("Jan 2, 15:04") + " UTC" }
+
+var claudeModel = regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$`)
+
+// modelTitle is a model as the page names it: "Fable 5.2", or its id where it has no such name.
+func modelTitle(model string) string {
+	m := claudeModel.FindStringSubmatch(modelKey(model))
+	if m == nil {
+		return modelKey(model)
+	}
+	version := m[2]
+	if m[3] != "" {
+		version += "." + m[3]
+	}
+	return titleCase(m[1]) + " " + version
 }

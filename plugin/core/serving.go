@@ -123,7 +123,7 @@ func (s *State) servingLocked(provider, model string, now time.Time) ServingView
 func (s *State) servingLimitsLocked(provider, model string, now time.Time, limits map[string]*Cred) ServingView {
 	key := modelKey(model)
 	v := ServingView{Provider: provider, Model: key, Status: StopUnchecked, Health: "unknown"}
-	rows, complete := s.servingRowsLocked(provider, key)
+	rows, complete := s.servingRowsLocked(provider, key, now)
 	v.Rows = rows
 	groups := map[string][]*Cred{}
 	representatives := map[servingIdentity]string{}
@@ -199,10 +199,11 @@ func (s *State) servingLimitsLocked(provider, model string, now time.Time, limit
 // key, sorted by id, and whether every account of the provider is known and its registration
 // checked. Without any, both of the host's lists must have been read. It only reads, unlike the
 // health servingLocked adds.
-func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, complete bool) {
+func (s *State) servingRowsLocked(provider, key string, now time.Time) (rows []ServingRow, complete bool) {
 	rows = []ServingRow{}
 	complete = key != "" && provider != ""
 	seen := s.inventory != nil && s.registry != nil && !s.registryUnread
+	pool := s.usableLocked(provider, key, now, nil)
 	for id, info := range s.inventory {
 		if info.Provider != provider {
 			continue
@@ -213,6 +214,8 @@ func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, comp
 		switch {
 		case info.Disabled:
 			row.Status = "disabled"
+		case !pool.has(id):
+			row.Status = DecisionNotInUse // whatever it serves, no request goes to it
 		case !r.matches(info) || len(r.Models) == 0 || key == "":
 			row.Status = StopUnchecked
 			complete = false
@@ -225,8 +228,13 @@ func (s *State) servingRowsLocked(provider, key string) (rows []ServingRow, comp
 	}
 	for id, r := range s.registry {
 		if _, ok := s.inventory[id]; !ok && r.Provider == provider && (len(r.Models) == 0 || registers(r.Models, key)) {
-			complete = false
-			rows = append(rows, ServingRow{ID: id, Status: StopUnchecked})
+			row := ServingRow{ID: id, Status: StopUnchecked}
+			if pool.has(id) {
+				complete = false
+			} else {
+				row.Status = DecisionNotInUse
+			}
+			rows = append(rows, row)
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })

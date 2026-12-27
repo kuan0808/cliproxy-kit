@@ -190,6 +190,9 @@ func (s *State) eventsLocked(now time.Time) Events {
 		}
 		provider, model := s.nextLocked(root, sess)
 		b := s.bindings[provider+"|"+root]
+		if b != nil && !s.usableLocked(provider, model, now, nil).has(b.AuthID) {
+			b = nil // it leaves with its next request, whatever its rest or its idle time
+		}
 		if b != nil {
 			if c := s.creds[b.AuthID]; c != nil && c.health.resting(now) {
 				out.RestSessions++
@@ -208,7 +211,7 @@ func (s *State) eventsLocked(now time.Time) Events {
 		}
 	}
 	for _, c := range s.creds {
-		if c.health.resting(now) {
+		if c.health.resting(now) && s.usableLocked(c.Provider, "", now, nil).has(c.ID) {
 			out.Rest.add(c.health.until)
 		}
 	}

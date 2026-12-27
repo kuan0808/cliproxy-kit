@@ -22,7 +22,7 @@ const (
 	OutcomeDecline = "decline" // declined: the binding's retry waits for its account
 	OutcomeWait    = "wait"    // waits for the record of the attempt just answered with the bound account
 	OutcomePick    = "pick"    // the account the ranking puts first
-	OutcomeStop    = "stop"    // a preview's turn stopped before any account is picked: Decision.Stop says why
+	OutcomeStop    = "stop"    // stopped before any account is picked: Decision.Stop says why
 )
 
 // Decision reason codes (reason_code), each beside its sentence (reason).
@@ -36,6 +36,7 @@ const (
 	DecisionUnseen   = "not_offered"     // a row: the bound account was not offered; reason_params.move
 	DecisionDisabled = "disabled"        // a preview row: disabled in the proxy's list
 	DecisionUnserved = "not_registered"  // a preview row: the proxy does not serve the model with it
+	DecisionNotInUse = "not_in_use"      // a row: the choice of accounts leaves it out (accounts.go)
 )
 
 // Rank reason codes of a row (Ranked.Code).
@@ -92,8 +93,8 @@ type Decision struct {
 	// and from a preview.
 	ExtraUsageCheck *ExtraCheck   `json:"extra_usage_check,omitempty"`
 	Rows            []DecisionRow `json:"rows"`
-	// Stop is the stop reason a preview's request meets (stop.go), absent when none applies; a
-	// pick carries none.
+	// Stop is the stop reason a preview's request meets (stop.go), absent when none applies. A pick
+	// carries only one that stops it.
 	Stop *StopReason `json:"stop,omitempty"`
 	// Warnings name the listed references of the provider's account order that match no verified
 	// account (WarnUnknownReference): the order skips them. Management readers only.
@@ -104,6 +105,11 @@ type Decision struct {
 	extra        extraEval // the preference's reading of the pick
 	choiceReason string
 	suppressed   bool // the session's extra-derived binding is withheld from this execution
+
+	status  int       // the HTTP status that answers a stopped pick
+	asOf    time.Time // when what stops it was read
+	unbound bool      // chosen without a session: nothing is kept of the pick
+	away    bool      // the bound account is not in use, so its retry ends
 }
 
 // DecisionRow is one account as the decision ranked it, in pick order; a row not offered comes
@@ -151,17 +157,18 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 		d.Outcome, d.ReasonCode, d.Reason, d.Params = OutcomeHost, DecisionHost, "left to the proxy's own selector", map[string]string{"why": why}
 		return d
 	}
-	switch {
-	case in.Canonical == "":
-		return host("no_session")
-	case len(in.Candidates) == 0:
-		return host("no_candidates")
-	}
-	for _, c := range in.Candidates {
-		if !Supported(strings.ToLower(c.Provider)) {
+	offer := s.splitOfferLocked(in, now)
+	if !offer.limited {
+		switch {
+		case in.Canonical == "":
+			return host("no_session")
+		case len(in.Candidates) == 0:
+			return host("no_candidates")
+		case len(offer.unmanaged) > 0:
 			return host("unsupported_provider")
 		}
 	}
+	in.Candidates = offer.pool
 	offered := map[string]bool{}
 	for _, c := range in.Candidates {
 		offered[c.ID] = true
@@ -171,12 +178,29 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	if sess == nil {
 		sess = &session{} // as the pick holds it
 	}
+	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
+	able := 0
+	if offer.limited {
+		// One whose used-up window was read empty again is tried before one that is proven used up.
+		able = s.ableFirstLocked(ranked, in.Model, now)
+	}
+	d.Rows = append(s.rowsLocked(ranked), offer.left...)
+	if offer.limited && (in.Canonical == "" || len(offer.unmanaged) > 0) {
+		return s.unsessionedLocked(d, in, offer, ranked, able, now)
+	}
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
 	e, ended := s.episodeFateLocked(ek, b, sess, now)
-	ranked := s.rankLocked(in.Candidates, in.Model, now, true)
-	d.Rows = s.rowsLocked(ranked)
-	best := ranked[0]
+	if b != nil && offer.limited {
+		provider, _, _ := strings.Cut(key, "|")
+		if d.away = !offer.poolOf(provider).has(b.AuthID); d.away {
+			// Nothing waits for an account that is not in use.
+			e, ended = nil, nil
+			if !slices.ContainsFunc(d.Rows, func(r DecisionRow) bool { return r.AuthID == b.AuthID }) {
+				d.Rows = append(d.Rows, s.notInUseLocked(provider, b.AuthID, now))
+			}
+		}
+	}
 	d.extra = s.extraEvalLocked(in, root, b != nil && b.extra)
 	if d.extra.automatic {
 		d.ExtraUsageCheck = d.extra.check
@@ -188,6 +212,10 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 			}
 		}
 	}
+	if offer.limited && able == 0 {
+		return s.spentLocked(d, in, offer, ranked, sess, b, ek, e, mayWait, now)
+	}
+	best := ranked[0]
 	manual, reason := s.manualPickLocked(sess, d.extra, ranked, now)
 	d.choiceReason = reason
 	bound := b != nil && offered[b.AuthID]
@@ -265,20 +293,8 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 			return s.chooseLocked(d)
 		}
 	}
-	if b != nil && !bound {
-		d.Rows = append(d.Rows, DecisionRow{AuthID: b.AuthID, ReasonCode: DecisionUnseen, Reason: "not offered",
-			Params: map[string]string{"move": s.leftOutLocked(b.AuthID).kind}})
-		// The episode keeps the request on its account until it is offered again.
-		if e != nil && e.tries < retries && now.Before(e.giveUp()) {
-			d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, in.Candidates), e.giveUp(), e
-			d.Params = map[string]string{"account": e.account, "failure": e.cause.Kind}
-			return d
-		}
-		// The attempt just answered with it may have failed: its record decides, unless the retry
-		// is off and no record can start an episode.
-		if e == nil && mayWait && !s.inflight[ek].IsZero() && s.cfg.Recovery.RetryWindowSeconds > 0 {
-			d.Outcome, d.ReasonCode, d.Reason = OutcomeWait, DecisionWait, "waiting for the record of the attempt just answered with the bound account"
-			d.Params = map[string]string{"account": b.AuthID}
+	if b != nil && !bound && !d.away {
+		if s.awaitsLocked(&d, in, b, ek, e, mayWait, now) {
 			return d
 		}
 	}
@@ -296,7 +312,7 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 	case hung:
 		d.why = leaving{kind: MoveHung}
 	case b != nil && !bound:
-		d.why = s.leftOutLocked(b.AuthID)
+		d.why = s.leftOutLocked(b.AuthID, d.away)
 	case bound:
 		d.why = leaving{MoveIdle, s.classifyLocked(boundCred, in.Model, now).Reason}
 	}
@@ -304,6 +320,187 @@ func (s *State) decideLocked(in PickInput, now time.Time, mayWait bool) Decision
 		s.leftLocked(&d, b)
 	}
 	return s.chooseLocked(d)
+}
+
+// splitOffer is a pick's offer by the choice of accounts. Without an account that is not in use, pool
+// is the whole offer and limited is false.
+type splitOffer struct {
+	limited   bool // a provider of the offer, or of a request nothing was offered for, is limited
+	provider  string
+	pools     map[string]usable
+	pool      []Candidate   // the accounts the request may go to
+	unmanaged []Candidate   // of a provider Quota Pilot does not pick for
+	left      []DecisionRow // offered, and not in use
+	offered   map[string]bool
+}
+
+func (o splitOffer) poolOf(provider string) usable { return o.pools[provider] }
+
+func (s *State) splitOfferLocked(in PickInput, now time.Time) splitOffer {
+	o := splitOffer{pools: map[string]usable{}, offered: map[string]bool{}}
+	take := func(provider string) {
+		if _, seen := o.pools[provider]; seen || !Supported(provider) {
+			return
+		}
+		p := s.usableLocked(provider, in.Model, now, in.Candidates)
+		o.pools[provider] = p
+		if p.limited && !o.limited {
+			o.limited, o.provider = true, provider
+		}
+	}
+	for _, c := range in.Candidates {
+		take(strings.ToLower(c.Provider))
+	}
+	for _, provider := range pickProviders(in) { // a binding's provider, or an offer of nothing
+		if len(in.Candidates) == 0 || o.limited {
+			take(provider)
+		}
+	}
+	for _, c := range in.Candidates {
+		provider := strings.ToLower(c.Provider)
+		o.offered[c.ID] = true
+		switch {
+		case !Supported(provider):
+			o.unmanaged = append(o.unmanaged, c)
+		case o.pools[provider].has(c.ID):
+			o.pool = append(o.pool, c)
+		default:
+			o.left = append(o.left, s.notInUseLocked(provider, c.ID, now))
+		}
+	}
+	sort.Slice(o.left, func(i, j int) bool { return o.left[i].AuthID < o.left[j].AuthID })
+	return o
+}
+
+// notInUseLocked is the row of an account the choice leaves out, with when it comes back by itself.
+func (s *State) notInUseLocked(provider, id string, now time.Time) DecisionRow {
+	return DecisionRow{AuthID: id, ReasonCode: DecisionNotInUse, Reason: notInUse, BackAt: s.standingLocked(provider, id, now).Until.UTC()}
+}
+
+// notInUse is the reason of an account the choice leaves out, on its row, its session and its move.
+const notInUse = "not in use"
+
+// ableFirstLocked puts the accounts that can take the request (heldLocked) before the others, each in
+// rank order, and says how many can.
+func (s *State) ableFirstLocked(ranked []Ranked, model string, now time.Time) int {
+	able := map[string]bool{}
+	for _, r := range ranked {
+		able[r.ID] = s.heldLocked(r.cred, model, now, true).able()
+	}
+	sort.SliceStable(ranked, func(i, j int) bool { return able[ranked[i].ID] && !able[ranked[j].ID] })
+	n := 0
+	for n < len(ranked) && able[ranked[n].ID] {
+		n++
+	}
+	return n
+}
+
+// unsessionedLocked picks while a provider is limited and the pick would otherwise be left to the
+// proxy's own selector, which does not know the choice: a request without a session, and an offer that
+// mixes in a provider Quota Pilot does not pick for. It takes the best of the pool and keeps nothing.
+func (s *State) unsessionedLocked(d Decision, in PickInput, offer splitOffer, ranked []Ranked, able int, now time.Time) Decision {
+	d.unbound = true
+	d.Outcome, d.ReasonCode = OutcomePick, DecisionNew
+	switch {
+	case able > 0:
+		d.AuthID, d.Reason = ranked[0].ID, ranked[0].Reason
+	case len(offer.unmanaged) > 0:
+		d.AuthID, d.Reason = FallbackPick(offer.unmanaged), "no account in use can serve; another provider can"
+	default:
+		return s.stoppedLocked(d, in, offer, now)
+	}
+	return s.chooseLocked(d)
+}
+
+// spentLocked decides a session's pick while a provider is limited and nothing the proxy offers of the
+// pool can take it: the bound account's own retry, then an account that is on and may pay, else a stop.
+func (s *State) spentLocked(d Decision, in PickInput, offer splitOffer, ranked []Ranked, sess *session, b *Binding, ek episodeKey, e *episode, mayWait bool, now time.Time) Decision {
+	bound := b != nil && slices.ContainsFunc(in.Candidates, func(c Candidate) bool { return c.ID == b.AuthID })
+	if b != nil && !bound && !d.away && s.awaitsLocked(&d, in, b, ek, e, mayWait, now) {
+		return d
+	}
+	manual, reason := s.manualPickLocked(sess, d.extra, ranked, now)
+	d.choiceReason = reason
+	payer, permission := manual, ExtraUsageManual
+	if payer == nil {
+		skip := ""
+		if b != nil && b.extra && d.extra.exec != nil && d.extra.exec.suppressed {
+			d.suppressed, skip = true, b.AuthID
+		}
+		payer, permission = s.preferLocked(d.extra, ranked, in.Candidates, skip, now), ExtraUsageAutomatic
+	}
+	if payer == nil {
+		return s.stoppedLocked(d, in, offer, now)
+	}
+	d.ExtraUsagePermission = permission
+	rankFirst(d.Rows, payer.ID)
+	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, payer.ID, DecisionNew, payer.Reason
+	if manual != nil {
+		d.ExtraUsageCheck = nil
+	}
+	switch {
+	case b == nil:
+	case b.AuthID == payer.ID:
+		if manual == nil {
+			d.Outcome, d.ReasonCode, d.Reason, d.episode = OutcomeKeep, DecisionKept, b.Reason, e
+		}
+	default:
+		switch {
+		case manual != nil:
+			d.why = leaving{MoveUser, manualMove}
+		case bound:
+			d.why = leaving{MoveQuota, s.classifyLocked(s.creds[b.AuthID], in.Model, now).Reason}
+		default:
+			d.why = s.leftOutLocked(b.AuthID, d.away)
+		}
+		s.leftLocked(&d, b)
+		if manual != nil {
+			d.Reason = manualMove
+		}
+	}
+	return s.chooseLocked(d)
+}
+
+// stoppedLocked ends a pick that no account in use can take, with why and how it is answered.
+func (s *State) stoppedLocked(d Decision, in PickInput, offer splitOffer, now time.Time) Decision {
+	stop := s.chosenStopLocked(offer.provider, in.Model, offer.offered, now)
+	if stop == nil {
+		if len(offer.offered) == 0 {
+			d.Outcome, d.ReasonCode, d.Reason = OutcomeHost, DecisionHost, "left to the proxy's own selector"
+			d.Params = map[string]string{"why": "no_candidates"}
+			return d
+		}
+		stop = &chosenStop{passing: true, asOf: now, StopReason: StopReason{Code: StopNoOffer, Reason: offeredOthers,
+			Provider: offer.provider, Model: modelKey(in.Model), Qualified: true}}
+	}
+	d.Outcome, d.ReasonCode, d.Reason = OutcomeStop, stop.Code, stop.Reason
+	d.Stop, d.RetryAt, d.status, d.asOf = &stop.StopReason, stop.RetryAt, stop.status(), stop.asOf
+	return d
+}
+
+func (s *State) unseenLocked(id string) DecisionRow {
+	return DecisionRow{AuthID: id, ReasonCode: DecisionUnseen, Reason: "not offered",
+		Params: map[string]string{"move": s.leftOutLocked(id, false).kind}}
+}
+
+// awaitsLocked says whether a pick that does not offer the bound account holds the request for it, and
+// notes in d that it was not offered.
+func (s *State) awaitsLocked(d *Decision, in PickInput, b *Binding, ek episodeKey, e *episode, mayWait bool, now time.Time) bool {
+	d.Rows = append(d.Rows, s.unseenLocked(b.AuthID))
+	// The episode keeps the request on its account until it is offered again.
+	if e != nil && e.tries < retries && now.Before(e.giveUp()) {
+		d.Outcome, d.ReasonCode, d.Reason, d.RetryAt, d.episode = OutcomeDecline, DecisionRetry, s.declineLocked(e, in.Model, now, in.Candidates), e.giveUp(), e
+		d.Params = map[string]string{"account": e.account, "failure": e.cause.Kind}
+		return true
+	}
+	// The attempt just answered with it may have failed: its record decides, unless the retry
+	// is off and no record can start an episode.
+	if e == nil && mayWait && !s.inflight[ek].IsZero() && s.cfg.Recovery.RetryWindowSeconds > 0 {
+		d.Outcome, d.ReasonCode, d.Reason = OutcomeWait, DecisionWait, "waiting for the record of the attempt just answered with the bound account"
+		d.Params = map[string]string{"account": b.AuthID}
+		return true
+	}
+	return false
 }
 
 // leftLocked words a pick that leaves the binding b, from d.why.
@@ -341,9 +538,10 @@ func (s *State) unboundLocked(d Decision, in PickInput, ranked []Ranked, b *Bind
 	d.Outcome, d.AuthID, d.ReasonCode, d.Reason = OutcomePick, best.ID, DecisionNew, best.Reason
 	d.why = leaving{MoveQuota, s.classifyLocked(boundCred, in.Model, now).Reason}
 	if !bound {
-		d.why = s.leftOutLocked(b.AuthID)
-		d.Rows = append(d.Rows, DecisionRow{AuthID: b.AuthID, ReasonCode: DecisionUnseen, Reason: "not offered",
-			Params: map[string]string{"move": d.why.kind}})
+		d.why = s.leftOutLocked(b.AuthID, d.away)
+		if !d.away {
+			d.Rows = append(d.Rows, s.unseenLocked(b.AuthID))
+		}
 	}
 	if best.ID != b.AuthID {
 		s.leftLocked(&d, b)
@@ -481,6 +679,8 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 			left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: DecisionDisabled, Reason: "disabled"})
 		case "not_registered":
 			left = append(left, DecisionRow{AuthID: row.ID, ReasonCode: DecisionUnserved, Reason: "the proxy does not serve the model with it"})
+		case DecisionNotInUse:
+			left = append(left, s.notInUseLocked(provider, row.ID, now))
 		default:
 			if c := s.creds[row.ID]; c != nil && c.Unavailable && now.Before(c.NextRetryAfter) {
 				r := s.classify(c, model, now, true)
@@ -515,8 +715,8 @@ func (s *State) previewLocked(provider, model, session string, v ServingView, no
 	d.Session, d.Offer, d.ExtraUsageCheck = session, "assumed", nil
 	sort.Slice(left, func(i, j int) bool { return left[i].AuthID < left[j].AuthID })
 	for _, row := range left {
-		if row.AuthID == d.Bound && len(d.Rows) > 0 && d.Rows[len(d.Rows)-1].ReasonCode == DecisionUnseen {
-			d.Rows = d.Rows[:len(d.Rows)-1]
+		if at := len(d.Rows) - 1; row.AuthID == d.Bound && at >= 0 && d.Rows[at].AuthID == d.Bound && !d.Rows[at].Offered {
+			d.Rows = d.Rows[:at] // why it was left out says more than that it was not offered
 		}
 	}
 	d.Rows = append(d.Rows, left...)

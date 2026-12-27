@@ -369,6 +369,7 @@ const (
 	MoveFailed  = "failed"   // it failed
 	MoveRest    = "rest"     // it kept failing, and rests
 	MoveHung    = "hung"     // a pick skipped it: its retry after a hang got no answer
+	MoveChoice  = "choice"   // the account is not in use any more (accounts.go)
 )
 
 // Cause is what quota-pilot saw of why a session left an account; only what it has evidence of.
@@ -377,8 +378,8 @@ type Cause struct {
 	Status int    `json:"status,omitempty"`  // its HTTP status, 0 for none
 	WaitMs int64  `json:"wait_ms,omitempty"` // how long it waited
 	Count  int    `json:"count,omitempty"`   // failures of that kind in a row before the session left
-	// Reason is a quota or idle move's reading ("weekly quota used up"), or a gone account's
-	// "removed" or "disabled".
+	// Reason is a quota or idle move's reading ("weekly quota used up"), a gone account's
+	// "removed" or "disabled", or "not in use" for one the choice leaves out.
 	Reason string `json:"reason,omitempty"`
 	Model  string `json:"model,omitempty"` // a model move's model
 	// Until is when a rest move's account is tried again.
@@ -390,6 +391,14 @@ type Cause struct {
 	LastRetry *Cause `json:"last_retry,omitempty"`
 	Answered  bool   `json:"answered,omitempty"`
 }
+
+type pickIDs int
+
+const (
+	pickIDsUnknown pickIDs = iota
+	pickIDsMissing
+	pickIDsCarried
+)
 
 // leaving is why a pick did not answer a binding's account for a model: a move kind and reason.
 type leaving struct{ kind, reason string }
@@ -466,6 +475,9 @@ type State struct {
 	hung      map[episodeKey]bool
 	elsewhere map[episodeKey]time.Time
 	inflight  map[episodeKey]time.Time
+	// pickIDs says whether a pick has carried its request's id since the start, which no pick of a
+	// proxy before 8.1 does. Without one no pick can use a payer rule (extra.go).
+	pickIDs pickIDs
 	// recorded is closed at each usage record and made anew: a pick waiting for one wakes.
 	recorded     chan struct{}
 	log          []LogEntry // usage log lines not yet written to disk
@@ -1865,7 +1877,8 @@ func (b *Binding) threadAuth() string {
 func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) bool {
 	key, b := s.boundLocked([]string{"claude"}, canonical, root)
 	if b == nil {
-		return true
+		// Its owner may be an account that is not in use, and the proxy would offer no other.
+		return !s.limitedLocked("claude", now)
 	}
 	if b.threadAuth() != b.AuthID {
 		return false
@@ -1884,14 +1897,15 @@ func (s *State) threadStaysLocked(canonical, root, model string, now time.Time) 
 }
 
 // unfitLocked tells whether a binding's account should not take its next turn of model: it failed the
-// session since it last answered it, or is gone, disabled, resting or used up.
+// session since it last answered it, or is gone, disabled, resting, used up or not in use.
 func (s *State) unfitLocked(key string, b *Binding, model string, now time.Time) bool {
 	ek := episodeKey{key, modelKey(model)}
 	if s.failures[key][ek.model] != nil || s.episodes[ek] != nil || s.hung[ek] {
 		return true
 	}
 	c := s.creds[b.AuthID]
-	return c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked
+	return c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked ||
+		!s.usableLocked(c.Provider, model, now, nil).has(c.ID)
 }
 
 // offerableLocked tells whether nothing known keeps the proxy from offering an account for model: no
@@ -1907,7 +1921,7 @@ func (s *State) excludesLocked(id, model string) bool {
 }
 
 // canTakeLocked tells whether an account can take a session's model now, by evidence only: held,
-// enabled, not used up for it, and listed by a pick for that model since it last failed.
+// enabled, in the pool, not used up for it, and listed by a pick for that model since it last failed.
 func (s *State) canTakeLocked(id, model string, now time.Time) bool {
 	return s.canTakeAt(s.creds[id], model, now, false)
 }
@@ -1918,7 +1932,7 @@ func (s *State) canTakeAt(c *Cred, model string, now time.Time, listedNow bool) 
 	if c == nil || c.Disabled || c.health.resting(now) || s.classifyLocked(c, model, now).Blocked {
 		return false
 	}
-	if !listedNow && !s.offerableLocked(c, model, now) {
+	if !listedNow && !s.offerableLocked(c, model, now) || !s.usableLocked(c.Provider, model, now, nil).has(c.ID) {
 		return false
 	}
 	at := s.listed[c.ID][modelKey(model)]
@@ -1965,15 +1979,19 @@ type PickInput struct {
 }
 
 // PickResult is the core's decision. Handled false leaves the pick to the host; Reject declines
-// it, Reason saying why to the client.
+// it, Reason saying why to the client. Status and Code are set on a refusal because of the choice of
+// accounts: the HTTP status that answers it and the stop reason's code.
 type PickResult struct {
 	Handled bool
 	AuthID  string
 	Reason  string
 	Reject  bool
+	Status  int
+	Code    string
 }
 
-// Pick chooses a credential for one attempt. Every pick with a session id is handled. It never
+// Pick chooses a credential for one attempt. Every pick with a session id is handled, and every pick
+// at all while an account of its provider is not in use. It never
 // changes a binding: the host may still fail this attempt, and only a success moves a thread. While
 // the bound account's retry episode waits for it, a pick of another account is declined
 // (PickResult.Reject). A pick that does not offer the bound account while an attempt it was just
@@ -2005,6 +2023,12 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	now := s.now()
 	s.lastActivity = now
 	d := s.decideLocked(in, now, mayWait)
+	switch {
+	case in.RequestID != "":
+		s.pickIDs = pickIDsCarried
+	case s.pickIDs == pickIDsUnknown:
+		s.pickIDs = pickIDsMissing
+	}
 	// An unjoined first pick cannot grant the choice to a later retry.
 	if d.extra.exec == nil && in.Canonical != "" && in.Parent == "" {
 		if sess := s.sessions[in.Canonical]; sess != nil {
@@ -2018,6 +2042,9 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	}
 	settled := map[string]bool{d.Bound: true}
 	for _, c := range in.Candidates {
+		if !Supported(strings.ToLower(c.Provider)) {
+			continue // beside a provider that is limited
+		}
 		s.credLocked(c.ID, c.Provider)
 		settled[c.ID] = true
 		if s.listed[c.ID] == nil {
@@ -2032,6 +2059,13 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 				c.settle(kind, now)
 			}
 		}
+	}
+	refused := PickResult{Handled: true, Reject: true, Reason: d.Reason, Status: d.status, Code: d.ReasonCode}
+	switch {
+	case d.Outcome == OutcomeStop && in.Canonical == "":
+		return refused, nil
+	case d.unbound:
+		return PickResult{Handled: true, AuthID: d.AuthID, Reason: d.Reason}, nil
 	}
 	root := RootSession(in.Canonical, in.Parent)
 	s.sessionLocked(root, now).noteBandScope(in.Scope)
@@ -2048,8 +2082,13 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 	s.noteExtraPickLocked(in, root, d, d.extra, now)
 	key, b := s.boundLocked(pickProviders(in), in.Canonical, root)
 	ek := episodeKey{key, modelKey(in.Model)}
+	if d.away {
+		delete(s.episodes, ek)
+	}
 	s.episodeLocked(ek, root, b, now)
 	switch d.Outcome {
+	case OutcomeStop:
+		return refused, nil
 	case OutcomeKeep:
 		// On older hosts a root pick without execution metadata is the
 		// only activity signal. Never count a known title or child as main.
@@ -2090,7 +2129,8 @@ func (s *State) pickLocked(in PickInput, mayWait bool) (PickResult, chan struct{
 
 // NeedsQuotaRead tells whether a pick would choose blind, so the quota is worth reading first: the
 // ranking decides it (the thread is unbound, or idle past its cache and not where the user put it),
-// and the top offer's quota is unknown. A measured non-weekly limit can share that tier.
+// and the top offer's quota is unknown. A measured non-weekly limit can share that tier. While an
+// account is not in use it also tells of a pick that would stop on what was read a while ago.
 func (s *State) NeedsQuotaRead(in PickInput) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2098,28 +2138,43 @@ func (s *State) NeedsQuotaRead(in PickInput) bool {
 }
 
 func (s *State) needsQuotaReadLocked(in PickInput, now time.Time) bool {
-	if in.Canonical == "" || len(in.Candidates) == 0 {
+	offer := s.splitOfferLocked(in, now)
+	if offer.limited {
+		if d := s.decideLocked(in, now, false); d.Outcome == OutcomeStop {
+			return now.Sub(d.asOf) >= stopEvidenceAge
+		}
+	} else if in.Canonical == "" || len(offer.unmanaged) > 0 {
 		return false
 	}
-	for _, c := range in.Candidates {
-		if !Supported(strings.ToLower(c.Provider)) {
+	if len(offer.pool) == 0 {
+		return false
+	}
+	key, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
+	if b != nil && (b.Reason == switchedReason || !s.idleEnoughLocked(b, now)) {
+		provider, _, _ := strings.Cut(key, "|")
+		if !offer.limited || offer.poolOf(provider).has(b.AuthID) {
 			return false
 		}
 	}
-	_, b := s.boundLocked(pickProviders(in), in.Canonical, RootSession(in.Canonical, in.Parent))
-	if b != nil && (b.Reason == switchedReason || !s.idleEnoughLocked(b, now)) {
-		return false
+	ranked := s.rankLocked(offer.pool, in.Model, now, true)
+	if offer.limited {
+		s.ableFirstLocked(ranked, in.Model, now)
 	}
-	best := s.rankLocked(in.Candidates, in.Model, now, true)[0]
-	return best.Tier == 2 && best.Reason == "quota unknown"
+	return ranked[0].Tier == 2 && ranked[0].Reason == "quota unknown"
 }
 
-// leftOutLocked is why a pick did not offer a bound account: removed from the proxy, disabled, or
-// for a reason the proxy did not tell.
-func (s *State) leftOutLocked(id string) leaving {
+// stopEvidenceAge is how old what stops a request may be: a reset that came early ends the stop with
+// the next request, and that request causes at most one read a minute.
+const stopEvidenceAge = time.Minute
+
+// leftOutLocked is why a pick did not take a bound account: removed from the proxy, not in use (away),
+// disabled, or not offered for a reason the proxy did not tell.
+func (s *State) leftOutLocked(id string, away bool) leaving {
 	switch c := s.creds[id]; {
 	case c == nil:
 		return leaving{MoveGone, "removed"}
+	case away:
+		return leaving{MoveChoice, notInUse}
 	case c.Disabled:
 		return leaving{MoveGone, "disabled"}
 	}

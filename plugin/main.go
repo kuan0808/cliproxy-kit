@@ -74,6 +74,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -298,22 +299,18 @@ func pick(raw []byte) (out []byte, err error) {
 	// Only a request id carried by this pick can join it (proven on 8.1.23).
 	requestID, _ := req.Options.Metadata["request_id"].(string)
 	scope, _ := req.Options.Metadata[cliproxyexecutor.CallerScopeMetadataKey].(string)
-	defer func() {
-		// A failed decision still answers with a candidate, so the session is never handed
-		// back to the native selector mid-way.
-		if r := recover(); r != nil {
-			state.NoteError(fmt.Sprintf("pick panic: %v", r))
-			if id := core.FallbackPick(cands); id != "" && canonical != "" {
-				out, err = okEnvelope(pluginapi.SchedulerPickResponse{AuthID: id, Handled: true})
-				return
-			}
-			out, err = okEnvelope(pluginapi.SchedulerPickResponse{Handled: false})
-		}
-	}()
 	in := core.PickInput{
 		Provider: req.Provider, Providers: req.Providers, Model: req.Model,
 		Canonical: canonical, Parent: parent, Candidates: cands, RequestID: requestID, Scope: scope,
 	}
+	defer func() {
+		// A failed decision still answers with a candidate, so the session is never handed
+		// back to the native selector mid-way, and never with an account that is not in use.
+		if r := recover(); r != nil {
+			state.NoteError(fmt.Sprintf("pick panic: %v", r))
+			out, err = pickAnswer(state.PanicPick(in), in)
+		}
+	}()
 	// While the binding's retry waits for its account, the account list is read again when old,
 	// so an account removed or disabled meanwhile ends the wait.
 	if state.NeedsAccountList(in) {
@@ -325,15 +322,60 @@ func pick(raw []byte) (out []byte, err error) {
 	if state.NeedsQuotaRead(in) {
 		readForPick(in)
 	}
-	result := state.Pick(in)
+	return pickAnswer(state.Pick(in), in)
+}
+
+// pickAnswer is a pick's result as the proxy takes it.
+func pickAnswer(result core.PickResult, in core.PickInput) ([]byte, error) {
 	switch {
 	case !result.Handled:
 		return okEnvelope(pluginapi.SchedulerPickResponse{Handled: false})
+	case result.Reject && result.Status != 0:
+		// Stopped by the choice of accounts. A proxy from 8.1 answers with the status and the body; one
+		// before knows neither field and answers 503 with the reason (TestStopAtInterceptAndFirstPick).
+		body, err := json.Marshal(stopError(clientOfPick(in), result.Status, result.Code, result.Reason))
+		if err != nil {
+			return nil, err
+		}
+		return okEnvelope(struct {
+			pluginapi.SchedulerPickResponse
+			RejectHTTPStatus int
+			RejectBody       json.RawMessage
+		}{pluginapi.SchedulerPickResponse{Handled: true, Reject: true, RejectReason: result.Reason}, result.Status, body})
 	case result.Reject:
 		// Kept for the retry on its own account: the reason reaches Claude Code's retry line.
 		return okEnvelope(pluginapi.SchedulerPickResponse{Handled: true, Reject: true, RejectReason: result.Reason})
 	}
 	return okEnvelope(pluginapi.SchedulerPickResponse{AuthID: result.AuthID, Handled: true})
+}
+
+// clientOfPick is the protocol a pick's client reads errors in: its session's, else its provider's own.
+func clientOfPick(in core.PickInput) string {
+	client, _, named := strings.Cut(in.Canonical, ":")
+	if named && (client == "claude" || client == "codex") {
+		return client
+	}
+	providers := append([]string{in.Provider}, in.Providers...)
+	if slices.ContainsFunc(providers, func(p string) bool { return strings.EqualFold(p, "claude") }) {
+		return "claude"
+	}
+	return "codex"
+}
+
+// stopError is the error of a request the choice of accounts stops, in the client's own form.
+func stopError(client string, status int, code, message string) map[string]any {
+	detail := map[string]any{"type": "invalid_request_error", "message": message}
+	if status >= http.StatusInternalServerError {
+		detail["type"] = "server_error"
+		if client == "claude" {
+			detail["type"] = "api_error"
+		}
+	}
+	if client == "claude" {
+		return map[string]any{"type": "error", "error": detail}
+	}
+	detail["code"] = code
+	return map[string]any{"error": detail}
 }
 
 func usage(raw []byte) ([]byte, error) {
@@ -658,6 +700,10 @@ func intercept(raw []byte) ([]byte, error) {
 			quotaPolls.updateInventory(infos)
 		}
 	}
+	// What would stop the request is read again when it is old, so a reset that came early ends it.
+	if state.NeedsStopRead(in) {
+		readForPick(core.PickInput{Provider: core.ProviderOfModel(in.Model), Model: in.Model, Canonical: canonical})
+	}
 	d := state.Intercept(in)
 	if !d.Terminate {
 		return okEnvelope(pluginapi.RequestInterceptResponse{})
@@ -669,7 +715,15 @@ func intercept(raw []byte) ([]byte, error) {
 	if d.ErrorCode != "" {
 		detail["details"] = map[string]any{"error_code": d.ErrorCode}
 	}
-	body, errMarshal := json.Marshal(map[string]any{"type": "error", "error": detail})
+	answer := map[string]any{"type": "error", "error": detail}
+	if d.StopCode != "" {
+		client := "codex"
+		if req.SourceFormat == "claude" {
+			client = "claude"
+		}
+		answer = stopError(client, status, d.StopCode, d.Message)
+	}
+	body, errMarshal := json.Marshal(answer)
 	if errMarshal != nil {
 		return nil, errMarshal
 	}

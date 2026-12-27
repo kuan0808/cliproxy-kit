@@ -59,8 +59,12 @@ func (s *State) reconnectLocked(in InterceptInput, now time.Time) bool {
 
 // runsElsewhereLocked tells whether the next turn of a Codex thread should run on another account than
 // the one named: the thread is bound to another that can take it, or its own cannot and one is known
-// to be ready. An idle move or a better rank is no reason.
+// to be ready. An idle move or a better rank is no reason. An account that is not in use is one, whoever
+// takes its place.
 func (s *State) runsElsewhereLocked(account string, tr trace, now time.Time) bool {
+	if held := s.creds[account]; held != nil && !s.usableLocked(held.Provider, tr.Model, now, nil).has(account) {
+		return true
+	}
 	key, b := s.boundLocked([]string{tr.Identity.Protocol}, tr.Identity.Root, tr.Identity.Root)
 	if b == nil {
 		return false

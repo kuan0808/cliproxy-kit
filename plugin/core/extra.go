@@ -289,9 +289,11 @@ func (s *State) authorizedLocked(e extraEval, c *Cred, now time.Time) bool {
 }
 
 // coveredLocked is authorizedLocked without the reading: a rule of this caller for c's verified
-// account names every model the request names, c registers each and is enabled and not resting.
+// account names every model the request names, c registers each and is enabled and not resting. Only an
+// account that is on pays: not one that is off, new, lent or taking over.
 func (s *State) coveredLocked(e extraEval, c *Cred, now time.Time) bool {
-	if !e.qualified || e.check != nil || c == nil || c.Provider != "claude" || c.Disabled || c.health.resting(now) {
+	if !e.qualified || e.check != nil || c == nil || c.Provider != "claude" || c.Disabled || c.health.resting(now) ||
+		s.standingLocked(c.Provider, c.ID, now).Use != UseOn {
 		return false
 	}
 	reference := s.servingIDs[c.ID].reference
@@ -484,7 +486,7 @@ func includedReason(ranked []Ranked, now time.Time) string {
 }
 
 func (s *State) payerSeatsLocked(model string, now time.Time) ([]Ranked, string) {
-	rows, complete := s.servingRowsLocked("claude", modelKey(model))
+	rows, complete := s.servingRowsLocked("claude", modelKey(model), now)
 	if len(rows) == 0 || !complete {
 		return nil, "included_unknown"
 	}

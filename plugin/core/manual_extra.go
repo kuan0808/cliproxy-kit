@@ -76,6 +76,8 @@ func (s *State) revalidateChoicesLocked() {
 		}
 		if _, check := s.coverLocked(s.manualRules(c.reference), e); check != nil {
 			sess.closeChoice(check.ReasonCode)
+		} else if standingAt(s.cfg.AccountsInUse["claude"], c.reference, s.now()).Use != UseOn {
+			sess.closeChoice(OwnedUnavailable) // only an account that is on pays
 		}
 	}
 }

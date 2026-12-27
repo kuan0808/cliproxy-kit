@@ -297,7 +297,7 @@ func paramsV2(params map[string]string) map[string]string {
 func (s *State) poolPreflightLocked(pm *PoolModel, now time.Time) {
 	pm.order = map[string]DecisionRow{}
 	if len(pm.Providers) == 0 {
-		pm.Stop = s.previewLocked(ProviderOfModel(pm.Model), pm.Model, "", ServingView{Status: StopUnserved}, now).Stop
+		pm.Stop = maskStop(s.previewLocked(ProviderOfModel(pm.Model), pm.Model, "", ServingView{Status: StopUnserved}, now).Stop)
 		return
 	}
 	for _, provider := range pm.Providers {
@@ -327,7 +327,7 @@ func (s *State) poolPreflightLocked(pm *PoolModel, now time.Time) {
 		}
 		d := s.previewLocked(provider, pm.Model, "", v, now)
 		if len(pm.Providers) == 1 && v.Status != StopUnchecked {
-			pm.Stop = d.Stop
+			pm.Stop = maskStop(d.Stop)
 		}
 		for _, row := range d.Rows {
 			if row.Offered || row.ReasonCode == StopCooling {

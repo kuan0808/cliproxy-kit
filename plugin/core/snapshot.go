@@ -107,6 +107,9 @@ func (s *State) applyLocked(cmd Command, root string, sess *session, now time.Ti
 		if s.excludesLocked(c.ID, model) {
 			return "account does not serve this model"
 		}
+		if !s.usableLocked(c.Provider, model, now, nil).has(c.ID) {
+			return "account is " + notInUse
+		}
 		if r := s.classifyLocked(c, model, now); r.Blocked {
 			return "account cannot serve now: " + r.Reason
 		}
@@ -710,8 +713,9 @@ func (s *State) sessionViewLocked(root string, sess *session) *SessionView {
 	if c := s.creds[v.AuthID]; c != nil {
 		v.Takeover = s.takeoverLocked(c, model, now)
 	}
+	pool := s.usableLocked(v.Provider, v.Model, now, nil)
 	for _, c := range s.creds {
-		if c.Provider == v.Provider && (s.excludesLocked(c.ID, v.Model) || s.classifyLocked(c, v.Model, now).Blocked) {
+		if c.Provider == v.Provider && (!pool.has(c.ID) || s.excludesLocked(c.ID, v.Model) || s.classifyLocked(c, v.Model, now).Blocked) {
 			v.Blocked = append(v.Blocked, c.ID)
 		}
 	}
@@ -742,10 +746,16 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 		model = v.RequestedModel
 	}
 	r := s.classifyLocked(c, model, now)
-	if s.excludesLocked(c.ID, model) {
+	pool := s.usableLocked(c.Provider, model, now, nil)
+	away := !pool.has(c.ID)
+	switch {
+	case away:
+		// It leaves with its next request, resting or not.
+		r.Blocked, r.Resting, r.Reason = true, false, notInUse
+	case s.excludesLocked(c.ID, model):
 		r.Blocked, r.Reason = true, "model unavailable"
 	}
-	hung := s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
+	hung := !away && s.hung[episodeKey{v.Provider + "|" + root, modelKey(s.lookupModelLocked(root, sess, v.Route, model))}]
 	if r.Resting || hung {
 		// Its next turn goes to the account a failover would take now, when one is known to be
 		// offered: no warning without it.
@@ -763,19 +773,20 @@ func (s *State) fillImminentLocked(v *SessionView, root string, sess *session, n
 	v.SwitchImminent, v.SwitchReason = true, r.Reason
 	var cands []Candidate
 	for _, other := range s.creds {
-		if other.Provider == c.Provider && other.ID != c.ID && !s.excludesLocked(other.ID, model) {
+		if other.Provider == c.Provider && other.ID != c.ID && pool.has(other.ID) && !s.excludesLocked(other.ID, model) {
 			cands = append(cands, Candidate{ID: other.ID, Provider: other.Provider})
 		}
 	}
 	if len(cands) > 0 {
-		if next := s.rankLocked(cands, model, now, false)[0]; next.Tier < 3 {
+		// A low account serves such a session too: nothing keeps it where it is.
+		if next := s.rankLocked(cands, model, now, false)[0]; next.Tier < 3 || away && !next.Blocked {
 			v.NextAuthID = next.ID
 		}
 	}
 }
 
 // takeoverLocked is the account a failover off from would take now, by evidence only: the
-// best-ranked other account of its provider, not resting, that can take the model by its listings
+// best-ranked other account of its provider's pool, not resting, that can take the model by its listings
 // (canTakeLocked); "" when none is known.
 func (s *State) takeoverLocked(from *Cred, model string, now time.Time) string {
 	return s.takeoverAt(from.ID, model, now, nil)
@@ -804,8 +815,9 @@ func (s *State) takeoverAt(fromID, model string, now time.Time, offer []Candidat
 		return ""
 	}
 	var cands []Candidate
+	pool := s.usableLocked(from.Provider, model, now, offer)
 	for _, other := range view {
-		if other.Provider == from.Provider && other.ID != from.ID {
+		if other.Provider == from.Provider && other.ID != from.ID && pool.has(other.ID) {
 			cands = append(cands, Candidate{ID: other.ID, Provider: other.Provider})
 		}
 	}
@@ -898,15 +910,16 @@ func (s *State) Health(provider, model string) string {
 	return s.servingLocked(provider, model, s.now()).Health
 }
 
-// healthLocked is exhausted only when every credential is known to be unable to serve.
+// healthLocked is exhausted only when every credential of the pool is known to be unable to serve.
 func (s *State) healthLocked(provider, model string, now time.Time) string {
 	if !s.inventoryLoaded {
 		return "unknown"
 	}
 	any := false
 	unknown := false
+	pool := s.usableLocked(provider, model, now, nil)
 	for _, c := range s.creds {
-		if c.Provider != provider {
+		if c.Provider != provider || !pool.has(c.ID) {
 			continue
 		}
 		any = true
@@ -1121,16 +1134,32 @@ func (s *State) nextStopLocked(raw, model string, own *SessionView, now time.Tim
 	if model == "" || familySelector(model) || !Supported(provider) {
 		return nil
 	}
-	return s.previewLocked(provider, model, raw, s.servingLocked(provider, model, now), now).Stop
+	return maskStop(s.previewLocked(provider, model, raw, s.servingLocked(provider, model, now), now).Stop)
+}
+
+// maskStop is stop for a reader with a client key: an account's id is a file name with its email.
+func maskStop(stop *StopReason) *StopReason {
+	if stop == nil {
+		return nil
+	}
+	masked := *stop
+	masked.Account = opaqueID(stop.Account)
+	return &masked
 }
 
 // expectedLocked is the account a new session of each provider gets for model: the first a pick
-// ranks among those the host offers, taken to be every enabled one. The host also leaves out one
+// ranks among those the host offers, taken to be every enabled one of the pool. The host also leaves out one
 // that does not serve the model or cools down on it, which the plugin does not see: an estimate.
 func (s *State) expectedLocked(model string, now time.Time) map[string]string {
 	byProvider := map[string][]Candidate{}
+	pools := map[string]usable{}
 	for _, c := range s.creds {
-		if Supported(c.Provider) && !c.Disabled && !s.excludesLocked(c.ID, model) {
+		p, ok := pools[c.Provider]
+		if !ok {
+			p = s.usableLocked(c.Provider, model, now, nil)
+			pools[c.Provider] = p
+		}
+		if Supported(c.Provider) && !c.Disabled && p.has(c.ID) && !s.excludesLocked(c.ID, model) {
 			byProvider[c.Provider] = append(byProvider[c.Provider], Candidate{ID: c.ID, Provider: c.Provider})
 		}
 	}

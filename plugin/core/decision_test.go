@@ -102,7 +102,10 @@ func checkedPick(s *State, in PickInput) PickResult {
 	if d.Outcome == OutcomeWait {
 		return got // the pick waits for a record first, and decides again on what it says
 	}
-	want := PickResult{Handled: d.Outcome != OutcomeHost, AuthID: d.AuthID, Reject: d.Outcome == OutcomeDecline}
+	want := PickResult{Handled: d.Outcome != OutcomeHost, AuthID: d.AuthID, Reject: d.Outcome == OutcomeDecline || d.Outcome == OutcomeStop, Status: d.status}
+	if d.Outcome == OutcomeStop {
+		want.Code = d.ReasonCode
+	}
 	if d.Outcome != OutcomeHost {
 		want.Reason = d.Reason
 	}
