@@ -22,7 +22,8 @@ filter, the search and the window you look at, and it opens as you left it.
   A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
-  the proxy offers is used up, a new session still gets the highest-ranked one.
+  the proxy offers is used up, a new session still gets the highest-ranked one, unless you
+  [switched an account off](configuration.md#accounts-in-use): then the request stops and says why.
   Only a real week counts for `quota-pool`'s weekly verdict; its schema 2 judges any window by name.
   Each meter shows when its limit resets and the reading's age, with a status only when the
   reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that

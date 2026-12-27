@@ -49,7 +49,8 @@ plugins:
 
 quota-pilot picks the account of every Claude Code and Codex session. The routing page still decides
 requests without a session, such as a script calling the API, and providers quota-pilot does not
-read. Its preview does not know quota-pilot is there.
+read. While an account is [switched off](#accounts-in-use), quota-pilot also picks for Claude and Codex
+requests without a session. The page's preview does not know quota-pilot is there.
 
 | On the routing page | For a session quota-pilot picks for | Set it to |
 | --- | --- | --- |
@@ -119,7 +120,14 @@ policy:
   until you turn it on. It also waits after the time of that entry has come: `back_at` brings back
   only the account it stands beside. With no such entry, a new account is used at once.
 - `when_used_up` says what happens when the accounts in use have run out: `stop`, the default, or
-  `others` to use the ones that are off until one is back.
+  `others` to use the ones that are off until one is back. This is so for each model by itself. An
+  account below its 5-hour minimum, with unknown quota or resting after failures has not run out.
+- A session on an account that is off moves with its next message. A request already running finishes.
+- When requests stop, Claude Code and Codex over HTTP show which account ran out and when it is back.
+  Codex over WebSocket, its default, shows only `Bad Request`.
+- An account that is off, new, used only until a set time or standing in for others never pays with
+  [extra usage](#claude-extra-usage).
+- A few requests [never ask Quota Pilot](architecture.md#limitations) and do not follow the choice.
 - Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
   A time in quotes is kept as written. Without quotes it may be stored in its standard form, such as
   `2099-01-04T08:00:00Z` for `2099-01-04T08:00:00.000Z`. It means the same moment.

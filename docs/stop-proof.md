@@ -1,7 +1,16 @@
 # When every account rests
 
-**No client path qualifies for a stop.** The [existing ranking](architecture.md#when-an-account-fails)
-still allows a resting account as a last resort on every path.
+**No client path qualifies for a stop.** This holds for resting accounts: the
+[existing ranking](architecture.md#when-an-account-fails) still allows one as a last resort on every
+path, also while other accounts are switched off.
+
+It does not cover the [stops of the choice](architecture.md#stops-of-the-choice). While an account of
+a provider is not in use, a request that no account in use can take stops on every path, because the
+owner asked for that ([ADR-0021](adr/0021-accounts-in-use.md)). What the clients show then is in the
+table below: the reason in Claude Code and in Codex over HTTP, `Bad Request` in Codex over WebSocket.
+`plugin/accounts_in_use_test.go` proves the server's side through the real proxy handlers: nothing is
+dispatched, the front door answers 400, the pick 400 on 8.1.23 and 503 on 8.0.69, each with the
+reason in the body. No real client has met these stops yet; the runs below used a stop of the fixture.
 
 ## Recovery controls
 

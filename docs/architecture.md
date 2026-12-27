@@ -37,7 +37,9 @@ account and the only producer of quota data; the band and the page only read it.
 When the proxy offers candidates from supported providers and supplies a canonical session id,
 quota-pilot chooses an account unless it
 [declines the pick for a retry on the bound account](#when-an-account-fails).
-A pick without a session id goes to the native selector.
+A pick without a session id goes to the native selector. Both hold while every account is in use;
+otherwise a pick [sees only some accounts](#the-accounts-a-pick-may-use), and this section describes
+the choice among those.
 
 Quota-pilot looks up the binding by provider and canonical id,
 falling back to the parent session's binding. A Codex child with a distinct thread id can
@@ -63,7 +65,8 @@ moves it: in Claude Code one without tools or a thread, in Codex one that
 
 A fresh zero on any shared Codex slot, including a 30-day limit or a second weekly slot, counts
 as used up for new destinations, switches, provider health, fallback offers and 429 refusals.
-When every offered account is used up, a new session still gets the highest ranked offer.
+When every offered account is used up, a new session still gets the highest ranked offer, unless
+an account is off: then the request [stops](#stops-of-the-choice).
 Existing sessions keep the binding and move rules below. A measured month without a
 week stays outside the weekly ordering and needs no extra read before a pick. Named Codex
 family limits do not affect picks.
@@ -114,8 +117,8 @@ suspended rule leaves it on its account only where included quota or the baselin
 supports it.
 
 The panel's routing page (路由編排) decides only what quota-pilot leaves to the native selector:
-requests without a session id, such as a script calling the API, and providers quota-pilot does not
-read. Its preview does not know the plugin is there. For a session's pick, as the scheduler runs
+requests without a session id, such as a script calling the API, while every account is in use, and
+providers quota-pilot does not read. Its preview does not know the plugin is there. For a session's pick, as the scheduler runs
 across priorities (`plugin/main.go`) and keeps only each candidate's id and provider:
 
 - **Tiers** (首選, 備用) are ignored: a new session can get a 備用 account while 首選 is healthy.
@@ -133,6 +136,46 @@ cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its defa
 refusal holds the whole account back and the fallback has no account to run on. The Ledger reads
 that one setting by its own path and notes beside such a rule when it is off or cannot be read
 ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
+
+### The accounts a pick may use
+
+While an account of a provider is [not in use](#accounts-in-use), the provider is limited, and a
+request for it goes only to the accounts of its *pool*
+([ADR-0021](adr/0021-accounts-in-use.md)). Ranking, retries, moves, payer rules, replacements and
+the switch menu all ask one function for it (`usableLocked` in
+[accounts.go](../plugin/core/accounts.go)). With no account off nothing here applies, and one
+provider's choice leaves the other alone.
+
+1. The pool is the accounts in use.
+2. When none of them can take a request for the model and `when_used_up` is `others`, the accounts
+   that are named and off join it until one can again. A new account never does.
+3. With `stop`, or when those cannot take it either, the request [stops](#stops-of-the-choice).
+
+An account can take a request when it is enabled, registered for the model, not used up for it, not
+signed out and not held back by the proxy. Nobody steps in for one that is low on its 5-hour window,
+whose quota is unknown or stale, or that rests: nothing proves that it is empty, so it is tried. An
+account used up for one model only, such as Fable, still takes the others. A used-up window that was
+read empty again counts as free before the [second reading](#reading-quota) that confirms it, so an
+early reset ends a stop at once.
+
+When a model runs out, four things are tried in this order: the accounts that take over, on included
+quota; an account that is on and that a [payer rule](#payer-rules) authorizes; the
+[replacement models](#replacement-orders), each with the pool of its own provider; the stop.
+
+| Case | What happens |
+| --- | --- |
+| A session on an account outside the pool, moved there by hand or not | Its next request leaves, with no retry on that account and no wait for the cache to go idle. The move has the kind `choice` |
+| A request already running | It finishes where it is |
+| A Claude message thread, or a Codex socket, on such an account | It is sent back once to be sent whole, as after any [move](#when-an-account-fails) |
+| A pick without a session id | Quota-pilot takes the best account of the pool and keeps nothing of the pick, instead of leaving it to the native selector |
+| An offer that mixes in a provider quota-pilot does not pick for | The best account of the pool, else the first account of the other provider by id |
+| Only accounts outside the pool are offered while one inside could serve | 503, "The proxy offered only accounts that are not in use. Send the message again." |
+| Moving a session by hand to an account outside the pool | Refused with "account is not in use" |
+| The decision panics | The first account of the pool by id, by the setting alone; with none, a refusal |
+
+A left-out account keeps a row in the decision: `not_in_use`, not offered, with `back_at` when a time
+brings it back. In the snapshot `blocked` names it, and a session on it says `switch_imminent` with
+the reason `not in use`. The [exceptions](#limitations) are paths on which the proxy asks no plugin.
 
 ### Account order
 
@@ -239,6 +282,8 @@ since that account last failed (`switch_back`'s evidence); with none known, no w
 **When all accounts rest**, quota-pilot still [ranks the offered accounts](#choosing-an-account),
 even if the provider has only one. The [isolated client checks](stop-proof.md) found no path
 that meets the [stop requirements](adr/0014-picks-without-a-resting-last-resort.md#what-would-qualify-a-stop).
+With an account off, the resting accounts in use are ranked the same way and the one that is off
+stays out: rest alone neither stops a request nor brings the others in.
 
 From CLIProxyAPI 8.1 a pick carries the proxy's ids of its request, but quota-pilot reads none
 ([Upstream behaviour it relies on](#upstream-behaviour-it-relies-on)), so an episode belongs to the
@@ -304,7 +349,8 @@ sign-in`. With none, it says `the proxy did not offer d•••`.
 Why a request for a model cannot be served as asked now is one code ([`stop.go`](../plugin/core/stop.go)),
 which the page, the band and the [terminal command](#the-terminal-command) each word from the code
 alone, so the three never disagree. It is read from the decision a request would meet now
-(the [preview](#serving-accounts)) and from the proxy's own account list; it changes nothing.
+(the [preview](#serving-accounts)) and from the proxy's own account list; it changes nothing. While an
+account is off, the codes and sentences are those of [the next section](#stops-of-the-choice).
 
 | Code | When | `retry_at` |
 | --- | --- | --- |
@@ -320,7 +366,7 @@ alone, so the three never disagree. It is read from the decision a request would
 | `route_suspended` | A session's next turn on a route the user chose to another provider, which `transfer: off` turns off | None |
 | `route_unfit` | A session's next turn on its route, whose provider has no account on the proxy, whose target the conversation no longer fits, or whose target's context limit is unknown | None |
 
-`stop` is `{code, reason, provider, model, retry_at?, qualified, counts?}`. `counts` comes with
+`stop` is `{code, reason, provider, model, retry_at?, account?, qualified, counts?}`. `counts` comes with
 `mixed` only, as `{resting?, cooling?, rate_limited?, used_up?, reset_unknown?}`, and each surface
 names the causes present in that order. The page: "No account free now: 1 resting, 1 on proxy
 cooldown, 1 used up. Earliest retry 14:20." The band and the terminal command: `None ready · may
@@ -329,10 +375,11 @@ mix with a resting account adds that starting now may still use it. Every surfac
 time rounded up to the whole minute, so it never names a minute before an account can serve;
 `retry_at` itself stays exact. `reason` is the page's English
 sentence, its retry time in UTC, for a reader that knows no code. A surface says nothing for a
-code it does not know. `qualified` says the request would stop before anything is sent,
-on a path qualified for that stop ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)). No
-path is, so it is always `false`: the request still goes where the original order sends it, and no
-surface says that nothing was sent. This advisory leaves binding and manual recovery rules intact.
+code it does not know. `qualified` says the request would stop before anything is sent. For the
+codes above it is `false`: no client path qualifies for a stop while every account is in use
+([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the request still goes where the
+original order sends it, and no surface says that nothing was sent. This advisory leaves binding and
+manual recovery rules intact.
 The two route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
@@ -348,6 +395,50 @@ Use the earliest of those times across sign-ins. Omit the time if a relevant res
 unknown. Recompute at expiry. A ready candidate clears the advisory. A 429 alone says
 nothing about remaining quota. Model-only cooldowns are invisible in the host inventory.
 A later success clears live rest without rewriting prior failures or moves.
+
+#### Stops of the choice
+
+While a provider is [limited](#the-accounts-a-pick-may-use) and nothing in its pool can take a
+request, the request stops before anything is sent, `qualified` is `true`, and `account` names the
+account the time belongs to, or the only one in use. The code is that of the account that is back
+first; a hold of the proxy with no known end counts as ending now. Without any time it is the first of `used_up`, `signed_out`, `disabled`, `removed` and
+`unserved` that applies. Quota used up without a known reset stays `used_up` here.
+
+| Code | The sentence, after `quota-pilot: Claude has stopped.` | Status |
+| --- | --- | --- |
+| `used_up` | `Only a••• is used, and its 5-hour quota is used up until Dec 23, 14:30 UTC.` For several: `The 2 accounts in use are used up. a••• is back first, Dec 23, 14:30 UTC.` | 400 |
+| `signed_out` | `a••• is signed out. Sign it in again on the proxy.` | 400 |
+| `disabled` | `a••• is off on the proxy.` | 400 |
+| `removed` | `a••• is no longer on the proxy.` | 400 |
+| `unserved` | `a••• does not serve this model.` | 400 |
+| `accounts_off` | `All its accounts are off.` With a `back_at`: `a••• is back Dec 25, 08:00 UTC.` | 400 |
+| `cooling`, `rate_limited` | `The proxy holds a••• back until Dec 23, 14:30 UTC.` | 503 |
+
+A quota used up for one model only names that model (`Fable 5.2 has stopped.`). When the accounts in
+use are held for different causes, the sentence is `None of the 2 accounts in use can serve now.`
+Every sentence ends with `Change it on the Quota Pilot page, Settings.` and is English in every
+language, like all messages of the plugin.
+
+*Signed out* means that the account's last failure was a refused sign-in within 30 minutes, the proxy
+does not offer it, and no quota reading has succeeded since. A 402 or 403 does not count, nor does a
+quota reading that was refused.
+
+There are two places. **At the front door** (`frontStopLocked` in
+[route.go](../plugin/core/route.go)) the interceptor stops every kind of request, a subagent, title,
+compact or token count included, judged by the model that will really run. It answers 400 on every
+supported proxy, which Claude Code and Codex over HTTP show at once ([what the clients
+did](stop-proof.md)). It lets the pick decide what can end within minutes, what only the offer
+tells, a model whose provider its name does not say or that another provider serves too, and a model
+that a payer rule may serve. **At the pick** the plugin sees what the proxy really offers. Its
+refusal carries the status and a body in the client's own error form. CLIProxyAPI 8.1 answers with
+both; 8.0 knows neither field and answers 503 with the reason.
+
+The evidence is at most a minute old. When what stops a request was read longer ago, the request
+first reads the quota, waits up to 2 seconds and shares that read with every other one waiting, so
+an early reset ends a stop within a minute, at the cost of one read a minute while requests arrive.
+A stop by the setting alone reads nothing. If the read fails, the last reading counts until it is
+stale, and after that the account is tried. Nothing waits for the provider's own refusal, because an
+account with extra usage switched on at Claude would not refuse and would start to cost money.
 
 ### Running another model when one is used up
 
@@ -916,7 +1007,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
 
 - Match the provider and model exactly after lowercasing and dropping context and thinking
   suffixes from model names. A host offer alone cannot add a serving account. Rows distinguish
-  `serving`, `disabled`, `not_registered`, `same_account` and `unchecked`. Only `serving` rows
+  `serving`, `disabled`, `not_registered`, `same_account`, `not_in_use`
+  ([outside the pool](#the-accounts-a-pick-may-use)) and `unchecked`. Only `serving` rows
   carry a quota verdict. A duplicate's `counted_under` names the representative row's `id`.
 - `accounts` counts rows marked `serving`. Sign-ins with no usable identity count separately
   even when they add nothing to `known_scopes`. A gap or contradiction in membership leaves
@@ -1002,7 +1094,8 @@ Both forms include the same [policy status](#policy-files) and provider totals. 
   `order` 0. `bound`, `takeover` and `retry_at` (when a held retry ends, or the
   [stop](#stop-reasons)'s earliest reliable retry when one applies) complete it. `offer` is `assumed`: the
   preview excludes known account-wide cooldowns (`cooling`), disabled accounts and nonmembers.
-  The proxy may still omit other candidates, including those with weight 0. `uncertain` says so (`offer_assumed`) and
+  While an account is not in use it also leaves out one that has just been refused, so the preview
+  shows the stop a request would meet. The proxy may still omit other candidates, including those with weight 0. `uncertain` says so (`offer_assumed`) and
   adds `registry_unchecked`, `inventory_unread`, `session_unseen` or `quota_read_first` (the pick
   reads quota before it chooses). `extra_usage_permission` is always `unavailable` here: a preview
 names no request, so no [payer rule](#payer-rules) can decide it, and it carries no
@@ -1412,7 +1505,8 @@ retry of the request is one too. At such a pick:
   authorizes an account when, for every model the request names (its model, each `advisor_*`
   tool's model and each fallback's), a rule names this caller's selector, the account's verified
   `account_reference` and that exact model; the account is enabled, not resting and registered for
-  each model; and its seat's fresh reading is `extra_usage_some_left`.
+  each model; it is on, as one that is off, new, in use only until a set time or taking over for
+  others [never pays](#the-accounts-a-pick-may-use); and its seat's fresh reading is `extra_usage_some_left`.
 - A session the preference placed keeps that origin, in memory only, while it stays on the account.
   At its next qualified main pick it stays on the account's own included quota, else moves to an
   offered account ready for the request, else stays while a rule still authorizes the account, else
@@ -2628,6 +2722,13 @@ only twice, at 0.6 and 1.1 s; and after a failure that reached it as an `event: 
 
 ## Limitations
 
+- The [choice of accounts](#the-accounts-a-pick-may-use) holds where the proxy asks the plugin. It
+  does not reach the proxy's Home mode, its keepalive for Antigravity, another plugin that executes
+  requests itself, or a Codex request that the proxy ties to an account by an earlier answer. Nor
+  does it hold while the plugin is off, disabled by the proxy after a crash, or reloading for more
+  than 10 s: the proxy then picks among all its accounts.
+- Until a failure's record arrives, a second pick of the same request can answer 503 although the
+  account in use has just failed; the client sends the request again.
 - Rests and trials live in memory, like refusals: a proxy restart forgets them. An account that
   alternates failure and success never rests, as each success starts the count over.
 - A failure's record that reaches quota-pilot later than the record wait after the next pick costs

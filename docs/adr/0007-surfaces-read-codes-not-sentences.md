@@ -23,6 +23,7 @@ pick does. The log keeps a readable sentence alongside the code.
 | `binding_left` | decision | `from`, `move` (a `switch_kind`), `cause` | previous account unavailable; *the new account's rank*, or moved while idle; *its rank* |
 | `new_binding` | decision | | *the chosen account's rank* |
 | `retry_held` | decision | `account`, `failure` | quota-pilot: *account* lost its connection; retrying it now; *account* is next if needed |
+| a [stop reason](../architecture.md#stops-of-the-choice)'s code | decision, with `outcome` `stop` | | the stop's sentence |
 | `awaiting_record` | decision | `account` | waiting for the record of the attempt just answered with the bound account |
 | `ready` | row | `window`, `reset_at` | weekly quota resets soonest, Weekly Opus quota resets soonest |
 | `quota_unknown` | row | `window` | quota unknown |
@@ -34,6 +35,8 @@ pick does. The log keeps a readable sentence alongside the code.
 | `cooling` | row | `back_at` when known | Proxy cooldown |
 | `cooling_other_model` | row | | cooling down on some model |
 | `not_offered` | row | `move` | not offered |
+| `not_in_use` | row | | not in use |
+| `signed_out` | row | | signed out |
 | `not_registered` | row | | the proxy does not serve the model with it |
 | `extra_pick_unjoined` | `extra_usage_check` | | the pick names no request quota-pilot read; no extra usage preference |
 | `extra_request_unverified` | `extra_usage_check` | `why`: `fast`, `unknown`, or why it is not a main turn | not a standard main turn quota-pilot can check; no extra usage preference |
