@@ -2,9 +2,10 @@ name: release
 
 # A tag v<version> publishes the release the CLIProxyAPI plugin store installs from: one
 # quota-pilot_<version>_<goos>_<goarch>.zip per platform, with the library at its root,
-# quota-pool, quota-session_<goos>_<goarch>.tar.gz per platform (the terminal command,
-# its Codex status line and setup) and checksums.txt, which lists all of them. Run by hand, it
-# builds the same files as version 0.0.0 without publishing them.
+# quota-pool with quota-pool.cmd, which starts it on Windows, quota-session_<goos>_<goarch>.tar.gz
+# per platform (the terminal command, its Codex status line and setup) and checksums.txt, which
+# lists all of them. Run by hand, it builds the same files as version 0.0.0 without publishing
+# them.
 on:
   push:
     tags: ["v*"]
@@ -53,14 +54,12 @@ jobs:
       - run: scripts/build-plugin.sh "${TAG#v}"
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-${{ matrix.arch }}
-          path: dist/linux-${{ matrix.arch }}/
+          name: library-linux-${{ matrix.arch }}
+          path: dist/
 
+  # Both architectures in one job, as macOS machines are few.
   darwin:
     needs: page
-    strategy:
-      matrix:
-        arch: [arm64, amd64]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,16 +71,36 @@ jobs:
         with:
           name: page
           path: plugin/page
-      - run: scripts/build-plugin.sh "${TAG#v}" "$ARCH"
-        env:
-          ARCH: ${{ matrix.arch }}
+      - run: scripts/build-plugin.sh "${TAG#v}" arm64 && scripts/build-plugin.sh "${TAG#v}" amd64
       - uses: actions/upload-artifact@v7
         with:
-          name: darwin-${{ matrix.arch }}
-          path: dist/darwin-${{ matrix.arch }}/
+          name: library-darwin
+          path: dist/
+
+  windows:
+    needs: page
+    runs-on: ubuntu-latest
+    env:
+      GOOS: windows
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache-dependency-path: plugin/go.sum
+      - uses: ./.github/actions/windows-compiler
+      - uses: actions/download-artifact@v8
+        with:
+          name: page
+          path: plugin/page
+      - run: scripts/build-plugin.sh "${TAG#v}" amd64 && scripts/build-plugin.sh "${TAG#v}" arm64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: library-windows
+          path: dist/
 
   release:
-    needs: [checks, linux, darwin]
+    needs: [checks, linux, darwin, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -90,7 +109,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: "*-*"
+          pattern: library-*
+          merge-multiple: true
       - name: Package
         run: |
           version=${TAG#v}
@@ -105,12 +125,13 @@ jobs:
             platform=${dir#artifacts/}
             zip -j -q "dist/quota-pilot_${version}_${platform%-*}_${platform#*-}.zip" "$dir"/quota-pilot.*
           done
-          # The agents' CLI, downloaded as releases/latest/download/quota-pool.
+          # The agents' CLI, downloaded as releases/latest/download/quota-pool, and its Windows starter.
           cp scripts/quota-pool.sh dist/quota-pool
+          cp scripts/quota-pool.cmd dist/
           # The terminal command's archives; the plugin store takes only the zip of its own name.
           python3 scripts/build-client.py "$version" dist
           cd dist
-          sha256sum -- *.zip *.tar.gz quota-pool > checksums.txt
+          sha256sum -- *.zip *.tar.gz quota-pool quota-pool.cmd > checksums.txt
           cat checksums.txt
       - uses: actions/upload-artifact@v7
         if: github.ref_type != 'tag'

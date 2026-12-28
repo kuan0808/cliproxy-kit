@@ -1,0 +1,12 @@
+name: Windows compiler
+description: Puts llvm-mingw on PATH, with which scripts/build-plugin.sh builds the Windows libraries on Linux.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        curl -fsSLo "$RUNNER_TEMP/llvm-mingw.tar.xz" https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+        echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c
+        mkdir "$RUNNER_TEMP/llvm-mingw"
+        tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP/llvm-mingw" --strip-components 1
+        echo "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
