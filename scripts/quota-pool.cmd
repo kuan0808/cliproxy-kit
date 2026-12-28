@@ -5,8 +5,9 @@ setlocal
 set "KIT_BASH=%CLAUDE_CODE_GIT_BASH_PATH%"
 if defined KIT_BASH if exist "%KIT_BASH%" goto run
 set "KIT_BASH="
-rem git is in Git\cmd, or in Git\mingw64\bin from inside Git Bash. The bash in System32 is WSL's.
-for /f "delims=" %%G in ('where git 2^>nul') do (
+rem git is in Git\cmd, or in Git\mingw64\bin from inside Git Bash; from PATH alone, never from the
+rem folder this runs in. The bash in System32 is WSL's.
+for /f "delims=" %%G in ('%SystemRoot%\System32\where.exe $PATH:git 2^>nul') do (
   if not defined KIT_BASH if exist "%%~dpG..\bin\bash.exe" set "KIT_BASH=%%~dpG..\bin\bash.exe"
   if not defined KIT_BASH if exist "%%~dpG..\..\bin\bash.exe" set "KIT_BASH=%%~dpG..\..\bin\bash.exe"
 )

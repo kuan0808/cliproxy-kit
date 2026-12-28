@@ -9,12 +9,13 @@ set "KIT_TREE=%~dp0%KIT_VERSION%"
 :find
 set "KIT_PROGRAM=%KIT_TREE%\%~n0"
 if exist "%KIT_TREE%\bin\%~n0" set "KIT_PROGRAM=%KIT_TREE%\bin\%~n0"
-rem A python that only opens the Microsoft Store fails this, as one older than 3.9 does.
-for %%P in ("py -3" "python" "python3") do (
-  %%~P -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>nul && set "KIT_PYTHON=%%~P" && goto run
+rem From PATH alone, by its whole path: cmd would first run a python.exe of the folder it is in.
+rem A python that only opens the Microsoft Store fails the check, as one older than 3.9 does.
+for %%N in (py python python3) do for /f "delims=" %%P in ('%SystemRoot%\System32\where.exe $PATH:%%N 2^>nul') do (
+  "%%P" -c "import sys; sys.exit(sys.version_info < (3, 9))" >nul 2>nul && set "KIT_PYTHON=%%P" && goto run
 )
 echo %~n0 needs Python 3.9 or newer: https://www.python.org/downloads/windows/ >&2
 exit /b 3
 :run
 rem The goto that fails ends this file, so Ctrl+C asks no "Terminate batch job (Y/N)?".
-endlocal & goto :ended 2>nul || %KIT_PYTHON% "%KIT_PROGRAM%" %*
+endlocal & goto :ended 2>nul || "%KIT_PYTHON%" "%KIT_PROGRAM%" %*

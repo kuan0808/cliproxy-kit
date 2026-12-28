@@ -88,7 +88,7 @@ func toolCopy(t *testing.T, root string) (worktree, bare, clone string) {
 	}
 	os.WriteFile(filepath.Join(gitdir, "worktrees", "run-1", "commondir"), []byte("../..\n"), 0o600)
 	os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+filepath.Join(gitdir, "worktrees", "run-1")+"\n"), 0o600)
-	return worktree, strings.TrimSuffix(gitdir, ".git"), clone
+	return cleanPath(worktree), cleanPath(strings.TrimSuffix(gitdir, ".git")), cleanPath(clone) // as a band names them
 }
 
 // A repository known by its remote is shown by its remote's name, whichever of its folders, here

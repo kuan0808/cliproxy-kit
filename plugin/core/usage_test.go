@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	_ "time/tzdata" // Windows has no zone database of its own
 )
 
 const day = int64(24 * 3600 * 1000)

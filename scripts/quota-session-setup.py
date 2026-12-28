@@ -225,6 +225,15 @@ def version_of(link):
     return os.path.basename(t) if t else None
 
 
+def on_path(places, name):
+    """A program by its whole path from PATH. Python on Windows would look in the current folder first."""
+    path = places.env.get('PATH', '')
+    if not WINDOWS:
+        return shutil.which(name, path=path)
+    dirs = [d for d in path.split(os.pathsep) if os.path.isabs(d)]
+    return next(filter(os.path.isfile, (os.path.join(d, name + ext) for d in dirs for ext in ('.exe', '.cmd'))), None)
+
+
 def swap_link(link, to):
     """Point link at `to` in one step: a reader sees the old target or the new, never neither."""
     tmp = f'{link}.new-{os.getpid()}'
@@ -393,7 +402,7 @@ def path_note(places):
     if real(places.bin_dir) not in dirs:
         return (f'\n{places.show(places.bin_dir)} is not on your PATH: add export PATH="$HOME/.local/bin:$PATH" '
                 f'to ~/.zshrc or ~/.bashrc, and open a new terminal.')
-    found = shutil.which(NAME, path=places.env.get('PATH', ''))
+    found = on_path(places, NAME)
     if found and real(found) != real(places.link):
         return (f'\nAnother {NAME} comes first on your PATH: {places.show(found)}. Remove it, or put '
                 f'{places.show(places.bin_dir)} before its folder.')
@@ -501,7 +510,7 @@ def cut(text, m):
 
 def register(places):
     """Add [mcp_servers.quota-pilot] for the current version, checked by Codex itself."""
-    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    codex = on_path(places, 'codex')
     shown = places.show(places.codex_config)
     if not codex:
         return 'Codex is not on PATH, so no status line entry was added: install Codex, then run setup install --codex.', False
@@ -561,7 +570,7 @@ def unregister(places):
     before = read_config(places)
     block = owned_block(before)
     shown = places.show(places.codex_config)
-    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    codex = on_path(places, 'codex')
     if block is None:
         if SERVER not in (before or ''):
             return None, True
@@ -668,7 +677,7 @@ def doctor(places):
         lines.append(f'  link     none (setup install --link adds {places.show(places.link)})')
     text = read_config(places)
     block = owned_block(text)
-    codex = shutil.which('codex', path=places.env.get('PATH', ''))
+    codex = on_path(places, 'codex')
     if block:
         command = json.loads('"' + block.group(1) + '"')
         state = 'registered'

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +91,7 @@ func TestAKeptFileReadsBackWhatWasSaved(t *testing.T) {
 		t.Fatalf("the changes were written whole: %d bytes, then %d", whole, size(path))
 	}
 	for _, file := range []string{path, path + changesSuffix} {
-		if info, _ := os.Stat(file); info.Mode().Perm() != 0o600 {
+		if info, _ := os.Stat(file); runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 { // the folder's own list decides there
 			t.Errorf("%s has mode %v", filepath.Base(file), info.Mode().Perm())
 		}
 	}
@@ -220,10 +222,23 @@ func TestAFileDeletedMeanwhileIsWrittenWhole(t *testing.T) {
 // refuse has the disk turn down writes to a file or, for a folder, new files in it.
 func refuse(t *testing.T, paths ...string) (allow func()) {
 	t.Helper()
+	icacls := func(args ...string) error {
+		out, err := exec.Command("icacls", args...).CombinedOutput()
+		if err != nil {
+			t.Logf("icacls %v: %v: %s", args, err, out)
+		}
+		return err
+	}
+	const everyone = "*S-1-1-0"
 	was := map[string]os.FileMode{}
 	allow = func() {
 		for path, mode := range was {
-			_ = os.Chmod(path, mode)
+			if runtime.GOOS == "windows" {
+				_ = icacls(path, "/remove:d", everyone)
+			} else {
+				_ = os.Chmod(path, mode)
+			}
+			delete(was, path)
 		}
 	}
 	t.Cleanup(allow)
@@ -233,7 +248,12 @@ func refuse(t *testing.T, paths ...string) (allow func()) {
 			t.Fatal(err)
 		}
 		was[path] = info.Mode().Perm()
-		if err := os.Chmod(path, was[path]&^0o222); err != nil {
+		if runtime.GOOS == "windows" { // whose mode bits do not stop a new file in a folder
+			err = icacls(path, "/deny", everyone+":(WD,AD)")
+		} else {
+			err = os.Chmod(path, was[path]&^0o222)
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 	}

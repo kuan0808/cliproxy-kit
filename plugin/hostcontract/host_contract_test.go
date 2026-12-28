@@ -94,7 +94,7 @@ func waitForUsage(t *testing.T, session string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v := snap.Sessions[session]; v != nil && v.AuthID != "" && v.LastSeen.After(at) {
+		if v := snap.Sessions[session]; v != nil && v.AuthID != "" && !v.LastSeen.Before(at) { // a tick of the clock can be a millisecond
 			return
 		}
 		if time.Now().After(deadline) {

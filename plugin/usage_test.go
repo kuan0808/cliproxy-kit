@@ -106,6 +106,7 @@ func TestProjectsAreRepositories(t *testing.T) {
 	gitFile(module, "../../.git/modules/lib", "")
 	for cwd, want := range map[string]string{sub: main, tree: main, main: main, plain: plain, relative: main, bare: proj,
 		named: filepath.Join(root, "kit"), module: module} {
+		cwd, want = cleanPath(cwd), cleanPath(want)
 		if got, repo := gitRoot(cwd); got != want || repo != (cwd != plain) {
 			t.Errorf("gitRoot(%s) = %s %v, want %s", cwd, got, repo, want)
 		}
@@ -321,10 +322,7 @@ func TestLinesTheDiskRefusesComeBack(t *testing.T) {
 	state = core.New(newBootID(), nil)
 	defer func() { state = saved }()
 	dir := usageDir()
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Chmod(dir, 0o700)
+	allow := refuse(t, dir)
 	lines := []core.LogEntry{{T: 1}, {T: 2}}
 	if failed := appendLines(lines); len(failed) != 2 {
 		t.Fatalf("a refused write kept %d of 2 lines", len(failed))
@@ -334,7 +332,7 @@ func TestLinesTheDiskRefusesComeBack(t *testing.T) {
 	if got := state.Build().LastError; !strings.HasPrefix(got, "usage log write: ") {
 		t.Fatalf("after a refused write and a read that worked, the error = %q", got)
 	}
-	_ = os.Chmod(dir, 0o700)
+	allow()
 	if failed := appendLines(lines); len(failed) != 0 {
 		t.Fatalf("a write that went through returned %d lines", len(failed))
 	}

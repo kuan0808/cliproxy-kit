@@ -223,6 +223,7 @@ func TestNoKindOfClaudeRequestReachesAnAccountThatIsNotInUse(t *testing.T) {
 				if _, _, err := c.s.manager.ResetQuota(coreauth.WithSkipPersist(context.Background()), c.s.id(first)); err != nil {
 					t.Fatal(err)
 				}
+				time.Sleep(20 * time.Millisecond) // past the refusal's own tick of the clock, which is coarse on Windows
 			}
 		})
 	}

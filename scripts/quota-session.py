@@ -193,6 +193,14 @@ def repo_of(remote):
     return f'{host.lower()}/{name}' if host and name else ''
 
 
+def git_program():
+    """git; on Windows by its whole path from PATH, or a git.exe in the current folder would run."""
+    if not WINDOWS:
+        return 'git'
+    places = (os.path.join(d, 'git.exe') for d in os.environ.get('PATH', '').split(os.pathsep) if os.path.isabs(d))
+    return next(filter(os.path.isfile, places), None)
+
+
 def project_headers(env):
     """What QUOTA_SESSION_PROJECT=1 has a read tell of its session's project: the name of the git
     repository the current folder is in (a worktree's main repository, as the band names it) and its
@@ -200,9 +208,13 @@ def project_headers(env):
     if env.get('QUOTA_SESSION_PROJECT') != '1':
         return {}
 
+    program = git_program()
+    if not program:
+        return {}
+
     def git(*args):
         try:
-            r = subprocess.run(['git', *args], capture_output=True, encoding='utf-8', errors='replace', timeout=5,
+            r = subprocess.run([program, *args], capture_output=True, encoding='utf-8', errors='replace', timeout=5,
                                stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return ''
