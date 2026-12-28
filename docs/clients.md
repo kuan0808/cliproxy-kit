@@ -167,7 +167,7 @@ and `--help` offline. In Git Bash on Windows, type `quota-session.cmd`.
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.1 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
+Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.1 on, for Windows from 0.6.2 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
 p=darwin_arm64
@@ -189,7 +189,7 @@ $file = "quota-session_$p.tar.gz"
 curl.exe -fsSLO "$release/$file"
 curl.exe -fsSLO "$release/checksums.txt"
 $sum = (Get-FileHash $file).Hash
-if (Select-String -Quiet -SimpleMatch "$sum  $file" checksums.txt) {
+if (Select-String -Quiet "^$sum  $file$" checksums.txt) {
   tar.exe -xzf $file; .\quota-session\setup.cmd install --link
 } else { throw "$file does not match its checksum" }
 ```

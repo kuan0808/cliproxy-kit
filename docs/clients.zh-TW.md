@@ -102,7 +102,7 @@ quota-session cancel-preference --session claude:SESSION_ID
 <details>
 <summary>安裝指令</summary>
 
-請在空資料夾內操作。0.6.1 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
+請在空資料夾內操作。0.6.1 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔，Windows 的從 0.6.2 開始。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```sh
 p=darwin_arm64
@@ -124,7 +124,7 @@ $file = "quota-session_$p.tar.gz"
 curl.exe -fsSLO "$release/$file"
 curl.exe -fsSLO "$release/checksums.txt"
 $sum = (Get-FileHash $file).Hash
-if (Select-String -Quiet -SimpleMatch "$sum  $file" checksums.txt) {
+if (Select-String -Quiet "^$sum  $file$" checksums.txt) {
   tar.exe -xzf $file; .\quota-session\setup.cmd install --link
 } else { throw "$file does not match its checksum" }
 ```

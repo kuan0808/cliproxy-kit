@@ -88,7 +88,7 @@ export const POWERSHELL: typeof SHELL = {
     'curl.exe -fsSLO "$release/$file"',
     'curl.exe -fsSLO "$release/checksums.txt"',
     '$sum = (Get-FileHash $file).Hash',
-    'if (Select-String -Quiet -SimpleMatch "$sum  $file" checksums.txt) {',
+    'if (Select-String -Quiet "^$sum  $file$" checksums.txt) {',
     '  tar.exe -xzf $file; .\\quota-session\\setup.cmd install --link',
     '} else { throw "$file does not match its checksum" }',
   ].join('\n'),

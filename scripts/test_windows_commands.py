@@ -72,7 +72,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 URL = f'http://127.0.0.1:{server.server_address[1]}'
 GIT = os.path.dirname(shutil.which('git'))
 PYTHON = os.path.dirname(sys.executable)
-ENV = {k: v for k, v in os.environ.items() if not re.match(r'(?i)^(HOME|CODEX_|QUOTA_|ANTHROPIC_|XDG_|LANG|LC_|PYTHON|PY_|.*_PROXY$|PATH$)', k)}
+ENV = {k: v for k, v in os.environ.items() if not re.match(r'(?i)^(HOME|CODEX_|QUOTA_|ANTHROPIC_|XDG_|LANG|LC_|PYTHON|PY_|.*_PROXY$|PATH$|PSMODULEPATH$)', k)}
 ENV.update(USERPROFILE=HOME, LANG='en_US.UTF-8', QUOTA_POOL_URL=URL, QUOTA_POOL_KEY=KEY, PATH=os.pathsep.join(
     [os.path.join(HOME, '.local', 'bin'), os.path.join(HOME, 'tools'), PYTHON, GIT, SYSTEM32]))
 
@@ -137,8 +137,10 @@ ENV['CODEX_HOME'] = os.path.dirname(CONFIG)
 empty = os.path.join(HOME, 'Downloads', 'an empty folder')
 os.makedirs(empty)
 install = guide('install --link')
-code, said, err = powershell(install.replace('checksums.txt)', "'wrong.txt')"), cwd=empty)
-assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
+for wrong in (('$file).Hash', 'checksums.txt).Hash'), ('(Get-FileHash $file).Hash', "''")):  # another file's sum, and none
+    assert install.count(wrong[0]) == 1, install
+    code, said, err = powershell(install.replace(*wrong), cwd=empty)
+    assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
 code, said, err = powershell(install, cwd=empty)
 assert code == 0 and 'quota-session 0.0.1 · installed' in said, (code, said, err)
 code, said, err = powershell(guide('install --codex').strip())

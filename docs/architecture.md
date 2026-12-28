@@ -1414,19 +1414,26 @@ ambiguous window; else, over the counting accounts not `absent`, `enough` (a mea
 or above the floor), `short` (every one measured, or none in use as in schema 1) or `unmeasured`
 with `unread`. A stale, confirming or missing reading is never `short`.
 
-The command checks the answer with `python3 -I` before it prints it unchanged: strict JSON with
-duplicate keys refused and at most 4 MiB, `schema_version` the integer 2, the models, window and
-floor of the call, rows that point at listed accounts, and counts and a verdict that follow from the
-rows' own readings. It takes any `why_not`. It does not work a row's reading out again from the
-account's windows: a group of sign-ins combines several.
+The command checks the answer with `python3 -I` (or `python` or `py`, where that is Python 3) before
+it prints it unchanged: strict JSON with duplicate keys refused and at most 4 MiB, `schema_version`
+the integer 2, the models, window and floor of the call, rows that point at listed accounts, and
+counts and a verdict that follow from the rows' own readings. It takes any `why_not`. It does not
+work a row's reading out again from the account's windows: a group of sign-ins combines several.
 An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
-one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
+one that does not match the call with `POOL_RESPONSE_INVALID`, and no Python 3 with
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
 them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
 
+On Windows the one script runs in Git for Windows' bash, which Claude Code uses there too.
+[`quota-pool.cmd`](../scripts/quota-pool.cmd) beside it starts it from PowerShell and cmd: with
+`CLAUDE_CODE_GIT_BASH_PATH`, else the bash of the Git on `PATH`, else one in Git's usual folders,
+never one in the folder it runs in nor WSL's in System32. Without one it exits 3 with `NO_GIT_BASH`.
+
 ### Files
 
-All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so one proxy per user:
+All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so one proxy per user.
+Windows has no such mode: the files have the permissions of the user's folder, which let in that
+user, the administrators and the system.
 
 | File | What |
 | --- | --- |
@@ -2039,7 +2046,7 @@ and withholds the previous quota, predictions and warnings. It reads no hook, tr
 #### Installing the command
 
 The command and its status line ship apart from the proxy library, in the same release:
-`quota-session_<goos>_<goarch>.tar.gz` for the library's four platforms, listed in
+`quota-session_<goos>_<goarch>.tar.gz` for the library's six platforms, listed in
 `checksums.txt`. The plugin store takes only the zip of its own name and reads `checksums.txt` as a
 map, so the extra lines change nothing for it (`SelectReleaseAssets` and `ParseChecksums` in
 CLIProxyAPI's `internal/pluginstore`, 8.0.68 to 8.1.23). Each archive is a folder `quota-session/`
@@ -2081,6 +2088,13 @@ leaving the copy it runs. Codex failing to read the file once the table is out p
 It then removes the link if it is `setup`'s, the folder, and
 `~/.cache/cliproxy-kit/session-switched`, nothing else of `~/.cache/cliproxy-kit/`. Codex's own
 `/statusline` choice is Codex's and stays.
+
+On Windows, where a symlink needs a right most users lack, `current` and `previous` are text files
+that name their version. `setup.cmd` and `quota-session.cmd` in that folder are one small file,
+[`quota-session.cmd`](../scripts/quota-session.cmd), which starts the Python program it is named
+after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
+`python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
+name in `~\.local\bin` that calls it.
 
 ## The page
 
@@ -2546,7 +2560,8 @@ new session gets, ranked as a pick ranks them (an estimate: the host may also le
 that does not serve the model). The session and its model go with every read; its title, folder,
 root and remote only once that base URL has answered with a snapshot (a new base URL starts over),
 and the band reads the transcript for a title only then, so a gateway that is not quota-pilot never
-receives them.
+receives them. It reads the transcript with `sh`, and on a device without one (Windows) through
+Claude Code's own file reading.
 Resources are read-only routes, so a switch, route or back goes with the next read in
 `X-Band-Command`, and the snapshot that read returns acknowledges it; one not acknowledged within a
 minute, or across a proxy restart, says so. When `/band` gives nothing the band says why (a key the
@@ -2687,10 +2702,14 @@ about `#9c9a92`.
 
 ## What this release runs where
 
-The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and
-8.1.23 with synthetic accounts. The plugin tests build against the pinned SDK and run the
-same library with the newest tested host. [Manual routes](../scripts/test_manual_routes.py)
-exercise the band alert, dynamic menu and **Back to requested model**.
+The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23
+with synthetic accounts. The plugin tests build against the pinned SDK and run the same library with
+the newest tested host. The CI job `released-proxy` starts a released 8.1.40 on Linux, macOS and
+Windows (amd64 and arm64) with made-up accounts: its store installs the library, the page opens,
+requests are routed, and an update and the way back happen during a request
+([`test_released_proxy.py`](../scripts/test_released_proxy.py)). [Manual
+routes](../scripts/test_manual_routes.py) exercise the band alert, dynamic menu and **Back to
+requested model**.
 
 Automatic replacement needs an authenticated caller scope on the native main turn.
 An automatic payer additionally needs the request and account pick to be joined.
@@ -2722,7 +2741,8 @@ the quota headers, the usage endpoint's `limits` and the profile's plan name aga
   loaded again only when the proxy restarts. A store install or update writes the library under a
   name with its version and moves the store's record (`plugins.configs.<id>.store.version`) to it,
   and the proxy loads that library at once, retiring the one it ran (checked on 8.0.15 and 8.0.69);
-  at start it deletes the libraries of versions the record does not name.
+  at start it deletes the libraries of versions the record does not name. On Windows it loads a copy, so
+  the installed file is never in use (8.1.40).
 - A plugin declares the plugin schema of the CLIProxyAPI it is built against, and a proxy refuses
   a newer one than its own (`plugin schema version 10 is not supported` in its log): quota-pilot
   built against 8.0.69 declares 10, which CLIProxyAPI 8.0.49 and later accept and 8.0.48 and older
