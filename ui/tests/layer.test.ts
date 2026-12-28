@@ -546,6 +546,48 @@ test('on a phone the layer stands on the keyboard, and goes back down with it', 
   }
 });
 
+test('with little room above the keyboard the head scrolls too, and the field is brought in', async () => {
+  const root = document.documentElement;
+  const { innerHeight: tall } = window;
+  root.setAttribute('data-mobile', '');
+  root.style.setProperty('--page-pad-top', '90px');
+  const view = seen(tall);
+  try {
+    await open('menu');
+    const field = layer().querySelector('input')!;
+    const whole = () => layer().hasAttribute('data-short');
+    const brought: boolean[] = [];
+    field.scrollIntoView = () => void brought.push(whole());
+    await page.run(() => field.focus());
+    await view.change('resize', { height: tall - 300 });
+    expect([whole(), brought]).toEqual([false, [false]]);
+    // Held sideways: 375 px, less 100 for the panel's buttons and 215 for the keyboard.
+    window.innerHeight = 375;
+    await view.change('resize', { height: 160 });
+    expect([covered(), whole(), brought]).toEqual(['215px', true, [false, true]]);
+    await view.change('resize', { height: 375 });
+    expect([covered(), whole()]).toEqual(['0px', false]);
+  } finally {
+    window.innerHeight = tall;
+    root.style.removeProperty('--page-pad-top');
+    view.restore();
+  }
+});
+
+test('an open layer stops following the keyboard when the page goes away', async () => {
+  document.documentElement.setAttribute('data-mobile', '');
+  const view = seen(innerHeight);
+  try {
+    await open('sheet');
+    await page.run(() => void window.dispatchEvent(new Event('pagehide')));
+    await view.change('resize', { height: innerHeight - 300 });
+    await view.change('scroll', {});
+    expect(covered()).toBe('0px');
+  } finally {
+    view.restore();
+  }
+});
+
 test('a browser bar, a page that is zoomed in and a wide window do not lift the layer', async () => {
   const view = seen(innerHeight);
   try {

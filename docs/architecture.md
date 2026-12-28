@@ -2095,6 +2095,8 @@ on a tablet, gets the same in Settings, the tabs, the search, **Refresh**, and t
 and links to Settings (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)). On a
 phone a menu or a panel stands on the on-screen keyboard, whose height the page reads from the panel's
 window (`keyboardCover` in [`host.ts`](../ui/src/host.ts)): Safari itself leaves it behind the keyboard.
+Its head stays while its content scrolls; with less than 200 px left above the keyboard, as on a phone
+held sideways, the head scrolls away with the content, so that the field in use stays in view.
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
 accounts in use need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that

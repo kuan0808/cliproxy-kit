@@ -52,6 +52,7 @@ export type LayerProps = LayerBase &
   );
 
 const GAP = 8;
+const ROOM_FOR_A_FIXED_HEAD = 200;
 const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select, [tabindex]';
 const PRESSABLE = 'button:not(:disabled), a[href]';
 
@@ -180,12 +181,20 @@ export function Layer(props: LayerProps) {
       const by = phone() ? keyboardCover() : 0;
       if (by === (parseFloat(el.style.getPropertyValue('--covered')) || 0)) return;
       el.style.setProperty('--covered', `${by}px`);
+      const room = innerHeight - headOf() - by;
+      el.toggleAttribute('data-short', by > 0 && room < ROOM_FOR_A_FIXED_HEAD);
       if (by && el.contains(document.activeElement)) {
         document.activeElement!.scrollIntoView({ block: 'nearest' });
       }
     };
-    keyboardView()?.addEventListener('resize', keyboard, { signal });
-    keyboardView()?.addEventListener('scroll', keyboard, { signal });
+    const view = keyboardView();
+    view?.addEventListener('resize', keyboard, { signal });
+    view?.addEventListener('scroll', keyboard, { signal });
+    const left = () => {
+      view?.removeEventListener('resize', keyboard);
+      view?.removeEventListener('scroll', keyboard);
+    };
+    window.addEventListener('pagehide', left, { once: true, signal });
     // A menu beside something does not outlive the place it belongs to. A scroll does not bubble.
     const width = innerWidth;
     const height = innerHeight;

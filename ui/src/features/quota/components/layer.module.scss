@@ -372,6 +372,23 @@
     > .inner > .body {
       padding: 0 20px calc(20px + env(safe-area-inset-bottom));
     }
+
+    &[data-short] {
+      overflow: hidden auto;
+      overscroll-behavior: contain;
+
+      > .inner {
+        max-height: none;
+      }
+
+      > .inner > .top {
+        touch-action: pan-y;
+      }
+
+      > .inner > .body {
+        overflow: visible;
+      }
+    }
   }
 
   .layer[data-kind='menu'] > .inner > .body {
