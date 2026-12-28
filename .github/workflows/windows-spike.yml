@@ -112,3 +112,40 @@ jobs:
         if: always()
       - run: python scripts/test_quota_statusline.py
         if: always()
+      - run: python scripts/test_install_plugin.py
+        if: always()
+      - run: python scripts/test_connect_claude_code.py
+        if: always()
+      - run: python scripts/test_quota_session.py
+        if: always()
+  band:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: irm https://claude.ai/install.ps1 | iex
+      - run: |
+          $env:PATH = "$env:USERPROFILE\.local\bin;$env:PATH"
+          claude --version
+          claude plugin validate mod
+          claude plugin test mod
+  source:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache-dependency-path: plugin/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ui/package.json
+      - run: bun install --frozen-lockfile && bun run verify
+        working-directory: ui
+      - run: scripts/build-plugin.sh 0.0.3 && ls -l dist/windows-amd64
+      - run: test -z "$(gofmt -l .)" && go vet ./... && go test ./...
+        working-directory: plugin

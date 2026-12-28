@@ -17,6 +17,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import unix_shell
+from unix_shell import BASH, WINDOWS
+
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quota-pool.sh')
 KEY = 'made-up-pool-key-' + 'Q' * 12
 OTHER = 'made-up-other-key-' + 'W' * 12
@@ -24,13 +27,6 @@ DOC = '{"schema_version":1,"models":[]}\n'
 POOL = '/v0/resource/plugins/quota-pilot/pool'
 POOL_V2 = POOL + '-v2'
 SESSION = '/v0/resource/plugins/quota-pilot/session'
-
-# On Windows the script runs in the bash of Git for Windows; a plain bash can be WSL's there. The one
-# in usr\\bin leaves PATH as it is, with the curl below first.
-WINDOWS = os.name == 'nt'
-GIT_TOOLS = os.path.join(os.path.dirname(os.path.dirname(shutil.which('git'))), 'usr', 'bin') if WINDOWS else ''
-BASH = os.path.join(GIT_TOOLS, 'bash.exe') if WINDOWS else shutil.which('bash')
-SYSTEM = {k: os.environ[k] for k in ('SYSTEMROOT', 'TEMP', 'PATHEXT') if WINDOWS and k in os.environ}
 
 seen = []  # (path, raw query, Authorization) of each request the stub got
 named = []  # (X-Quota-Session, X-Quota-Session-Command) of each request the stub got
@@ -63,13 +59,12 @@ home = os.path.join(tmp, 'home')
 os.makedirs(home)
 # A curl that notes its arguments, one per line, then runs the real one; with CURL_STOP set it stops
 # there, as a curl that could not connect does.
-real_curl = shutil.which('curl').replace('\\', '/')
+real_curl = unix_shell.spelled(shutil.which('curl'))
 bin_dir = os.path.join(tmp, 'bin')
 os.makedirs(bin_dir)
-argv_log = os.path.join(tmp, 'curl-argv').replace('\\', '/')
-with open(os.path.join(bin_dir, 'curl'), 'w', newline='\n') as f:
-    f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{argv_log}"\n[ -z "${{CURL_STOP:-}}" ] || exit 7\nexec "{real_curl}" "$@"\n')
-os.chmod(os.path.join(bin_dir, 'curl'), stat.S_IRWXU)
+argv_log = unix_shell.spelled(os.path.join(tmp, 'curl-argv'))
+unix_shell.script(os.path.join(bin_dir, 'curl'),
+                  f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{argv_log}"\n[ -z "${{CURL_STOP:-}}" ] || exit 7\nexec "{real_curl}" "$@"\n')
 
 
 def run(*args, env=None, shell=(BASH,), path=None):
@@ -78,7 +73,7 @@ def run(*args, env=None, shell=(BASH,), path=None):
     named.clear()
     if os.path.exists(argv_log):
         os.remove(argv_log)
-    full = {'PATH': path or os.pathsep.join(filter(None, (bin_dir, GIT_TOOLS, os.environ['PATH']))), 'HOME': home, **SYSTEM}
+    full = {'PATH': path or unix_shell.path(bin_dir), 'HOME': home, **unix_shell.SYSTEM}
     full.update(env or {})
     p = subprocess.run([*shell, SCRIPT, *args], env=full, capture_output=True, timeout=30)
     argv = open(argv_log).read() if os.path.exists(argv_log) else ''

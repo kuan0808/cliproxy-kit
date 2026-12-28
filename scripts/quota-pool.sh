@@ -108,7 +108,10 @@ fail() {
   exit 3
 }
 
+# Byte by byte: Git Bash reads a LANG without .UTF-8 (ru_RU) as an older charset, in which parts of
+# these letters are control characters.
 json() {
+  local LC_ALL=C
   local s=${1//[[:cntrl:]]/}
   s=${s//\\/\\\\}
   printf '"%s"' "${s//\"/\\\"}"

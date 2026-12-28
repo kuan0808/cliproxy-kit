@@ -286,7 +286,7 @@ def is_private():
     for p in paths:
         saved = os.path.join(WORK, 'acl.txt')
         subprocess.run(['icacls', p, '/save', saved], check=True, capture_output=True)
-        with open(saved, encoding='utf-16') as f:
+        with open(saved, encoding='utf-16-le') as f:
             acl = f.read()
         # Everyone, Authenticated Users, Users
         out += [(p, acl) for who in (';;;WD)', ';;;AU)', ';;;BU)') if who in acl]

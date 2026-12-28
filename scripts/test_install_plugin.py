@@ -8,21 +8,23 @@ note what they were asked. The build is a stand-in file; the real build is the p
 import json
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import unix_shell
+
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'install-plugin.sh')
 KEY = 'made-up-management-key-' + 'M' * 12
+LIBRARY = 'quota-pilot.dll' if unix_shell.WINDOWS else 'quota-pilot.dylib'
 
 tmp = tempfile.mkdtemp()
 home = os.path.join(tmp, 'home')
 os.makedirs(home)
 plugins = os.path.join(tmp, 'plugins')
-stamp_file = os.path.join(tmp, 'stamp')
-calls = os.path.join(tmp, 'calls')  # what the stand-ins were asked, one line each
+stamp_file = unix_shell.spelled(os.path.join(tmp, 'stamp'))
+calls = unix_shell.spelled(os.path.join(tmp, 'calls'))  # what the stand-ins were asked, one line each
 
 seen = []  # (method, path, Authorization) of each management request
 store = {}  # the plugin store's record of quota-pilot in the proxy's config, when it has one
@@ -44,7 +46,7 @@ class Management(BaseHTTPRequestHandler):
         else:
             stamp = open(stamp_file).read() if os.path.exists(stamp_file) else ''
             self.answer({'plugins': [{'id': 'quota-pilot', 'metadata': {'version': stamp}, 'effective_enabled': True,
-                                      'path': os.path.join(plugins, 'quota-pilot.dylib')}]})
+                                      'path': os.path.join(plugins, LIBRARY)}]})
 
     def do_PATCH(self):
         self.rfile.read(int(self.headers.get('Content-Length') or 0))
@@ -88,7 +90,7 @@ stubs = {
     'bun': 'exit 0',
     'gofmt': 'exit 0',
     'go': f'''case $1 in
-  env) [ "$2" = GOOS ] && echo darwin || echo arm64 ;;
+  env) [ "$2" = GOOS ] && echo {'windows' if unix_shell.WINDOWS else 'darwin'} || echo arm64 ;;
   build)
     for arg; do case $prev in -o) out=$arg ;; -ldflags) stamp=${{arg##*=}} ;; esac; prev=$arg; done
     printf 'library' > "$out" && printf '%s' "$stamp" > "{stamp_file}" ;;
@@ -99,13 +101,10 @@ esac''',
 [ "$1" != list ] || printf 'PID\\tStatus\\tLabel\\n%s\\t0\\tsh.brew.cliproxyapi\\n' "${{LAUNCHCTL_PID:-4242}}" ''',
     'brew': f'printf "brew %s\\n" "$*" >> "{calls}"',
     'systemctl': f'printf "systemctl %s\\n" "$*" >> "{calls}"; exit 3',
-    'uname': 'echo Darwin',
+    'uname': 'echo ' + ('MINGW64_NT-10.0-26100' if unix_shell.WINDOWS else 'Darwin'),
 }
 for name, body in stubs.items():
-    path = os.path.join(bin_dir, name)
-    with open(path, 'w') as f:
-        f.write('#!/bin/sh\n' + body + '\n')
-    os.chmod(path, stat.S_IRWXU)
+    unix_shell.script(os.path.join(bin_dir, name), '#!/bin/sh\n' + body + '\n')
 
 
 def run(*args, env=None):
@@ -115,15 +114,15 @@ def run(*args, env=None):
     for path in (calls, stamp_file):
         if os.path.exists(path):
             os.remove(path)
-    full = {'PATH': bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home, 'CPA_URL': url,
+    full = {'PATH': unix_shell.path(bin_dir), **unix_shell.SYSTEM, 'HOME': home, 'CPA_URL': url,
             'CPA_MANAGEMENT_KEY': KEY, 'CPA_PLUGINS_DIR': plugins}
     full.update(env or {})
-    p = subprocess.run(['bash', SCRIPT, *args], env=full, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+    p = subprocess.run([unix_shell.BASH, SCRIPT, *args], env=full, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
     asked = open(calls).read() if os.path.exists(calls) else ''
     return p.returncode, p.stdout.decode(), p.stderr.decode(), asked
 
 
-restarted = os.path.join(tmp, 'restarted')
+restarted = unix_shell.spelled(os.path.join(tmp, 'restarted'))
 restart = {'CPA_RESTART_CMD': f'printf restarted > "{restarted}"'}
 
 
@@ -137,10 +136,10 @@ def restarts():
 patched = ('PATCH', '/v8/management/config', 'Bearer ' + KEY)
 
 # A copy that fails stops the install: the plugin is not enabled and the proxy not restarted.
-os.makedirs(plugins)
-os.chmod(plugins, stat.S_IRUSR | stat.S_IXUSR)
+in_the_way = os.path.join(plugins, '.quota-pilot.tmp', LIBRARY)
+os.makedirs(in_the_way)
 status, out, err, asked = run('--yes', env=restart)
-os.chmod(plugins, stat.S_IRWXU)
+shutil.rmtree(os.path.dirname(in_the_way))
 assert status != 0 and 'Could not install' in err and 'Installed' not in out, (status, out, err)
 assert patched not in seen and not restarts() and asked == '', (seen, asked)
 
@@ -162,16 +161,26 @@ assert 'Restart CLIProxyAPI' in out and '--yes' in out, out
 status, out, err, asked = run('--yes', env={'CPA_RESTART_CMD': 'exit 3'})
 assert status != 0 and 'restart' in err.lower(), (status, out, err)
 
-# A Homebrew service is restarted in place by launchctl: brew services restart writes its launch
-# file anew.
-status, out, err, asked = run('--yes')
-uid = os.getuid()
-assert status == 0 and f'launchctl kickstart -k gui/{uid}/sh.brew.cliproxyapi' in asked, (status, out, err, asked)
-assert 'brew ' not in asked, asked
+if unix_shell.WINDOWS:
+    # No service of Homebrew or systemd there: it says to restart the proxy.
+    status, out, err, asked = run('--yes')
+    assert status == 0 and 'Restart CLIProxyAPI now' in out and asked == '', (status, out, err, asked)
+else:
+    # A Homebrew service is restarted in place by launchctl: brew services restart writes its launch
+    # file anew.
+    status, out, err, asked = run('--yes')
+    uid = os.getuid()
+    assert status == 0 and f'launchctl kickstart -k gui/{uid}/sh.brew.cliproxyapi' in asked, (status, out, err, asked)
+    assert 'brew ' not in asked, asked
 
-# A Homebrew service launchd holds but that is not running is not started.
-status, out, err, asked = run('--yes', env={'LAUNCHCTL_PID': '-'})
-assert status == 0 and 'kickstart' not in asked and 'Restart CLIProxyAPI now' in out, (status, out, err, asked)
+    # A Homebrew service launchd holds but that is not running is not started.
+    status, out, err, asked = run('--yes', env={'LAUNCHCTL_PID': '-'})
+    assert status == 0 and 'kickstart' not in asked and 'Restart CLIProxyAPI now' in out, (status, out, err, asked)
+
+# Without CPA_PLUGINS_DIR it installs where the proxy's config says, C:\... on Windows.
+shutil.rmtree(plugins)
+status, out, err, asked = run('--yes', env={**restart, 'CPA_PLUGINS_DIR': ''})
+assert status == 0 and restarts() and os.path.exists(os.path.join(plugins, LIBRARY)), (status, out, err)
 
 # A .curlrc that prints headers or writes a trace is not read: the key shows nowhere.
 trace = os.path.join(tmp, 'trace.txt')
