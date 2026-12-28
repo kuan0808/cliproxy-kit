@@ -59,7 +59,18 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/rel
 npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
-需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和用戶端金鑰，完成[步驟 3](../README.zh-TW.md#快速開始) 的 Claude Code 對話已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`，指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.6.1 以上。
+在 Windows 上，請先安裝 [Git for Windows](https://git-scm.com/downloads/win)，再到 PowerShell 執行下面幾行。第二個檔案會在 Git Bash 裡啟動第一個：
+
+```powershell
+$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+$bin = "$HOME\.local\bin"
+New-Item -ItemType Directory -Force $bin | Out-Null
+curl.exe -fsSL "$release/quota-pool" -o "$bin\quota-pool"
+curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\quota-pool.cmd"
+$env:Path = "$bin;$env:Path"
+```
+
+需要 quota-pilot 0.2.1 以上、`bash` 和 `curl`，而且 `~/.local/bin` 要在 `PATH` 裡。它從 `ANTHROPIC_BASE_URL` 和 `ANTHROPIC_AUTH_TOKEN` 取得 proxy 和用戶端金鑰，完成[步驟 3](../README.zh-TW.md#快速開始) 的 Claude Code 對話已經有這兩個；其他地方（例如 Codex）請設定 `QUOTA_POOL_URL` 和 `QUOTA_POOL_KEY`。其餘說明見 `quota-pool --help`。Schema 2 另外需要 `python3`（Windows 上 `python` 或 `py` 也可以），指令會先用它檢查回應再印出。Schema 2 和 `--session` 都需要 quota-pilot 0.6.1 以上。
 
 </details>
 
@@ -91,7 +102,7 @@ quota-session cancel-preference --session claude:SESSION_ID
 <details>
 <summary>安裝指令</summary>
 
-請在空資料夾內操作。0.6.1 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
+請在空資料夾內操作。0.6.1 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔，Windows 的從 0.6.2 開始。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```sh
 p=darwin_arm64
@@ -104,9 +115,23 @@ curl -fsSLo "$file" "$release/download/$file" &&
   tar -xzf "$file" && quota-session/setup install --link
 ```
 
-需要 Python 3.9 以上的 `python3`。`setup` 會先用封存檔的 manifest 檢查每個檔案，把這個版本放進 `~/.local/share/cliproxy-kit/quota-session/`（`$XDG_DATA_HOME` 是絕對路徑時放在它底下），再把 `~/.local/bin/quota-session` 連到它。不加 `--link` 就不會放進 `PATH`：用 `setup` 印出的路徑執行。`setup` 不會取代不是它加的 `quota-session`；`~/.local/bin` 不在 `PATH` 裡，或 `PATH` 上有另一個 `quota-session` 排在前面時會告訴你。它不會連 proxy，也不會寫入任何金鑰。
+在 Windows 上，請在 PowerShell 執行。處理器是 ARM 的電腦把 `$p` 換成 `windows_arm64`：
 
-裝好之後，`setup` 在 `~/.local/share/cliproxy-kit/quota-session/current/setup`：
+```powershell
+$p = 'windows_amd64'
+$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+$file = "quota-session_$p.tar.gz"
+curl.exe -fsSLO "$release/$file"
+curl.exe -fsSLO "$release/checksums.txt"
+$sum = (Get-FileHash $file).Hash
+if (Select-String -Quiet "^$sum  $file$" checksums.txt) {
+  tar.exe -xzf $file; .\quota-session\setup.cmd install --link
+} else { throw "$file does not match its checksum" }
+```
+
+需要 Python 3.9 以上的 `python3`（Windows 上 `python` 或 `py` 也可以）。`setup` 會先用封存檔的 manifest 檢查每個檔案，把這個版本放進 `~/.local/share/cliproxy-kit/quota-session/`（`$XDG_DATA_HOME` 是絕對路徑時放在它底下），再把 `~/.local/bin/quota-session` 連到它。不加 `--link` 就不會放進 `PATH`：用 `setup` 印出的路徑執行。`setup` 不會取代不是它加的 `quota-session`；`~/.local/bin` 不在 `PATH` 裡，或 `PATH` 上有另一個 `quota-session` 排在前面時會告訴你。它不會連 proxy，也不會寫入任何金鑰。
+
+裝好之後，`setup` 在 `~/.local/share/cliproxy-kit/quota-session/current/setup`，Windows 上則是 `~\.local\share\cliproxy-kit\quota-session\setup.cmd`：
 
 | 要做的事 | 執行 |
 | --- | --- |
@@ -114,7 +139,7 @@ curl -fsSLo "$file" "$release/download/$file" &&
 | 退回 | `setup rollback` 改回上一個版本。要更舊的版本，從 `releases/download/v<版本>/` 下載它的封存檔，執行裡面的 `setup install`。 |
 | 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。使用 Codex 時，接著用 `show` 確認對話的即時讀數。 |
 | 移除 | `setup remove`：連結和狀態列的設定只要還是它加的就拿掉，再刪掉它的資料夾。加 `--link` 或 `--codex` 只移除那一項。你改過、但仍執行這份程式的設定會讓資料夾留著：先用 `codex mcp remove quota-pilot` 拿掉它。 |
-| 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。 |
+| 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。Windows 上請在 PowerShell 執行 `[Environment]::SetEnvironmentVariable('Path', "$HOME\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`，再開一個新的 PowerShell。 |
 
 在 clone 下來的專案裡，`python3 scripts/quota-session.py` 是同一個指令。
 
@@ -148,6 +173,12 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
 
    ```sh
    "${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" install --codex
+   ```
+
+   Windows 上：
+
+   ```powershell
+   & "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" install --codex
    ```
 
    它會在 `~/.codex/config.toml`（有設定 `$CODEX_HOME` 時放在它底下）加入這段設定，指向安裝好的路徑，其他每一行都不動，再請 Codex 讀回來確認：

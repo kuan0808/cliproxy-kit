@@ -18,6 +18,9 @@ python3 scripts/test_install_plugin.py
 python3 scripts/test_connect_claude_code.py
 ```
 
+- 在 Windows 的 Git Bash 執行 `python scripts/test_windows_commands.py`，會在 PowerShell、cmd 和真正的主控台檢查各個指令（需要 `pip install pywinpty`）。除了 `test_quota_session.py`、`test_quota_session_setup.py`、`test_manual_routes.py` 和 `test_client_gate.py`，其他測試在 Windows 上也能執行。
+- `scripts/test_released_proxy.py` 會啟動真正的 CLIProxyAPI 正式版，所以只在 CI 執行（[ci.yml](../.github/workflows/ci.yml)），涵蓋 Linux、macOS 和 Windows。
+- `PATH` 裡有 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 時，在 Linux 或 macOS 用 `GOOS=windows scripts/build-plugin.sh <版本> <amd64 或 arm64>` 就能建置 Windows 的程式庫。
 - `scripts/install-plugin.sh` 會[安裝本機建置的版本](install.zh-TW.md#外掛)。
 - `python3 scripts/build-client.py <版本>` 會把終端機指令的封存檔建置到 `dist/`。
 - `git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。

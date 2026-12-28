@@ -32,6 +32,7 @@ from the floor verdict and never enforces a stop.
      "Unmeasured: this shell has no connection to the proxy. Ask the same question in a Claude Code
      session that uses it." Stop there. Do not look for an address or a key, and do not answer from
      one account's own usage.
+   - `NO_GIT_BASH`: this Windows computer has no Git for Windows, which the command runs in. Say so.
    - `PROXY_UNREACHABLE`: run `printenv CODEX_SANDBOX_NETWORK_DISABLED` before you say why. If it
      prints a value and the command has not already run outside Codex's sandbox, the sandbox blocked
      the network, so this does not show that the proxy is down. Say that, and ask to run the same
@@ -68,7 +69,7 @@ or above the floor can establish `enough`. If validation fails, say “No valid 
 The call above judges the week only. To decide on another window, ask for it by name:
 `quota-pool --schema-version 2 --model 'gpt-6.3-astra' --window 30d --floor 25`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
 with `@family` for a model's own week (`7d@fable`) or `day@pacific` for a Los Angeles calendar day. Without `--window` the call lists each model's
-`windows` and gives no verdict. It needs `python3`.
+`windows` and gives no verdict. It needs `python3` (on Windows also `python` or `py`).
 
 1. Exit 0 prints a schema 2 document that answers this call: `schema_version` is 2, and each
    model has `windows` (the names its accounts hold), `window_status` and `verdict`.

@@ -141,7 +141,7 @@ Claude Code 的**額度列**主要有三個按鈕：
 
 ## 快速開始
 
-需要在 macOS 或 Linux 上執行 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，並登入你的帳號；還需要 [Claude Code](https://code.claude.com) 2.1.287 以上。目前是預覽版，1.0 之前設定和資料檔都可能變動。
+需要 [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上並登入你的帳號，以及 [Claude Code](https://code.claude.com) 2.1.287 以上。macOS、Linux 和 [Windows](docs/install.zh-TW.md#在-windows-上) 都可以用。目前是預覽版，1.0 之前設定和資料檔都可能變動。
 
 > [!WARNING]
 > 到面板確認正在執行的 CLIProxyAPI 版本。千萬不要為了查版本啟動 `cliproxyapi` 執行檔：第二個行程會刪掉執行中 proxy 外掛資料夾裡的舊版外掛程式庫。
@@ -170,6 +170,8 @@ plugins:
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/scripts/connect-claude-code.sh)
 ```
+
+在 Windows 上，請先執行 `winget install jqlang.jq`，再到 [Git Bash](https://git-scm.com/downloads/win) 執行這一行。
 
 它會請你輸入一把 proxy 的用戶端金鑰，再讓 Claude Code 改走 proxy。開始新對話，額度列就會顯示你的帳號。
 

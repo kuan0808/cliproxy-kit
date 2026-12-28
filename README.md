@@ -150,9 +150,9 @@ the band asks you.
 
 ## Quick start
 
-You need [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66+ on macOS or Linux with
-your accounts signed in, and [Claude Code](https://code.claude.com) 2.1.287+. This is a preview:
-settings and data files may change before 1.0.
+You need [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66+ with your accounts signed
+in, and [Claude Code](https://code.claude.com) 2.1.287+, on macOS, Linux or
+[Windows](docs/install.md#on-windows). This is a preview: settings and data files may change before 1.0.
 
 > [!WARNING]
 > Check the running CLIProxyAPI version in its panel. Never start the `cliproxyapi` binary to check
@@ -183,6 +183,8 @@ under **Plugins**.
 ```sh
 bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/scripts/connect-claude-code.sh)
 ```
+
+On Windows, run it in [Git Bash](https://git-scm.com/downloads/win), after `winget install jqlang.jq`.
 
 It asks for one of the proxy's client keys and points Claude Code at the proxy. Start a new session:
 the band shows your account.

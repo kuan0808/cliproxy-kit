@@ -90,11 +90,23 @@ mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/rel
 npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
+On Windows, in PowerShell, with [Git for Windows](https://git-scm.com/downloads/win) installed. The
+second file starts the first in its Git Bash:
+
+```powershell
+$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+$bin = "$HOME\.local\bin"
+New-Item -ItemType Directory -Force $bin | Out-Null
+curl.exe -fsSL "$release/quota-pool" -o "$bin\quota-pool"
+curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\quota-pool.cmd"
+$env:Path = "$bin;$env:Path"
+```
+
 It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
 takes the proxy and its client key from `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, which a
 Claude Code session has after [step 3](../README.md#quick-start); anywhere else, such as Codex, set `QUOTA_POOL_URL` and
-`QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3`, which checks
-the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.6.1 or later.
+`QUOTA_POOL_KEY`. `quota-pool --help` says the rest. Schema 2 also needs `python3` (on Windows also `python` or
+`py`), which checks the answer before the command prints it. Schema 2 and `--session` need quota-pilot 0.6.1 or later.
 
 </details>
 
@@ -150,12 +162,12 @@ The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a prox
 `No linked reply yet` shows until another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
 and never runs in `statusline`. Exit 1 means a cancelled or refused command, 2 a usage error or missing terminal,
 3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
-and `--help` offline.
+and `--help` offline. In Git Bash on Windows, type `quota-session.cmd`.
 
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.1 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
+Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.1 on, for Windows from 0.6.2 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
 p=darwin_arm64
@@ -168,14 +180,29 @@ curl -fsSLo "$file" "$release/download/$file" &&
   tar -xzf "$file" && quota-session/setup install --link
 ```
 
-It needs Python 3.9 or newer as `python3`. `setup` checks each file against the archive's manifest,
+On Windows, in PowerShell. Set `$p` to `windows_arm64` on a computer with an ARM processor:
+
+```powershell
+$p = 'windows_amd64'
+$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+$file = "quota-session_$p.tar.gz"
+curl.exe -fsSLO "$release/$file"
+curl.exe -fsSLO "$release/checksums.txt"
+$sum = (Get-FileHash $file).Hash
+if (Select-String -Quiet "^$sum  $file$" checksums.txt) {
+  tar.exe -xzf $file; .\quota-session\setup.cmd install --link
+} else { throw "$file does not match its checksum" }
+```
+
+It needs Python 3.9 or newer as `python3` (on Windows also `python` or `py`). `setup` checks each file against the archive's manifest,
 puts the version in `~/.local/share/cliproxy-kit/quota-session/` (under `$XDG_DATA_HOME` when absolute)
 and links `~/.local/bin/quota-session` to it. Without `--link` nothing goes on your `PATH`: run the
 command by the path `setup` prints. `setup` never replaces a `quota-session` it did not add, says
 when `~/.local/bin` is not on your `PATH` or another `quota-session` comes first, asks the proxy
 nothing and writes no key.
 
-Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
+Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`, and on Windows
+`~\.local\share\cliproxy-kit\quota-session\setup.cmd`:
 
 | To | Run |
 | --- | --- |
@@ -183,7 +210,7 @@ Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`:
 | Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
 | Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. For Codex, then run `show` to check the live thread. |
 | Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. An entry you changed that still runs this copy keeps the folder: take it out first with `codex mcp remove quota-pilot`. |
-| Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. |
+| Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. On Windows run `[Environment]::SetEnvironmentVariable('Path', "$HOME\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')` in PowerShell and open a new one. |
 
 From a clone, `python3 scripts/quota-session.py` runs the same command.
 
@@ -233,6 +260,12 @@ on the other account. If the account runs out during a turn, that turn fails. Se
 
    ```sh
    "${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" install --codex
+   ```
+
+   On Windows:
+
+   ```powershell
+   & "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" install --codex
    ```
 
    It adds this table to `~/.codex/config.toml` (under `$CODEX_HOME` when set), at the installed

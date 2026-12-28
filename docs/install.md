@@ -2,15 +2,17 @@
 
 [README](../README.md) · [繁體中文](install.zh-TW.md)
 
-[What you need](#what-you-need) · [The plugin](#the-plugin) · [The band](#the-band) · [Claude Code by hand](#claude-code-by-hand)
+[What you need](#what-you-need) · [The plugin](#the-plugin) · [The band](#the-band) ·
+[On Windows](#on-windows) · [Claude Code by hand](#claude-code-by-hand)
 
 The [quick start](../README.md#quick-start) is the short way. This page has the other ways, and what
 each step changes.
 
 ## What you need
 
-- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 or later on macOS or Linux, with
-  your accounts signed in. quota-pilot is checked on 8.0.66, 8.0.69 and 8.1.23.
+- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 or later on macOS, Linux or
+  Windows, with your accounts signed in. quota-pilot is checked on 8.0.66, 8.0.69 and 8.1.23, and each
+  change in a released 8.1.40 on every system.
 - [Claude Code](https://code.claude.com) 2.1.287 or later, for the band.
 
 > [!IMPORTANT]
@@ -30,7 +32,8 @@ each step changes.
 **By hand:**
 
 1. Download the [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) zip for your
-   system: `darwin_arm64` for Apple silicon, `linux_amd64` for most servers.
+   system: `darwin_arm64` for Apple silicon, `linux_amd64` for most servers, `windows_amd64` for most
+   Windows computers.
 2. Put its library in CLIProxyAPI's plugin folder (`plugins.dir`).
 3. Set `plugins.configs.quota-pilot.enabled: true`.
 4. Restart CLIProxyAPI. A restart interrupts all requests in flight.
@@ -62,6 +65,27 @@ CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" sc
 
 The band works without the proxy too, in the desktop app or with a plain claude.ai login: see
 [what each part does alone](connections.md#with-and-without-the-band).
+
+## On Windows
+
+The page, the band and the commands do the same as on macOS and Linux. What differs:
+
+- **`~`** in these guides is your user folder, `C:\Users\you`. The plugin's files have that folder's own
+  permissions, which keep other users out.
+- **[Git for Windows](https://git-scm.com/downloads/win)** brings Git Bash, which the script of
+  [step 3](../README.md#quick-start) and `quota-pool` run in. The script also needs `jq`
+  (`winget install jqlang.jq`). Open a new Git Bash after you install either.
+- **The terminal commands** install [in PowerShell](clients.md) and run there and in cmd. In Git Bash
+  type `quota-session.cmd`.
+- **The band's language** follows `LANG`, which Windows does not set. For another language than English,
+  add one such as `"LANG": "zh_TW.UTF-8"` under `env` in `~/.claude/settings.json`.
+- **From source**, run `scripts/install-plugin.sh` in Git Bash, with
+  [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) or another C compiler for Go on `PATH`.
+
+> [!NOTE]
+> Each change is tested on GitHub's Windows computers, on Intel/AMD and ARM processors, with made-up
+> accounts. Tell us in an [issue](https://github.com/kuan0808/cliproxy-kit/issues) what behaves differently
+> on yours.
 
 ## Claude Code by hand
 
