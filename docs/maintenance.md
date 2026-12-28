@@ -34,16 +34,16 @@
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
 - **Going back to 0.4.1 or older:** the Plugin Store of a current panel offers no older release of an
-  installed plugin. Ask the proxy for it, with your management key in `KEY`:
+  installed plugin, so you ask the proxy for it. Only on CLIProxyAPI 8.1.5 or older, if the proxy has
+  not restarted since the update, restart it first, which interrupts every request in flight. Without
+  that restart the older release goes on there from the moment you updated and forgets the accounts and
+  titles sessions got since. Then run this, with your management key in `KEY`:
 
   ```sh
-  curl -X POST -H "X-Management-Key: $KEY" "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"
+  printf 'X-Management-Key: %s\n' "$KEY" | curl -q --noproxy '*' -X POST -H @- "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"
   ```
 
-  The older release reads everything, with no restart. Only on CLIProxyAPI
-  8.1.5 or older, if the proxy has not restarted since the update, restart it first, which interrupts
-  every request in flight. Without that restart the older release goes on there from the moment you
-  updated and forgets the accounts and titles sessions got since. After a crash of the proxy it can
+  The older release reads everything, with no other restart. After a crash of the proxy it can
   miss up to a day of changes to sessions, routes and quota readings. The usage log stays whole
   either way.
   It does not read the settings made since. It uses every account, also one that is
