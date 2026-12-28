@@ -278,11 +278,7 @@ func TestResourcePathsNeverReachManagement(t *testing.T) {
 // its session, another accepted key the pool alone, and a proxy without the resource an error,
 // with no other path asked.
 func TestQuotaPoolReadsOnlyItsOwnSession(t *testing.T) {
-	for _, tool := range []string{"bash", "curl"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is not installed")
-		}
-	}
+	need(t, "bash", "curl")
 	s := pluginService(t, 0, nil)
 	sendIdentity(t, s, messages, mainClaude, nativeHeaders(messages, contractKey), false)
 	s.servedBy(t, 1)
@@ -313,7 +309,7 @@ func TestQuotaPoolReadsOnlyItsOwnSession(t *testing.T) {
 // quotaSession is the quota-session command as the owner runs it, in the locale named.
 func quotaSession(t *testing.T, url, locale string, args ...string) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "python3", append([]string{filepath.Join("..", "scripts", "quota-session.py")}, args...)...)
+	cmd := exec.CommandContext(t.Context(), python(), append([]string{filepath.Join("..", "scripts", "quota-session.py")}, args...)...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + t.TempDir(), "LC_ALL=" + locale, "PYTHONIOENCODING=utf-8",
 		"QUOTA_POOL_URL=" + url, "QUOTA_POOL_KEY=" + contractKey}
 	return cmd
@@ -372,9 +368,7 @@ func codexFooter(t *testing.T, url, locale, thread, model string, done func(stri
 // for a reply that came: a read cannot tell a thread without a reply from one whose reply links
 // nothing, so both say the same true words.
 func TestAReplyThatCannotBeLinkedIsNotAwaited(t *testing.T) {
-	if _, err := exec.LookPath("python3"); err != nil {
-		t.Skip("python3 is not installed")
-	}
+	need(t, "python3")
 	captured := func(transport, model, name string) *codexRequest {
 		r := capturedRequest(t, "0.179.0", transport, model, name)
 		return &r

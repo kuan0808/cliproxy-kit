@@ -212,11 +212,11 @@ func TestAFolderHerePlacesItsSessionBeforeACompanion(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	system := `"system":[{"type":"text","text":"You are Claude Code."},{"type":"text","text":"# Environment\n - Primary working directory: ` + repo + `\n"}],"messages":`
+	system := `"system":[{"type":"text","text":"You are Claude Code."},{"type":"text","text":"# Environment\n - Primary working directory: ` + strings.ReplaceAll(repo, `\`, `\\`) + `\n"}],"messages":`
 	sendIdentity(t, s, messages, strings.Replace(mainClaude, `"messages":`, system, 1), nativeHeaders(messages, contractKey), false)
 	s.servedBy(t, 1)
 	companionRead(t, contractKey, "claude:same", projectHeaders("repo-b", "github.com/me/repo-b"))
-	if info := sessionMeta("same"); info.Project != "repo-a" || info.Path != repo || info.Repository != "" {
+	if info := sessionMeta("same"); info.Project != "repo-a" || info.Path != cleanPath(repo) || info.Repository != "" {
 		t.Fatalf("a session in a folder here = %+v", info)
 	}
 }
@@ -225,7 +225,7 @@ func TestAFolderHerePlacesItsSessionBeforeACompanion(t *testing.T) {
 // device, are one project under the companion's name, the main repository's, in every report: not
 // under the folder's name in some.
 func TestACompanionsNameShowsInEveryReport(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	t.Cleanup(resetNamed)
 	request := func(id string) {

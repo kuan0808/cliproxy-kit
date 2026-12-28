@@ -20,7 +20,7 @@ import (
 // which the proxy no longer holds, was last read two days ago. The proxy holds a and b.
 func seedTimeline(t *testing.T, now time.Time) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -179,7 +179,7 @@ func TestAUsedUpFiveHourWindowStopsThePoolButNotTheWeek(t *testing.T) {
 	now := time.Now()
 	n := now.UnixMilli()
 	hour := int64(time.Hour / time.Millisecond)
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -207,7 +207,7 @@ func TestAUsedUpFiveHourWindowStopsThePoolButNotTheWeek(t *testing.T) {
 // view has no account to forecast, so no pace says when it runs out or draws a line ahead.
 func TestAViewWithNoAccountToForecastForecastsNothing(t *testing.T) {
 	now := time.Now()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -261,7 +261,7 @@ func TestAModelsWeekWithNoRequestBeginsAtItsFirstReading(t *testing.T) {
 	now := time.Now()
 	n := now.UnixMilli()
 	hour := int64(time.Hour / time.Millisecond)
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -302,7 +302,7 @@ func TestAModelsWeekIsNotEstimatedWhereOlderLinesAgedOut(t *testing.T) {
 		return e
 	}
 	estimated := func(lines []core.LogEntry) []core.Stretch {
-		t.Setenv("HOME", t.TempDir())
+		tempHome(t)
 		resetLogIndex()
 		t.Cleanup(resetLogIndex)
 		saved := state
@@ -332,7 +332,7 @@ func TestAnAccountGoneBeforeAModelsViewBeginsIsLeftOut(t *testing.T) {
 	now := time.Now()
 	n := now.UnixMilli()
 	hour := int64(time.Hour / time.Millisecond)
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -362,7 +362,7 @@ func TestAnAccountGoneBeforeAModelsViewBeginsIsLeftOut(t *testing.T) {
 // timelineState starts a stand-in proxy holding creds, with an empty log.
 func timelineState(t *testing.T, creds ...core.CredInfo) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state

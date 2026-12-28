@@ -67,7 +67,7 @@ func (f *keptFile) load(v any) (found bool, err error) {
 		return false, errDecode
 	}
 	f.saved = string(body)
-	f.whole, _ = os.Stat(path)
+	f.whole = statFile(path)
 	return false, nil
 }
 
@@ -114,9 +114,20 @@ func (f *keptFile) saveWhole(doc string) error {
 		return errWrite
 	}
 	f.saved, f.added = doc, 0
-	f.whole, _ = os.Stat(path)
+	f.whole = statFile(path)
 	_ = os.Remove(path + changesSuffix) // one that stays follows the file before, so no start reads it
 	return nil
+}
+
+// statFile is what a file is now, nil when it is not there. On Windows a FileInfo looks up which file
+// it is of only when it is first compared, by then maybe another one of that name: it is compared here.
+func statFile(path string) os.FileInfo {
+	info, errStat := os.Stat(path)
+	if errStat != nil {
+		return nil
+	}
+	os.SameFile(info, info)
+	return info
 }
 
 // asLeft tells whether both files are as this process left them: changes that follow a file

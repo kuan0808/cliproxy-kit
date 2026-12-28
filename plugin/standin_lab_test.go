@@ -98,7 +98,7 @@ func TestStandInLab(t *testing.T) {
 	if out == "" {
 		t.Skip("LAB_OUT not set")
 	}
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state

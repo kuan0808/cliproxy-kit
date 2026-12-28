@@ -205,8 +205,8 @@ func rememberProject(id string, p placedProject) {
 // namedMeta is a session's title and project as it is known. A session that ran here, as no band
 // placed it and its requests came from this machine, is placed by its folder while that is here
 // or was. One its band placed, and one that ran on another device or in a folder this machine
-// cannot look up (a Windows path, a share, which a lookup would reach over the network), is placed
-// as its device named it: a client that reaches the proxy directly looks like this machine, and
+// cannot look up (another system's path, a share, which a lookup would reach over the network), is
+// placed as its device named it: a client that reaches the proxy directly looks like this machine, and
 // the same path here may be another folder. Where no band said where it runs and no folder here
 // places it, the project its companion named names it. Its device is named as DNS names its
 // address now, else as it last did.
@@ -226,7 +226,7 @@ func namedMeta(id string) (sessionInfo, bool) {
 		info.addr, info.Device = s.Addr, cmp.Or(deviceName(s.Addr), s.Device)
 	}
 	ranHere := !s.Remote && !s.Placed
-	if strings.HasPrefix(s.Cwd, "/") && !strings.HasPrefix(s.Cwd, "//") && ranHere && placeSession(id, s.Cwd, s.Place, &info) {
+	if onThisMachine(s.Cwd) && ranHere && placeSession(id, s.Cwd, s.Place, &info) {
 		return info, true
 	}
 	if p := s.Place; p != nil && ranHere {
@@ -324,13 +324,19 @@ func cleanPath(s string) string {
 	drive := len(s) > 2 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
 	share := strings.HasPrefix(s, `\\`) || strings.HasPrefix(s, "//")
 	switch {
-	case drive || share:
+	case drive:
+		// Claude Code says C: and some editors c: for one drive.
+		return strings.ToUpper(s[:1]) + strings.ReplaceAll(s[1:], `\`, "/")
+	case share:
 		return strings.ReplaceAll(s, `\`, "/")
 	case strings.HasPrefix(s, "/"):
 		return s
 	}
 	return ""
 }
+
+// slashed is a path this machine's system gave, as cleanPath writes paths.
+func slashed(p string) string { return cmp.Or(cleanPath(filepath.ToSlash(p)), p) }
 
 // ---- what a session's requests say ----
 

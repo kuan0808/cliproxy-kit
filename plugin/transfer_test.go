@@ -36,7 +36,7 @@ type transferFixture struct {
 
 func newTransferFixture(t *testing.T, first string) *transferFixture {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	saved := state
 	t.Cleanup(func() { state = saved })
 	f := &transferFixture{t: t, now: time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)}

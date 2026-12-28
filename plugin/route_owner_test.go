@@ -52,7 +52,7 @@ func TestManualRouteAssociation(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			saved := state
 			defer func() { state = saved }()
-			t.Setenv("HOME", t.TempDir())
+			tempHome(t)
 			resetNamed()
 			t.Cleanup(resetNamed)
 			state = fallbackState()

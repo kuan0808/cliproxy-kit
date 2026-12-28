@@ -56,7 +56,7 @@ func band(t *testing.T, token string, q url.Values) int {
 // A session on another device has its folders there: the band there tells the
 // report its title and where it runs, so it shows by name in its project, marked as elsewhere.
 func TestTheBandOnAnotherDeviceNamesItsSession(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	acceptKey("sk-device")
 
@@ -119,7 +119,7 @@ func TestTheBandOnAnotherDeviceNamesItsSession(t *testing.T) {
 // snapshot gives the account, acknowledged in the snapshot that read returns. A command for
 // another session, or from another key that knows this session's id, is not taken.
 func TestABandOnAnotherDeviceSwitchesItsSession(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	acceptKey("sk-stranger")
 	state.UpdateInventory([]core.CredInfo{{ID: "claude-a.json", Provider: "claude"}, {ID: "claude-b.json", Provider: "claude"}})
 	read := func(key string, command map[string]any) core.Snapshot {
@@ -169,7 +169,7 @@ func TestABandOnAnotherDeviceSwitchesItsSession(t *testing.T) {
 // A Codex session is named by its requests: its first request says where it runs and
 // what it asked, past what Codex adds, and the session is placed like a local one.
 func TestACodexSessionIsNamedByItsFirstRequest(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	repo := filepath.Join(t.TempDir(), "web-app")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
@@ -228,7 +228,7 @@ func TestACodexSessionIsNamedByItsFirstRequest(t *testing.T) {
 // A Codex session on another device runs in its folders, not this machine's: one with the same path
 // here is not looked up, and the session shows as elsewhere.
 func TestACodexSessionFromAnotherDeviceIsNotLookedUpHere(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	repo := filepath.Join(t.TempDir(), "web-app")
 	os.MkdirAll(filepath.Join(repo, ".git"), 0o700)
@@ -247,7 +247,7 @@ func TestACodexSessionFromAnotherDeviceIsNotLookedUpHere(t *testing.T) {
 // What a session said lasts as long as it runs: each request notes it is still seen, written at
 // most hourly, though the session is named already.
 func TestARunningCodexSessionKeepsItsName(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	id := "codex:019f4a1d-0000-7000-8000-0000000000d1"
 	body := mustJSON(t, map[string]any{"input": []any{
@@ -271,7 +271,7 @@ func TestARunningCodexSessionKeepsItsName(t *testing.T) {
 // folder in its system prompt, its first message past what Claude Code adds, and how it was run.
 // A subagent's task or a side request (no tools) names nothing.
 func TestAClaudeCodeSessionIsNamedByItsRequests(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	body := func(first string, tools int) map[string]any {
 		return map[string]any{
@@ -312,7 +312,7 @@ func TestAClaudeCodeSessionIsNamedByItsRequests(t *testing.T) {
 // Claude Code 2.1.328 moves the folder out of the system prompt into a system message after the
 // first user message; the session is still named from it.
 func TestAClaudeCodeSessionIsNamedFromItsSystemMessage(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	raw, _ := json.Marshal(map[string]any{
 		"system": []map[string]string{{"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.328.593; cc_entrypoint=sdk-cli;"}, {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."}},
@@ -340,7 +340,7 @@ func TestAClaudeCodeSessionIsNamedFromItsSystemMessage(t *testing.T) {
 // A first request in string form names its session too; a later one adds a folder still missing
 // but keeps the first request's title.
 func TestACodexSessionKeepsItsFirstTitle(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	id := "codex:019f4a1d-0000-7000-8000-0000000000b1"
 	user := func(s string) map[string]any { return map[string]any{"role": "user", "content": s} }
@@ -355,7 +355,7 @@ func TestACodexSessionKeepsItsFirstTitle(t *testing.T) {
 
 // What clients can make the store hold is bounded: past the limit the session said least lately goes.
 func TestTheNamedStoreIsBounded(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	saved := namedLimit
 	namedLimit = 2
@@ -377,7 +377,7 @@ func TestTheNamedStoreIsBounded(t *testing.T) {
 // current one, from the band, and shows over the first request. The bound holds
 // for what is loaded from disk too.
 func TestNamesKeepTheirFirstRequestAndTheStoreStaysBounded(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	now := time.Now()
 	noteSession("codex:x", namedSession{Asked: "First", Origin: "codex_exec"}, now)
@@ -426,7 +426,7 @@ func mustJSON(t *testing.T, v any) []byte {
 
 // What another device said is kept as long as the usage log, and no longer, read or not.
 func TestAnotherDevicesSessionsLastAsLongAsTheLog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	now := time.Now()
 	noteBandSession(bandValues("0b1c2d3e-0000-4000-8000-0000000000a1", "Old", "/x/old"), now.AddDate(0, -usageMonths, -1))
@@ -454,7 +454,7 @@ func bandValues(id, title, cwd string) http.Header {
 // A band that names its session's repository root wins over a folder of the same path here: a
 // client reaching the proxy directly is not told apart from this machine.
 func TestTheBandsRepositoryRootWinsOverAFolderHere(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	dir := filepath.Join(t.TempDir(), "work", "app")
 	os.MkdirAll(filepath.Join(dir, "src"), 0o700)

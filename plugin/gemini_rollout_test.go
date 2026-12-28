@@ -22,7 +22,7 @@ import (
 // Codex account and a Gemini API key the proxy holds, under settings (plugin YAML, "" for none).
 func geminiRouteState(t *testing.T, now time.Time, settings string) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	saved := state
 	t.Cleanup(func() { state = saved })
 	state = core.New("boot", func() time.Time { return now })

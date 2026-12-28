@@ -204,7 +204,9 @@ func TestNoKindOfClaudeRequestReachesAnAccountThatIsNotInUse(t *testing.T) {
 				!limited && (status != 200 || got != "B") {
 				t.Errorf("thread: %d on %q: %s", status, got, body)
 			}
-			for name, refusal := range refusals {
+			// The 401 last: the account it signs out stays so until it is read again, at most once a minute.
+			for _, name := range []string{"429", "529", "401"} {
+				refusal := refusals[name]
 				first := map[bool]string{false: "B", true: "A"}[limited]
 				c.mu.Lock()
 				c.refusal[first] = refusal
@@ -223,6 +225,7 @@ func TestNoKindOfClaudeRequestReachesAnAccountThatIsNotInUse(t *testing.T) {
 				if _, _, err := c.s.manager.ResetQuota(coreauth.WithSkipPersist(context.Background()), c.s.id(first)); err != nil {
 					t.Fatal(err)
 				}
+				time.Sleep(20 * time.Millisecond) // past the refusal's own tick of the clock, which is coarse on Windows
 			}
 		})
 	}
@@ -307,8 +310,8 @@ func (c *choiceRun) passes(d time.Duration) {
 	for key, at := range p.polledAt {
 		p.polledAt[key] = at.Add(-d)
 	}
-	for id, at := range p.tried {
-		p.tried[id] = at.Add(-d)
+	for id, try := range p.tried {
+		p.tried[id] = pollTry{try.at.Add(-d), try.by}
 	}
 	for _, batch := range []*pollBatch{p.pick, p.stopped} {
 		if batch != nil {

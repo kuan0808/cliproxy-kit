@@ -94,7 +94,7 @@ func waitForUsage(t *testing.T, session string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v := snap.Sessions[session]; v != nil && v.AuthID != "" && v.LastSeen.After(at) {
+		if v := snap.Sessions[session]; v != nil && v.AuthID != "" && !v.LastSeen.Before(at) { // a tick of the clock can be a millisecond
 			return
 		}
 		if time.Now().After(deadline) {
@@ -165,8 +165,11 @@ func start() (int, error) {
 	}
 	defer os.RemoveAll(dir)
 	ext := "so"
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		ext = "dylib"
+	case "windows":
+		ext = "dll"
 	}
 	lib := filepath.Join(dir, "plugins", runtime.GOOS, runtime.GOARCH, "quota-pilot-v0.0.1."+ext)
 	if err := os.MkdirAll(filepath.Dir(lib), 0o700); err != nil {
@@ -195,7 +198,7 @@ func start() (int, error) {
 		return 0, fmt.Errorf("identify host SDK: %v", err)
 	}
 	tests := exec.Command(os.Args[0], os.Args[1:]...)
-	tests.Env = append(os.Environ(), hostDir+"="+dir, "QUOTA_PILOT_HOST_VERSION="+strings.TrimSpace(string(version)), "HOME="+filepath.Join(dir, "home"), "MANAGEMENT_PASSWORD="+managementKey)
+	tests.Env = append(os.Environ(), hostDir+"="+dir, "QUOTA_PILOT_HOST_VERSION="+strings.TrimSpace(string(version)), "HOME="+filepath.Join(dir, "home"), "USERPROFILE="+filepath.Join(dir, "home"), "MANAGEMENT_PASSWORD="+managementKey)
 	tests.Stdin, tests.Stdout, tests.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var exit *exec.ExitError
 	if err := tests.Run(); !errors.As(err, &exit) {

@@ -151,7 +151,7 @@ func newProxy(t *testing.T) {
 // dataFolder is an empty data folder, and the plugin's memory put back as it was afterwards.
 func dataFolder(t *testing.T) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	saved := state
 	t.Cleanup(func() {
 		state = saved

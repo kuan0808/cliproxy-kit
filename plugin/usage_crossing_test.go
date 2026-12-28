@@ -113,7 +113,7 @@ func crossLog(now time.Time) []core.LogEntry {
 // crossUsage answers the usage route over crossLog for one scope and range.
 func crossUsage(t *testing.T, now time.Time, scope, rng string) (crossReport, map[string]json.RawMessage) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
@@ -267,7 +267,7 @@ func TestAProvidersOwnReportHasNoLegs(t *testing.T) {
 // Fast is weighed as it was asked, confirmed or not: two Fast requests whose tier the provider did and
 // did not confirm draw alike, 2.5 times a standard one, as the method has always said.
 func TestConfirmedAndUnknownFastWeighAlike(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state
