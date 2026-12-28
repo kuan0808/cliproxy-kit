@@ -436,6 +436,27 @@ describe('on the page', () => {
     }
   });
 
+  test.each([
+    ['en', 'Skipped'],
+    ['zh-TW', '會跳過'],
+    ['zh-CN', '会跳过'],
+    ['ru', 'Пропускается'],
+  ])('a signed-out account is not called used up at once: %s', async (lang, says) => {
+    await i18n.changeLanguage(lang);
+    try {
+      await open(map({ [fable]: [to(ASTRA)] }), world([account('a'), codex(SIGNED_OUT)]));
+      const button = path(fable)!.querySelector<HTMLElement>('[data-step]')!;
+      expect([steps(), button.getAttribute('aria-label')]).toEqual([
+        [`gpt-6.3-astra${says}`],
+        `1. gpt-6.3-astra, ${says}`,
+      ]);
+      await page!.run(() => button.click());
+      expect(text(document.querySelector('dialog .menuNote'))).toBe(says);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   test('who pays by itself comes first and leads to extra usage; on a press it is a line', async () => {
     const extra = { on: true, limit: 5000, used: 0, currency: 'USD', spent: false, ready: true };
     const w = world([account('a', { extra }), account('b', { extra }), codex()]);

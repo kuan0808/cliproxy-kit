@@ -241,6 +241,10 @@
   .clearSearch {
     right: 0;
   }
+
+  .searchInput:not(:placeholder-shown) {
+    padding-right: 52px;
+  }
 }
 
 .errorBanner {
@@ -345,7 +349,12 @@
     height: 44px;
   }
 
-  .scopeLink {
+  .searchInput:not(:placeholder-shown) {
+    padding-right: 52px;
+  }
+
+  .scopeLink,
+  .troubleBanner button {
     @include reach;
   }
 }

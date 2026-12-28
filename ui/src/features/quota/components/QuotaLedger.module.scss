@@ -791,7 +791,12 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 @include finger {
-  .choose {
+  .choose,
+  .pluginLink {
     @include reach;
+  }
+
+  :global(:root:not([data-mobile])) .footEnd {
+    row-gap: 26px;
   }
 }

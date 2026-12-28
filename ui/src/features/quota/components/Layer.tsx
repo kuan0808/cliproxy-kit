@@ -65,13 +65,14 @@ function inHand(anchor?: HTMLElement | null) {
   const active = document.activeElement as HTMLElement | null;
   const closing = active?.closest('dialog[data-closing]');
   if (closing) return before.get(closing);
-  const own = anchor?.closest<HTMLElement>(FOCUSABLE);
-  const row = anchor?.closest<HTMLElement>('[data-row]');
-  const pressed = own ?? row?.querySelector<HTMLElement>(FOCUSABLE) ?? undefined;
+  const pressed =
+    anchor?.closest<HTMLElement>(FOCUSABLE) ??
+    anchor?.closest('[data-row]')?.querySelector<HTMLElement>(FOCUSABLE) ??
+    undefined;
   if (active && active !== document.body) {
     const layer = active.closest('dialog');
     const inside = layer && !layer.contains(anchor!);
-    return !pressed || inside || (own ?? row)!.contains(active) ? active : pressed;
+    return !pressed || inside || pressed.contains(active) ? active : pressed;
   }
   return handedOn?.isConnected ? handedOn : pressed;
 }

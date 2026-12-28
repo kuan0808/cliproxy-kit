@@ -1,3 +1,5 @@
+@use '../../../styles/mixins' as *;
+
 /* ============================================================
  * The likely pick: its words on the left, the model and session
  * chosen on the right; on a phone the words first, then the choices.
@@ -211,6 +213,18 @@
 
     .select {
       flex: 1 1 100%;
+    }
+  }
+}
+
+@include finger {
+  .settingsLink {
+    @include reach;
+
+    &::after {
+      top: -5px;
+      height: max(100% + 5px, 44px);
+      transform: translateX(-50%);
     }
   }
 }

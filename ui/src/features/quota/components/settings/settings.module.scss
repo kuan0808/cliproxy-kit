@@ -187,10 +187,8 @@
   width: 195px;
   container-type: inline-size;
   background: var(--tray);
-  input {
-    padding-right: 12px;
-  }
   input:placeholder-shown {
+    padding-right: 12px;
     text-overflow: ellipsis;
   }
 }
@@ -1765,6 +1763,9 @@ button.setting:active {
 @include finger {
   .find.find {
     width: 224px;
+  }
+  .link {
+    @include reach;
   }
   .pick,
   .link,

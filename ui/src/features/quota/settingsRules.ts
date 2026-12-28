@@ -16,6 +16,7 @@ import {
   sameChoice,
   serving,
   skipOf,
+  usedUp,
   type Policy,
   type Provider,
   type World,
@@ -225,7 +226,11 @@ function nobody(w: World | null, p: Policy, step: Target, now: number): StepWhy 
 }
 
 function guessed(w: World | null, p: Policy, path: Path, step: Target, now: number): StepWhy {
-  if (w) return skipOf(w, p, path.key, step, now);
+  if (w) {
+    const why = skipOf(w, p, path.key, step, now);
+    if (why !== 'spent') return why;
+    return usedUp(serving(w, p, step.provider as Provider, now)) ? 'spent' : 'other';
+  }
   return step.provider !== path.provider && p.transfer.mode !== 'suggest' ? 'mode' : null;
 }
 

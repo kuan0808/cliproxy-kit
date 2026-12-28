@@ -698,10 +698,12 @@ describe('the choices of an account', () => {
     expect(focused()).toStartWith('a•••, number 2');
   });
 
-  test('a press that leaves the focus elsewhere, as in Safari, still gives it to the row', async () => {
+  test.each([
+    ['the title', () => part().querySelector('h2')!],
+    ['the switch of the same row', () => toggle('a')],
+  ])('a press that leaves the focus on %s, as in Safari, gives it to the row', async (_, had) => {
     await setup(PLAIN);
-    const title = part().querySelector('h2')!;
-    await run(() => title.focus());
+    await run(() => had().focus());
     await run(() => cover('a').click());
     await press(button('Close', dialog()!));
     await until(() => !dialog());

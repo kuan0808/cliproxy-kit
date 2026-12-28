@@ -266,7 +266,7 @@ function noteOf(
     case 'unserved':
       return t('quota_settings.reason_target_unserved');
     case 'other':
-      return t('quota_settings.step_inactive');
+      return t(LABELS.skipped);
     case 'context':
       return t('quota_settings.context_unknown');
     case 'unread':
