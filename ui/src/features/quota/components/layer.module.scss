@@ -11,6 +11,8 @@
   --press: color-mix(in srgb, var(--text-primary) 9%, transparent);
   // The panel's own buttons float over the top of the page's frame, 80 px deep at most.
   --head: calc(var(--page-pad-top, 70px) + 10px);
+  // What the on-screen keyboard covers of the page's lower end, set on the layer itself.
+  --covered: 0px;
 
   position: fixed;
   inset: auto;
@@ -94,7 +96,7 @@
 .layer[data-kind='menu'] {
   width: 292px;
   max-width: calc(100vw - 16px);
-  max-height: min(560px, calc(100vh - 8px - var(--head)));
+  max-height: min(560px, calc(100dvh - 8px - var(--head) - var(--covered)));
   border-radius: 16px;
   opacity: 1;
   transform: none;
@@ -222,8 +224,7 @@
 .layer[data-kind='sheet'] {
   inset: 0 0 0 auto;
   width: min(500px, 100vw);
-  height: 100vh;
-  height: 100dvh;
+  height: calc(100dvh - var(--covered));
   border-width: 0 0 0 1px;
   transition: transform 280ms var(--drawer);
 
@@ -271,10 +272,12 @@
 /* ---------- a question ---------- */
 
 .layer[data-kind='ask'] {
-  inset: 0;
+  --low: max(var(--head), calc(var(--covered) + 8px));
+
+  inset: var(--head) 0 var(--low);
   width: min(400px, calc(100vw - 32px));
   height: fit-content;
-  max-height: calc(100vh - 2 * var(--head));
+  max-height: calc(100dvh - var(--head) - var(--low));
   margin: auto;
   border-radius: 20px;
   transition:
@@ -319,18 +322,33 @@
   }
 }
 
+/* ---------- little room above the keyboard: the head scrolls too ---------- */
+
+.layer[data-short] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+
+  > .inner {
+    height: auto;
+    max-height: none;
+  }
+
+  > .inner > .body {
+    overflow: visible;
+  }
+}
+
 /* ---------- a phone: everything from the bottom ---------- */
 
 @include mobile {
   .layer[data-kind] {
     // Over the place a menu was given before the window became a phone's.
     // The keyboard covers the lower end of the page: it stands on that.
-    inset: auto 0 var(--covered, 0px) !important;
+    inset: auto 0 var(--covered) !important;
     width: 100%;
     max-width: none;
     height: auto;
-    max-height: calc(100vh - var(--head) - env(safe-area-inset-top) - var(--covered, 0px));
-    max-height: calc(100dvh - var(--head) - env(safe-area-inset-top) - var(--covered, 0px));
+    max-height: calc(100dvh - var(--head) - env(safe-area-inset-top) - var(--covered));
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 20px 20px 0 0;
@@ -373,21 +391,8 @@
       padding: 0 20px calc(20px + env(safe-area-inset-bottom));
     }
 
-    &[data-short] {
-      overflow: hidden auto;
-      overscroll-behavior: contain;
-
-      > .inner {
-        max-height: none;
-      }
-
-      > .inner > .top {
-        touch-action: pan-y;
-      }
-
-      > .inner > .body {
-        overflow: visible;
-      }
+    &[data-short] > .inner > .top {
+      touch-action: pan-y;
     }
   }
 

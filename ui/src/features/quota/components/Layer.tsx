@@ -86,22 +86,29 @@ function headOf() {
 }
 
 /** Puts a menu under what was pressed, or above it without room there, and lets it grow from it. */
-function place(el: HTMLElement, anchor: HTMLElement, x?: number, side?: 'below' | 'end') {
+function place(
+  el: HTMLElement,
+  anchor: HTMLElement,
+  x?: number,
+  side?: 'below' | 'end',
+  covered = 0
+) {
   const at = anchor.getBoundingClientRect();
   const width = el.offsetWidth;
   const height = el.offsetHeight;
   const most = innerWidth - GAP - width;
   const least = headOf();
+  const end = innerHeight - covered;
   // What belongs to a row opens under the row, so the row it speaks of stays in view.
   const row = anchor.closest('[data-row]')?.getBoundingClientRect();
   const floor = (row ? row.bottom - 4 : at.bottom) + GAP;
-  const above = (row ? row.top + 4 : at.top) - GAP - height;
+  const above = Math.min(row ? row.top + 4 : at.top, end) - GAP - height;
   const atEnd = x === undefined && (side === 'end' || at.left > most);
   const wanted = x !== undefined ? x - 24 : atEnd ? at.right - width : at.left;
   const left = Math.max(GAP, Math.min(wanted, most));
-  const fits = floor + height <= innerHeight - GAP;
+  const fits = floor + height <= end - GAP;
   const up = !fits && above >= least;
-  const top = fits ? floor : up ? above : Math.max(least, innerHeight - GAP - height);
+  const top = fits ? floor : up ? above : Math.max(least, end - GAP - height);
   const from = x !== undefined ? `${x - left}px` : atEnd ? '100%' : '0%';
   el.style.left = `${left}px`;
   el.style.top = `${top}px`;
@@ -175,14 +182,15 @@ export function Layer(props: LayerProps) {
       if (event.movementX || event.movementY) el.removeAttribute('data-fresh');
     };
     window.addEventListener('pointermove', moved, { signal });
-    // On a phone it stands on the keyboard. Only the keyboard moves it, not the focus: a press on
-    // another button takes the focus away while the finger is still on it.
+    // It stays clear of the on-screen keyboard. Only the keyboard moves it, not the focus: a press
+    // on another button takes the focus away while the finger is still on it.
     const keyboard = () => {
-      const by = phone() ? keyboardCover() : 0;
+      const by = keyboardCover();
       if (by === (parseFloat(el.style.getPropertyValue('--covered')) || 0)) return;
       el.style.setProperty('--covered', `${by}px`);
       const room = innerHeight - headOf() - by;
       el.toggleAttribute('data-short', by > 0 && room < ROOM_FOR_A_FIXED_HEAD);
+      if (menu && anchor && !phone()) place(el, anchor, menu.x, menu.side, by);
       if (by && el.contains(document.activeElement)) {
         document.activeElement!.scrollIntoView({ block: 'nearest' });
       }

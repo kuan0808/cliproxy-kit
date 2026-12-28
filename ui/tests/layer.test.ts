@@ -525,23 +525,74 @@ function seen(height: number, more: { offsetTop?: number; scale?: number } = {})
 }
 const covered = () => layer().style.getPropertyValue('--covered') || '0px';
 
-test('on a phone the layer stands on the keyboard, and goes back down with it', async () => {
-  document.documentElement.setAttribute('data-mobile', '');
-  const view = seen(innerHeight);
+for (const mobile of [true, false]) {
+  const where = mobile ? 'on a phone' : 'in a wide window';
+  test(`${where} the layer keeps clear of the keyboard, and goes back with it`, async () => {
+    document.documentElement.toggleAttribute('data-mobile', mobile);
+    const view = seen(innerHeight);
+    try {
+      await open('sheet');
+      await view.change('resize', { height: innerHeight - 300 });
+      expect(covered()).toBe('300px');
+      // Chrome moves what is seen to the lower end by itself: nothing is covered then.
+      await view.change('scroll', { offsetTop: 300 });
+      expect(covered()).toBe('0px');
+      await view.change('scroll', { offsetTop: 0 });
+      // The focus alone does not move it: the finger may still be on another of its buttons.
+      await page.run(() => (document.activeElement as HTMLElement).blur());
+      expect(covered()).toBe('300px');
+      await view.change('resize', { height: innerHeight });
+      expect(covered()).toBe('0px');
+    } finally {
+      view.restore();
+    }
+  });
+
+  test(`${where} a browser bar and a page that is zoomed in do not move the layer`, async () => {
+    document.documentElement.toggleAttribute('data-mobile', mobile);
+    const view = seen(innerHeight);
+    try {
+      await open('sheet');
+      await view.change('resize', { height: innerHeight - 80 });
+      expect(covered()).toBe('0px');
+      await view.change('resize', { height: innerHeight / 2, scale: 2 });
+      expect(covered()).toBe('0px');
+    } finally {
+      view.restore();
+    }
+  });
+}
+
+test('in a wide window a menu moves up from the keyboard, stays open and moves back', async () => {
+  const root = document.documentElement;
+  const { innerHeight: tall } = window;
+  const view = seen(tall);
+  const top = () => layer().style.top;
   try {
-    await open('sheet');
-    await view.change('resize', { height: innerHeight - 300 });
-    expect(covered()).toBe('300px');
-    // Chrome moves what is seen to the lower end by itself: nothing is covered then.
-    await view.change('scroll', { offsetTop: 300 });
-    expect(covered()).toBe('0px');
-    await view.change('scroll', { offsetTop: 0 });
-    // The focus alone does not move it: the finger may still be on another of its buttons.
-    await page.run(() => (document.activeElement as HTMLElement).blur());
-    expect(covered()).toBe('300px');
-    await view.change('resize', { height: innerHeight });
-    expect(covered()).toBe('0px');
+    // What was pressed lies behind the keyboard itself: 200 px of menu end 8 px above it.
+    row = { ...row, top: 500 };
+    await open('menu');
+    expect(top()).toBe('548px');
+    await view.change('resize', { height: 468 });
+    expect([top(), layer().hasAttribute('data-short')]).toEqual(['260px', false]);
+    await view.change('resize', { height: tall });
+    expect([top(), layer().open, log]).toEqual(['548px', true, []]);
+    await escape();
+
+    // A phone held sideways: 402 px, 80 for the panel's buttons and 215 for the keyboard.
+    root.style.setProperty('--page-pad-top', '70px');
+    window.innerHeight = 402;
+    [row, height] = [{ ...row, top: 150 }, 99];
+    await view.change('resize', { height: 402 });
+    await open('menu');
+    expect(top()).toBe('198px');
+    await view.change('resize', { height: 187 });
+    expect([top(), layer().hasAttribute('data-short')]).toEqual(['80px', true]);
+    await view.change('resize', { height: 402 });
+    expect([top(), layer().hasAttribute('data-short')]).toEqual(['198px', false]);
   } finally {
+    window.innerHeight = tall;
+    root.style.removeProperty('--page-pad-top');
     view.restore();
   }
 });
@@ -591,22 +642,6 @@ test('an open layer follows the keyboard on a page that is kept, not on one thro
     await leave(false);
     await view.change('scroll', { offsetTop: 0 });
     await view.change('resize', {});
-    expect(covered()).toBe('0px');
-  } finally {
-    view.restore();
-  }
-});
-
-test('a browser bar, a page that is zoomed in and a wide window do not lift the layer', async () => {
-  const view = seen(innerHeight);
-  try {
-    await open('sheet');
-    await view.change('resize', { height: innerHeight - 300 });
-    expect(covered()).toBe('0px');
-    document.documentElement.setAttribute('data-mobile', '');
-    await view.change('resize', { height: innerHeight - 80 });
-    expect(covered()).toBe('0px');
-    await view.change('resize', { height: innerHeight / 2, scale: 2 });
     expect(covered()).toBe('0px');
   } finally {
     view.restore();

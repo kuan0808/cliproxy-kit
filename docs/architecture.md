@@ -2092,9 +2092,11 @@ the tab; a refused key is not retried, since five wrong keys ban the address for
 follows the panel's theme, language and width. On a phone every control is at least 44 px either
 way, and fields use 16 px text, so that Safari does not zoom into one. A finger on a wider screen, as
 on a tablet, gets the same in Settings, the tabs, the search, **Refresh**, and the Ledger's selectors
-and links to Settings (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)). On a
-phone a menu or a panel stands on the on-screen keyboard, whose height the page reads from the panel's
-window (`keyboardCover` in [`host.ts`](../ui/src/host.ts)): Safari itself leaves it behind the keyboard.
+and links to Settings (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)). What
+opens stays clear of the on-screen keyboard, whose height the page reads from the panel's window
+(`keyboardCover` in [`host.ts`](../ui/src/host.ts)): Safari itself leaves it behind the keyboard. On a
+phone it stands on the keyboard; on a wider screen, as on a tablet or a large phone held sideways, a
+menu moves up as far as it must and a panel at the side ends above the keyboard.
 Its head stays while its content scrolls; with less than 200 px left above the keyboard, as on a phone
 held sideways, the head scrolls away with the content, so that the field in use stays in view.
 
