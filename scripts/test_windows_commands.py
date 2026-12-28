@@ -228,7 +228,7 @@ except ImportError:
     print('NOT CHECKED in a console: pywinpty is not installed')
 if winpty:
     step('in a console: a confirmation, a watch, and Ctrl+C')
-    console = winpty.PtyProcess.spawn(f'"{POWERSHELL}" -NoProfile -NoLogo', cwd=HOME, env=ENV, dimensions=(40, 120))
+    console = winpty.PtyProcess.spawn([POWERSHELL, '-NoProfile', '-NoLogo'], cwd=HOME, env=ENV, dimensions=(40, 120))
     screen = []
 
     def reader():
