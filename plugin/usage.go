@@ -122,11 +122,14 @@ func appendFile(path string, body []byte, sync bool) error {
 	if errWrite == nil && sync {
 		errWrite = f.Sync()
 	}
-	if errWrite != nil && f.Truncate(info.Size()) != nil {
+	if errWrite != nil && cutBack(f, info.Size()) != nil {
 		return errUndone
 	}
 	return errWrite
 }
+
+// cutBack shortens a file open for appending: by its name, as Windows gives such a handle no right to.
+func cutBack(f *os.File, size int64) error { return os.Truncate(f.Name(), size) }
 
 // pruneLog removes month files older than usageMonths.
 func pruneLog(now time.Time) {
@@ -445,13 +448,14 @@ func folderRoot(cwd string) (root string, repo, here bool) {
 
 // gitRoot is the repository a folder belongs to: the nearest folder holding .git (or .jj, .hg),
 // and for a git worktree the main repository it was made from, so a worktree's sessions count
-// under their project. A folder in no repository is its own project.
+// under their project. A folder in no repository is its own project. Folders are named as cleanPath
+// names them.
 func gitRoot(cwd string) (string, bool) {
-	for dir := cwd; dir != "/" && dir != "."; dir = filepath.Dir(dir) {
+	for dir := cwd; dir != "/" && dir != "." && !strings.HasSuffix(dir, ":"); dir = path.Dir(dir) {
 		git := filepath.Join(dir, ".git")
 		info, errStat := os.Stat(git)
 		if errStat == nil && !info.IsDir() {
-			return worktreeMain(git, dir), true
+			return slashed(worktreeMain(git, dir)), true
 		}
 		if errStat == nil {
 			return dir, true
@@ -483,8 +487,7 @@ func worktreeMain(gitFile, dir string) string {
 	}
 	common, errCommon := os.ReadFile(filepath.Join(gitdir, "commondir"))
 	if errCommon != nil {
-		sep := string(filepath.Separator)
-		if main, _, ok := strings.Cut(gitdir, sep+".git"+sep+"worktrees"+sep); ok && main != "" {
+		if main, _, ok := strings.Cut(filepath.ToSlash(gitdir), "/.git/worktrees/"); ok && main != "" {
 			return main
 		}
 		return dir
@@ -500,7 +503,7 @@ func worktreeMain(gitFile, dir string) string {
 }
 
 func projectName(path string) string {
-	if home, _ := os.UserHomeDir(); path == home {
+	if home, _ := os.UserHomeDir(); path == slashed(home) {
 		return "~"
 	}
 	return filepath.Base(path)
@@ -1583,7 +1586,7 @@ func placeProjects(ids map[string]bool) map[string]projectRef {
 		infos[id] = sessionMeta(id)
 	}
 	home, _ := os.UserHomeDir()
-	return mergeProjects(infos, home)
+	return mergeProjects(infos, slashed(home))
 }
 
 func mergeProjects(infos map[string]sessionInfo, home string) map[string]projectRef {
@@ -1678,7 +1681,7 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 	// A project's name with n of its parent folders before it; past the top, its whole path.
 	withParents := func(k string, n int) string {
 		p := byKey[k]
-		dirs := strings.Split(strings.Trim(filepath.Dir(p.path), "/"), "/")
+		dirs := strings.Split(strings.Trim(path.Dir(p.path), "/"), "/")
 		if n > len(dirs) {
 			return p.path
 		}
@@ -1692,7 +1695,7 @@ func mergeProjects(infos map[string]sessionInfo, home string) map[string]project
 			continue
 		}
 		shown[k] = p.name
-		if dir := filepath.Dir(p.path); !p.repo && p.path != "" && dir != home && dir != "/" {
+		if dir := path.Dir(p.path); !p.repo && p.path != "" && dir != home && dir != "/" {
 			if folders[dir] {
 				depth[k], shown[k] = 1, withParents(k, 1)
 			}

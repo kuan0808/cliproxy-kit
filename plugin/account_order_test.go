@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -45,12 +44,8 @@ func madeUpLogin(h *poolHost) func(string, any) (json.RawMessage, error) {
 // forecast runs the same accounts, and no client reader sees an account reference. Every account,
 // seat and figure is made up.
 func TestTheAccountOrderReachesEveryReaderAlike(t *testing.T) {
-	for _, tool := range []string{"bash", "curl", "python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is not installed")
-		}
-	}
-	t.Setenv("HOME", t.TempDir())
+	need(t, "bash", "curl", "python3")
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {

@@ -275,7 +275,7 @@ func TestClaudeExtraUsageIsEvidenceBesideUsedUpQuota(t *testing.T) {
 			{"B carries it and C is B's seat again", "claude-b.json", seatB, "claude-b.json"},
 		} {
 			t.Run(reading.name+", "+tc.name, func(t *testing.T) {
-				t.Setenv("HOME", t.TempDir())
+				tempHome(t)
 				withPoolHost(t, func(t *testing.T, h *poolHost) {
 					h.files = []pluginapi.HostAuthFileEntry{
 						{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},
@@ -345,7 +345,7 @@ func TestClaudeExtraUsageIsEvidenceBesideUsedUpQuota(t *testing.T) {
 // Only the live ledger may receive the monthly amounts.
 func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 	const seat = "00000000-0000-4000-8000-00000000000a"
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = []pluginapi.HostAuthFileEntry{{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"}}
 		h.usage["claude-a.json"] = usedUp(strings.NewReplacer(`"monthly_limit":5000`, `"monthly_limit":8641`,
@@ -421,7 +421,7 @@ func TestClaudeAmountsStayInMemoryAndTheLedger(t *testing.T) {
 func TestExtraUsageLeavesEveryOtherReaderUnchanged(t *testing.T) {
 	const seatA, seatB, seatC = "00000000-0000-4000-8000-00000000000a", "00000000-0000-4000-8000-00000000000b", "00000000-0000-4000-8000-00000000000c"
 	run := func(extra string) (out []string) {
-		t.Setenv("HOME", t.TempDir())
+		tempHome(t)
 		withPoolHost(t, func(t *testing.T, h *poolHost) {
 			h.files = []pluginapi.HostAuthFileEntry{
 				{ID: "claude-a.json", AuthIndex: "1", Provider: "claude"},

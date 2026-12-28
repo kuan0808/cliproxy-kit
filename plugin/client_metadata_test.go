@@ -225,7 +225,7 @@ func TestAFolderHerePlacesItsSessionBeforeACompanion(t *testing.T) {
 // device, are one project under the companion's name, the main repository's, in every report: not
 // under the folder's name in some.
 func TestACompanionsNameShowsInEveryReport(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	t.Cleanup(resetNamed)
 	request := func(id string) {

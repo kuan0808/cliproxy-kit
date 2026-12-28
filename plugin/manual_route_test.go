@@ -99,7 +99,7 @@ func manualWeek(t *testing.T, now time.Time, id, provider string, remaining floa
 }
 
 func TestManualRouteGuards(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	saved := state
 	defer func() { state = saved }()
 	state = core.New("boot", nil)
@@ -160,7 +160,7 @@ func manualOwner(now time.Time, model string) {
 func TestManualRoutes(t *testing.T) {
 	for _, entry := range []string{"alert", "menu"} {
 		t.Run(entry, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
+			tempHome(t)
 			saved := state
 			defer func() { state = saved }()
 			now := time.Date(2026, 10, 4, 12, 0, 0, 0, time.UTC)

@@ -75,7 +75,7 @@ func clientGateRows(list gjson.Result) []string {
 }
 
 func TestClientGate(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	resetNamed()

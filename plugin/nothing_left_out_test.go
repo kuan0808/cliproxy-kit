@@ -106,7 +106,7 @@ func TestNothingLeftOutActsLikeBefore(t *testing.T) {
 	})
 	got := map[string]map[string]json.RawMessage{}
 	for _, name := range slices.Sorted(maps.Keys(policies060)) {
-		t.Setenv("HOME", t.TempDir())
+		tempHome(t)
 		resetLogIndex()
 		resetNamed()
 		synctest.Test(t, func(t *testing.T) {

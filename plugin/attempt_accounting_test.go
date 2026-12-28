@@ -70,7 +70,7 @@ type attemptReport struct {
 // reports the weekly window it returns the reset of.
 func attemptHost(t *testing.T) time.Time {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	resetNamed()
 	saved := state

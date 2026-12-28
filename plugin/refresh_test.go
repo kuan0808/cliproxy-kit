@@ -83,7 +83,7 @@ func TestRefreshReportsSignInsBehindOneFailedRead(t *testing.T) {
 }
 
 func TestBlindPickAndPoolLeaveRefreshRunning(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[:1]
 		acceptKey("synthetic")
@@ -121,7 +121,7 @@ func TestBlindPickAndPoolLeaveRefreshRunning(t *testing.T) {
 }
 
 func TestRefreshExtendsQueuedPickBeforeLoginLookup(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[:1]
 		for range 4 {
@@ -156,7 +156,7 @@ func claudeSeatLogin(index string) (json.RawMessage, error) {
 }
 
 func TestRefreshSeparatesRefusedSeatUntilSignInRecovers(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, tc := range []struct {
 		provider string
 		status   int
@@ -243,7 +243,7 @@ func TestRefreshSeparatesRefusedSeatUntilSignInRecovers(t *testing.T) {
 }
 
 func TestRefreshKeepsRefusedSeatSeparateAcrossFailures(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, failure := range []string{"network", "late", "queued", "http", "limited", "unreadable", "login"} {
 		t.Run(failure, func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -332,7 +332,7 @@ func TestRefreshKeepsRefusedSeatSeparateAcrossFailures(t *testing.T) {
 }
 
 func TestRefreshForgetsRefusalOnRemovalOrAccountChange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, change := range []string{"removed", "workspace", "user"} {
 		t.Run(change, func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -374,7 +374,7 @@ func TestRefreshForgetsRefusalOnRemovalOrAccountChange(t *testing.T) {
 }
 
 func TestRefreshJoinsIndividualReadsDuringSeatRecovery(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = []pluginapi.HostAuthFileEntry{
 			{ID: "a", AuthIndex: "1", Provider: "codex"},
@@ -423,7 +423,7 @@ func TestRefreshJoinsIndividualReadsDuringSeatRecovery(t *testing.T) {
 }
 
 func TestRefreshReadsOneSeatOnceAndClearsEachConfirmedCredential(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
 		reset := time.Now().Add(3 * 24 * time.Hour).UTC().Format(time.RFC3339)
@@ -483,7 +483,7 @@ func codexLogin(index, workspace, user, claim string) (json.RawMessage, error) {
 }
 
 func TestRefreshKeepsCodexSeatsSeparate(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, tc := range []struct{ name, workspaceA, workspaceB, userA, userB, claimB string }{
 		{"two users in one workspace", "team", "team", "alice", "bob", "team"},
 		{"one user in two workspaces", "team", "personal", "alice", "alice", "personal"},
@@ -532,7 +532,7 @@ func TestRefreshKeepsCodexSeatsSeparate(t *testing.T) {
 // One demand check per minute. Even callers of the same resource have
 // independent deadlines, and a local timeout never ages a reading forward.
 func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = append(h.files[1:], pluginapi.HostAuthFileEntry{ID: "codex-y.json", AuthIndex: "3", Provider: "codex"})
 		h.usage["codex-y.json"] = h.usage["codex-x.json"]
@@ -585,7 +585,7 @@ func TestPoolTimeoutLeavesTheReadingForTheNextCaller(t *testing.T) {
 func TestPollLifecycleDrainsBeforeReturningAndResumes(t *testing.T) {
 	for _, method := range []string{pluginabi.MethodPluginQuiesce, pluginabi.MethodPluginShutdown, "ABI"} {
 		t.Run(method, func(t *testing.T) {
-			t.Setenv("HOME", t.TempDir())
+			tempHome(t)
 			defer hostClosed.Store(hostClosed.Load())
 			resetLogIndex()
 			defer resetLogIndex()
@@ -643,7 +643,7 @@ func TestPollLifecycleDrainsBeforeReturningAndResumes(t *testing.T) {
 }
 
 func TestRefreshDeadlineRetainsLastValidReadingAndBoundsWorkers(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = nil
 		for i := range 6 {
@@ -690,7 +690,7 @@ func TestRefreshDeadlineRetainsLastValidReadingAndBoundsWorkers(t *testing.T) {
 }
 
 func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		twoClaudeAccounts(h)
 		first, second := h.files[0], h.files[1]
@@ -728,7 +728,7 @@ func TestRateLimitFollowsVerifiedScopeAcrossSignIns(t *testing.T) {
 }
 
 func TestPoolAndRefreshKeepUsageResultWhileProfileRuns(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, status := range []int{http.StatusOK, http.StatusTooManyRequests} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -779,7 +779,7 @@ func TestPoolAndRefreshKeepUsageResultWhileProfileRuns(t *testing.T) {
 }
 
 func TestRefreshDoesNotMistakeAProfileReadForQuota(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[:1]
 		acceptKey("synthetic")
@@ -806,7 +806,7 @@ func TestRefreshDoesNotMistakeAProfileReadForQuota(t *testing.T) {
 }
 
 func TestRefreshDoesNotClearCooldownOnUnrelatedChanges(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	for _, change := range []string{"duration", "natural reset", "credits", "slot reorder", "late reply"} {
 		t.Run(change, func(t *testing.T) {
 			withPoolHost(t, func(t *testing.T, h *poolHost) {
@@ -866,7 +866,7 @@ func TestRefreshDoesNotClearCooldownOnUnrelatedChanges(t *testing.T) {
 }
 
 func TestPoolCannotClearDuringAPlanChange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[:1]
 		acceptKey("synthetic")
@@ -940,7 +940,7 @@ func TestAPlanChangeKeepsTheUsageReadJustBeforeIt(t *testing.T) {
 }
 
 func TestSuccessfulRefreshReplacesAnEarlierPoolTimeout(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {
 		h.files = h.files[1:]
 		acceptKey("synthetic")

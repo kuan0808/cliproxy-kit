@@ -1583,7 +1583,11 @@ func writeAtomic(path string, body []byte) error {
 		_ = os.Remove(tmp) // on a full disk, its space is given back
 		return errWrite
 	}
-	return os.Rename(tmp, path)
+	if errRename := replaceFile(tmp, path); errRename != nil {
+		_ = os.Remove(tmp)
+		return errRename
+	}
+	return nil
 }
 
 // Bindings and routes are kept across restarts: a restart must not move a session's thread.

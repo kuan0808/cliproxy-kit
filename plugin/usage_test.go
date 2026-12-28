@@ -314,7 +314,7 @@ func TestAccountsOffTheProxyAreMaskedLikeItsOwn(t *testing.T) {
 // Lines the disk refuses come back to be written on the next pass. The refusal is the plugin's
 // error until a write works, and a read of the log that works leaves it.
 func TestLinesTheDiskRefusesComeBack(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -362,7 +362,7 @@ func TestARefreshReadsAnAccountAtMostOnceAMinute(t *testing.T) {
 // A day lists what its requests ran and its largest sessions: those readings tell by their part
 // first, then the rest by weight.
 func TestADayNamesItsLargestSessions(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	defer func(day func(int64, *time.Location) string) { core.DayOf = day }(core.DayOf)
 	core.DayOf = func(int64, *time.Location) string { return "2026-10-05" }
 	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.Local)
@@ -426,7 +426,7 @@ func TestTheWeekComesFromTheLogUntilTheProxyReadsAgain(t *testing.T) {
 
 // A window that started over shortly before its reset is listed once, as the running one.
 func TestFiveHourListsARunningWindowOnce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 	used := func(f float64) *float64 { return &f }
@@ -480,7 +480,7 @@ func TestARequestFromAnotherDeviceIsToldApart(t *testing.T) {
 // on a tailnet), looked up apart from the request: a session that made one request gets the name
 // once the lookup is done.
 func TestASessionIsNamedAfterItsDevice(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	devices.Lock()
 	devices.names = map[string]deviceLookup{}
@@ -630,7 +630,7 @@ func TestAPlanIsReadAgainWhenItMayHaveChanged(t *testing.T) {
 // started over in place, and the windows of the last day beside it; readings that do not name their
 // reset list no window.
 func TestFiveHourShowsTheRunningWindowAndTheLastDays(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
 	ms := func(d time.Duration) int64 { return now.Add(d).UnixMilli() }
 	used := func(f float64) *float64 { return &f }
@@ -742,7 +742,7 @@ func resetLogIndex() {
 // in time order however late it was written, each line once, and lines past usageDays go. The
 // store loop takes written lines in, unless a report is reading them; then the next pass does.
 func TestTheLogIsReadOnceAndKeptAsItIsWritten(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state // the store loop writes what the state logged: here, nothing
@@ -803,7 +803,7 @@ func TestTheLogIsReadOnceAndKeptAsItIsWritten(t *testing.T) {
 // A month file out of reach when the log is read is read again by the next report: no line is
 // lost to it.
 func TestAFileOutOfReachIsReadAgain(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -838,7 +838,7 @@ func TestAFileOutOfReachIsReadAgain(t *testing.T) {
 // Two credentials of one account count as one, their lines in the order they were written: a
 // request answered in the same millisecond as a reading of the other comes first, as it was.
 func TestOneAccountsCredentialsKeepTheirOrder(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -866,7 +866,7 @@ func TestOneAccountsCredentialsKeepTheirOrder(t *testing.T) {
 // reading did before.
 // A counter written while the log's index is loaded stays out of it, as one read from the file does.
 func TestACounterWrittenLiveStaysOutOfTheIndex(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -896,7 +896,7 @@ func TestACounterWrittenLiveStaysOutOfTheIndex(t *testing.T) {
 // Failure and event lines add nothing to what a report says was used. Failures show in how its
 // attempts ended, which is kept apart from the tokens; events show nowhere in it.
 func TestFailureAndEventLinesChangeOnlyHowAttemptsEnded(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -1036,7 +1036,7 @@ const sessionEventsFixture = "../ui/tests/fixtures/sessionEvents.json"
 // and two cancelled retries read apart by whether they had answered. QUOTA_UPDATE_FIXTURES=1 writes
 // the page's fixture anew.
 func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	defer resetLogIndex()
 	saved := state
@@ -1170,7 +1170,7 @@ func TestASessionsEventsAreReadBackFromTheLog(t *testing.T) {
 // failure keeps its row as today; one whose only failure line read the quota gets the zero-usage
 // row, its reading counting toward the account as today; one with only pure failure lines too.
 func TestASessionWithFailuresAndNoRequestGetsARowOfItsOwn(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	saved := state
 	defer func() { state = saved }()
 	now := time.Now()
@@ -1274,7 +1274,7 @@ func fableLog(now time.Time) []core.LogEntry {
 // a second account's.
 func fableWeekRoute(t *testing.T, route func(url.Values) ([]byte, error), query url.Values, extra ...core.LogEntry) map[string]any {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	saved := state

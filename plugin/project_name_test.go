@@ -97,7 +97,7 @@ func toolCopy(t *testing.T, root string) (worktree, bare, clone string) {
 // session view.
 func TestARepositoryKnownByItsRemoteIsShownByItsName(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	saved := lookupAddr
 	lookupAddr = func(context.Context, string, string) ([]string, error) { return nil, fmt.Errorf("no name") }
 	t.Cleanup(func() { lookupAddr = saved })

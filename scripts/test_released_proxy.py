@@ -183,7 +183,8 @@ class Proxy:
                 'host': '127.0.0.1', 'port': self.port, 'auth-dir': os.path.join(WORK, 'auths'),
                 'api-keys': [CLIENT_KEY], 'request-retry': 1,
                 'remote-management': {'disable-control-panel': True},
-                'plugins': {'enabled': True, 'dir': PLUGINS, 'store-sources': [f'{STAND_IN}/registry.json']},
+                'plugins': {'enabled': True, 'dir': PLUGINS, 'store-sources': [f'{STAND_IN}/registry.json'],
+                            'store-auth': [{'match': STAND_IN, 'allow-insecure': True}]},  # it speaks http
                 'claude-api-key': [{'api-key': f'sk-made-up-{a}', 'base-url': f'{STAND_IN}/{a}',
                                     'models': [{'name': MODEL, 'alias': MODEL}]} for a in 'ABC'],
             }, f, indent=1)
@@ -281,13 +282,13 @@ def is_private():
     paths = [DATA, os.path.join(DATA, 'state.json'), os.path.join(DATA, 'usage')]
     if not WINDOWS:
         return [(p, oct(os.stat(p).st_mode & 0o777)) for p in paths if os.stat(p).st_mode & 0o077]
-    everybody = ('*S-1-1-0', '*S-1-5-11', '*S-1-5-32-545')  # Everyone, Authenticated Users, Users
     out = []
     for p in paths:
         saved = os.path.join(WORK, 'acl.txt')
         subprocess.run(['icacls', p, '/save', saved], check=True, capture_output=True)
         with open(saved, encoding='utf-16') as f:
             acl = f.read()
+        # Everyone, Authenticated Users, Users
         out += [(p, acl) for who in (';;;WD)', ';;;AU)', ';;;BU)') if who in acl]
     return out
 

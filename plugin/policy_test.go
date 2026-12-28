@@ -23,7 +23,7 @@ type panel struct {
 }
 
 func newPanel(t *testing.T) *panel {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	previous, host := state, callHost
 	callHost = func(string, any) (json.RawMessage, error) { return json.RawMessage(`{"files":[]}`), nil }
 	t.Cleanup(func() { stopLoops(); loaded = sync.Once{}; state, callHost = previous, host })

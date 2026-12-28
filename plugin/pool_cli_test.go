@@ -82,11 +82,7 @@ func quotaPool(t *testing.T, url, key string, args ...string) (int, string, stri
 // With the account that has quota left switched off, both schemas give the verdict of the other one, and
 // the command takes the answer; with nobody in use they say short, which the stop explains.
 func TestQuotaPoolCommandCountsOnlyAccountsInUse(t *testing.T) {
-	for _, tool := range []string{"bash", "curl", "python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is not installed")
-		}
-	}
+	need(t, "bash", "curl", "python3")
 	savedState, savedHost, savedReads := state, callHost, quotaPolls
 	defer func() { state, callHost, quotaPolls = savedState, savedHost, savedReads }()
 	state, quotaPolls = core.New("pool-cli-choice-test", nil), newQuotaReads()
@@ -151,11 +147,7 @@ func TestQuotaPoolCommandCountsOnlyAccountsInUse(t *testing.T) {
 }
 
 func TestQuotaPoolCommandReadsBothSchemas(t *testing.T) {
-	for _, tool := range []string{"bash", "curl", "python3"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			t.Skip(tool + " is not installed")
-		}
-	}
+	need(t, "bash", "curl", "python3")
 	savedState, savedHost, savedReads := state, callHost, quotaPolls
 	defer func() { state, callHost, quotaPolls = savedState, savedHost, savedReads }()
 	state, quotaPolls = core.New("pool-cli-test", nil), newQuotaReads()

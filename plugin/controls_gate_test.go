@@ -77,7 +77,7 @@ func gateRoute(t *testing.T, session string, scoped bool) string {
 }
 
 func TestOneFixtureEveryReaderAgrees(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {

@@ -263,7 +263,7 @@ func usageFable(weekUsed, fableUsed int, weekly time.Duration) func() (int, stri
 // skips Opus as used up, quota-pool says so too, and nothing is replaced. No preview calls the
 // host or changes the state.
 func TestTheReplacementReachesEveryReaderAlike(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetLogIndex()
 	t.Cleanup(resetLogIndex)
 	withPoolHost(t, func(t *testing.T, h *poolHost) {

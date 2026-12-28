@@ -36,6 +36,17 @@ jobs:
           ls -l zips
       - uses: actions/upload-artifact@v7
         with: { name: zips, path: zips/ }
+      - run: |
+          for arch in amd64 arm64; do
+            cc=x86_64; [ $arch = arm64 ] && cc=aarch64
+            export GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC=$cc-w64-mingw32-clang
+            go vet ./...
+            for p in core policy hostcontract; do go test -c -o ../tests/$arch/$p.exe ./$p; done
+            go test -c -o ../tests/$arch/plugin.exe .
+          done
+        working-directory: plugin
+      - uses: actions/upload-artifact@v7
+        with: { name: tests, path: tests/ }
   proxy:
     needs: build
     strategy:
@@ -59,31 +70,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-11-arm]
+        include:
+          - { os: windows-latest, arch: amd64 }
+          - { os: windows-11-arm, arch: arm64 }
     runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash, working-directory: plugin } }
     steps:
       - run: git config --global core.autocrlf false
+        working-directory: .
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: plugin/go.mod
-          cache-dependency-path: plugin/go.sum
-      - run: which gcc clang python python3 py jq curl bash sh zip || true; gcc --version || true; clang --version || true
-        shell: bash
       - uses: actions/download-artifact@v8
         with: { name: zips, path: zips }
-      - run: unzip -o "zips/quota-pilot_0.0.1_windows_$(go env GOARCH).zip" -d lib
-        shell: bash
-      - run: go vet ./... ; go test ./core ./policy
-        shell: bash
-        working-directory: plugin
-        timeout-minutes: 15
-      - run: go test -timeout 300s ./hostcontract
+      - uses: actions/download-artifact@v8
+        with: { name: tests, path: tests }
+      - run: python -m zipfile -e ../zips/quota-pilot_0.0.1_windows_${{ matrix.arch }}.zip ../lib
+      - run: ( cd core && ../../tests/${{ matrix.arch }}/core.exe ); ( cd policy && ../../tests/${{ matrix.arch }}/policy.exe )
+      - run: cd hostcontract && ../../tests/${{ matrix.arch }}/hostcontract.exe -test.timeout 200s
         if: always()
-        shell: bash
-        working-directory: plugin
         env: { QUOTA_PILOT_LIBRARY: "${{ github.workspace }}/lib/quota-pilot.dll" }
-      - run: go test -timeout 600s .
+      - run: ../tests/${{ matrix.arch }}/plugin.exe -test.timeout 400s
         if: always()
-        shell: bash
-        working-directory: plugin

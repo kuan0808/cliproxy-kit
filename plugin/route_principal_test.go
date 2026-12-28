@@ -125,7 +125,7 @@ func pluginService(t *testing.T, retry int, script map[string][]upstreamReply) *
 
 func pluginServiceHooks(t *testing.T, retry int, script map[string][]upstreamReply) (*contractService, *pluginHooks) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	tempHome(t)
 	resetNamed()
 	t.Cleanup(resetNamed)
 	saved := state
