@@ -20,7 +20,7 @@ export const BAND_SETTINGS = {
 export const cacheTtlFragment = (ttl: '5m' | '1h') =>
   JSON.stringify({ env: { CLAUDE_CODE_PROMPT_CACHE_TTL: ttl } }, null, 2);
 
-export const POOL_INSTALL = [
+const POOL_INSTALL = [
   'mkdir -p "$HOME/.local/bin"',
   'curl -fsSL https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool -o "$HOME/.local/bin/quota-pool"',
   'chmod +x "$HOME/.local/bin/quota-pool"',
@@ -39,7 +39,7 @@ const GEMINI_ENV = [
 ].join('\n');
 
 /** What a command takes as the reader's own address and key: never filled in by the page. */
-export const poolKeys = (address: string, key: string) =>
+const poolKeys = (address: string, key: string) =>
   `export QUOTA_POOL_URL='${address}'\nexport QUOTA_POOL_KEY='${key}'`;
 export const geminiEnv = (address: string, key: string) =>
   GEMINI_ENV.replace('<proxy address>', address).replace('<client key>', key);
@@ -47,7 +47,7 @@ export const geminiEnv = (address: string, key: string) =>
 export const POOL_ASK = 'quota-pool --model claude-fable-5-2 --floor 25';
 
 /** As docs/clients.md has them. Each file is checked before it is unpacked. */
-export const SESSION_INSTALL = [
+const SESSION_INSTALL = [
   'p=darwin_arm64',
   'release=https://github.com/kuan0808/cliproxy-kit/releases/latest',
   'file=quota-session_$p.tar.gz',
@@ -59,5 +59,39 @@ export const SESSION_INSTALL = [
 ].join('\n');
 const SESSION_SETUP =
   '"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup"';
-export const SESSION_CODEX = `${SESSION_SETUP} install --codex`;
-export const SESSION_REMOVE = `${SESSION_SETUP} remove --codex`;
+
+/** The commands that differ by the shell of the reader's computer. */
+export const SHELL = {
+  poolInstall: POOL_INSTALL,
+  poolKeys,
+  sessionInstall: SESSION_INSTALL,
+  sessionCodex: `${SESSION_SETUP} install --codex`,
+  sessionRemove: `${SESSION_SETUP} remove --codex`,
+};
+
+const POWERSHELL_SETUP = '& "$HOME\\.local\\share\\cliproxy-kit\\quota-session\\setup.cmd"';
+/** The same on Windows, for PowerShell, 5.1 of Windows itself included. */
+export const POWERSHELL: typeof SHELL = {
+  poolInstall: [
+    "$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
+    '$bin = "$HOME\\.local\\bin"',
+    'New-Item -ItemType Directory -Force $bin | Out-Null',
+    'curl.exe -fsSL "$release/quota-pool" -o "$bin\\quota-pool"',
+    'curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\\quota-pool.cmd"',
+    '$env:Path = "$bin;$env:Path"',
+  ].join('\n'),
+  poolKeys: (address, key) => `$env:QUOTA_POOL_URL = '${address}'\n$env:QUOTA_POOL_KEY = '${key}'`,
+  sessionInstall: [
+    "$p = 'windows_amd64'",
+    "$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
+    '$file = "quota-session_$p.tar.gz"',
+    'curl.exe -fsSLO "$release/$file"',
+    'curl.exe -fsSLO "$release/checksums.txt"',
+    '$sum = (Get-FileHash $file).Hash',
+    'if (Select-String -Quiet "^$sum  $file$" checksums.txt) {',
+    '  tar.exe -xzf $file; .\\quota-session\\setup.cmd install --link',
+    '} else { throw "$file does not match its checksum" }',
+  ].join('\n'),
+  sessionCodex: `${POWERSHELL_SETUP} install --codex`,
+  sessionRemove: `${POWERSHELL_SETUP} remove --codex`,
+};
