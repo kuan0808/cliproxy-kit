@@ -574,14 +574,23 @@ test('with little room above the keyboard the head scrolls too, and the field is
   }
 });
 
-test('an open layer stops following the keyboard when the page goes away', async () => {
+test('an open layer follows the keyboard on a page that is kept, not on one thrown away', async () => {
   document.documentElement.setAttribute('data-mobile', '');
   const view = seen(innerHeight);
+  const leave = (persisted: boolean) =>
+    page.run(
+      () => void window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }))
+    );
   try {
     await open('sheet');
-    await page.run(() => void window.dispatchEvent(new Event('pagehide')));
+    await leave(true);
     await view.change('resize', { height: innerHeight - 300 });
-    await view.change('scroll', {});
+    expect(covered()).toBe('300px');
+    await view.change('scroll', { offsetTop: 300 });
+    expect(covered()).toBe('0px');
+    await leave(false);
+    await view.change('scroll', { offsetTop: 0 });
+    await view.change('resize', {});
     expect(covered()).toBe('0px');
   } finally {
     view.restore();

@@ -190,11 +190,12 @@ export function Layer(props: LayerProps) {
     const view = keyboardView();
     view?.addEventListener('resize', keyboard, { signal });
     view?.addEventListener('scroll', keyboard, { signal });
-    const left = () => {
+    const left = (event: PageTransitionEvent) => {
+      if (event.persisted) return;
       view?.removeEventListener('resize', keyboard);
       view?.removeEventListener('scroll', keyboard);
     };
-    window.addEventListener('pagehide', left, { once: true, signal });
+    window.addEventListener('pagehide', left, { signal });
     // A menu beside something does not outlive the place it belongs to. A scroll does not bubble.
     const width = innerWidth;
     const height = innerHeight;
