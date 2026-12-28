@@ -652,9 +652,7 @@ test('an open layer follows the keyboard on a page that is kept, not on one thro
   document.documentElement.setAttribute('data-mobile', '');
   const view = seen(innerHeight);
   const leave = (persisted: boolean) =>
-    page.run(
-      () => void window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }))
-    );
+    page.run(() => void window.dispatchEvent(Object.assign(new Event('pagehide'), { persisted })));
   try {
     await open('sheet');
     await leave(true);
