@@ -27,12 +27,20 @@
   new one as soon as the store has installed it, with no restart. A library copied over the old one
   by hand, under the same name, runs only once the proxy restarts, interrupting every request in
   flight through it. The band updates with
-  `claude plugin update quota-band@cliproxy-kit`, or by itself once auto-update is on for the
+  `claude plugin marketplace update cliproxy-kit`, which fetches the list of versions, and then
+  `claude plugin update quota-band@cliproxy-kit`. Without the first, the second can say the old
+  version is the latest. The band updates by itself once auto-update is on for the
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
-- **Going back to 0.4.1 or older:** install Quota Pilot again from the Plugin Store and
-  choose the older release as its version: it reads everything, with no restart. Only on CLIProxyAPI
+- **Going back to 0.4.1 or older:** the Plugin Store of a current panel offers no older release of an
+  installed plugin. Ask the proxy for it, with your management key in `KEY`:
+
+  ```sh
+  curl -X POST -H "X-Management-Key: $KEY" "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"
+  ```
+
+  The older release reads everything, with no restart. Only on CLIProxyAPI
   8.1.5 or older, if the proxy has not restarted since the update, restart it first, which interrupts
   every request in flight. Without that restart the older release goes on there from the moment you
   updated and forgets the accounts and titles sessions got since. After a crash of the proxy it can

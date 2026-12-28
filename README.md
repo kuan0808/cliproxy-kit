@@ -226,7 +226,8 @@ the band shows your account.
 ## Update and uninstall
 
 1. Update Quota Pilot in **Plugin Store**. The proxy needs no restart.
-2. Run `claude plugin update quota-band@cliproxy-kit`, then `/reload-plugins`.
+2. Run `claude plugin marketplace update cliproxy-kit`, then `claude plugin update quota-band@cliproxy-kit`,
+   and `/reload-plugins` in open sessions.
 3. If you use them, install the [agent](docs/clients.md#for-agents) and [terminal](docs/clients.md#in-a-terminal) commands again.
 
 **Uninstall** Quota Pilot from **Plugins** and run `claude plugin uninstall quota-band@cliproxy-kit`.
