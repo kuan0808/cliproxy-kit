@@ -511,8 +511,8 @@ test('on a phone the layer goes down with the finger that pulls its head', async
 });
 
 /** The part of the page that can be seen, as the browser tells it when the keyboard comes. */
-function seen(height: number, more: { offsetTop?: number; scale?: number } = {}) {
-  const view = Object.assign(new EventTarget(), { height, offsetTop: 0, scale: 1, ...more });
+function seen(height: number, more: { pageTop?: number; scale?: number } = {}) {
+  const view = Object.assign(new EventTarget(), { height, pageTop: 0, scale: 1, ...more });
   const own = Object.getOwnPropertyDescriptor(window, 'visualViewport');
   Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
   const change = (type: string, next: object) =>
@@ -535,9 +535,9 @@ for (const mobile of [true, false]) {
       await view.change('resize', { height: innerHeight - 300 });
       expect(covered()).toBe('300px');
       // Chrome moves what is seen to the lower end by itself: nothing is covered then.
-      await view.change('scroll', { offsetTop: 300 });
+      await view.change('scroll', { pageTop: 300 });
       expect(covered()).toBe('0px');
-      await view.change('scroll', { offsetTop: 0 });
+      await view.change('scroll', { pageTop: 0 });
       // The focus alone does not move it: the finger may still be on another of its buttons.
       await page.run(() => (document.activeElement as HTMLElement).blur());
       expect(covered()).toBe('300px');
@@ -585,6 +585,36 @@ for (const mobile of [true, false]) {
     }
   });
 }
+
+test('in the panel the layer stays above the keyboard while Safari scrolls up to the field', async () => {
+  document.documentElement.setAttribute('data-mobile', '');
+  const { innerHeight: tall, parent, frameElement } = window;
+  const view = seen(292);
+  const panel = {
+    location: { href: '' },
+    visualViewport: window.visualViewport,
+    scrollY: 0,
+  };
+  const frame = { getBoundingClientRect: () => new DOMRect(0, -panel.scrollY, 750, 292) };
+  const put = (own: object) => {
+    for (const [name, value] of Object.entries(own)) {
+      Object.defineProperty(window, name, { configurable: true, writable: true, value });
+    }
+  };
+  try {
+    put({ parent: panel, frameElement: frame, innerHeight: 292 });
+    await open('sheet');
+    await view.change('resize', { height: 57 });
+    expect(covered()).toBe('235px');
+    // As Safari 27 told it on an iPhone held sideways: `offsetTop` was 88 as well.
+    panel.scrollY = 88;
+    await view.change('scroll', { pageTop: 88, offsetTop: 88 });
+    expect(covered()).toBe('147px');
+  } finally {
+    put({ parent, frameElement, innerHeight: tall });
+    view.restore();
+  }
+});
 
 test('in a wide window a menu moves up from the keyboard, stays open and moves back', async () => {
   const root = document.documentElement;
@@ -658,10 +688,10 @@ test('an open layer follows the keyboard on a page that is kept, not on one thro
     await leave(true);
     await view.change('resize', { height: innerHeight - 300 });
     expect(covered()).toBe('300px');
-    await view.change('scroll', { offsetTop: 300 });
+    await view.change('scroll', { pageTop: 300 });
     expect(covered()).toBe('0px');
     await leave(false);
-    await view.change('scroll', { offsetTop: 0 });
+    await view.change('scroll', { pageTop: 0 });
     await view.change('resize', {});
     expect(covered()).toBe('0px');
   } finally {

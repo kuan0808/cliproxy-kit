@@ -181,8 +181,12 @@ export const keyboardView = () => (panelWindow() ?? window).visualViewport;
 export function keyboardCover(): number {
   const seen = keyboardView();
   if (!seen || seen.scale > 1.05) return 0;
-  const top = panelWindow() ? (window.frameElement?.getBoundingClientRect().top ?? 0) : 0;
-  const by = Math.round(top + innerHeight - seen.offsetTop - seen.height);
+  const panel = panelWindow();
+  const top = panel ? (window.frameElement?.getBoundingClientRect().top ?? 0) : 0;
+  // Counted from the top of the page: when Safari scrolls up to the field, its `offsetTop` holds
+  // that scroll too, and the frame's own top a second time.
+  const end = (panel ?? window).scrollY + top + innerHeight;
+  const by = Math.round(end - seen.pageTop - seen.height);
   return by >= KEYBOARD_MIN ? by : 0;
 }
 
