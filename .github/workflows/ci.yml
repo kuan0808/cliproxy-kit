@@ -115,6 +115,9 @@ jobs:
           - { os: macos-latest, goos: darwin }
           - { os: windows-latest, goos: windows }
           - { os: windows-11-arm, goos: windows }
+          # The oldest proxy the plugin supports.
+          - { os: ubuntu-latest, goos: linux, proxy: 8.0.66 }
+          - { os: windows-latest, goos: windows, proxy: 8.0.66 }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -132,6 +135,7 @@ jobs:
         timeout-minutes: 10
         env:
           PYTHONUTF8: "1"
+          PROXY_VERSION: ${{ matrix.proxy || '8.1.40' }}
 
   band:
     strategy:
@@ -176,7 +180,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - run: pip install pywinpty==3.0.3
+      - run: python -m pip install pywinpty==3.0.3
       - run: python scripts/test_windows_commands.py
       - run: python scripts/test_quota_pool.py
       - run: python scripts/test_quota_statusline.py

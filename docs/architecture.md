@@ -2705,9 +2705,9 @@ about `#9c9a92`.
 The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23
 with synthetic accounts. The plugin tests build against the pinned SDK and run the same library with
 the newest tested host. The CI job `released-proxy` starts a released 8.1.40 on Linux, macOS and
-Windows (amd64 and arm64) with made-up accounts: its store installs the library, the page opens,
-requests are routed, and an update and the way back happen during a request
-([`test_released_proxy.py`](../scripts/test_released_proxy.py)). [Manual
+Windows (amd64 and arm64), and 8.0.66 on Linux and Windows, with made-up accounts: its store
+installs the library, the page opens, requests are routed, and an update and the way back happen
+during a request ([`test_released_proxy.py`](../scripts/test_released_proxy.py)). [Manual
 routes](../scripts/test_manual_routes.py) exercise the band alert, dynamic menu and **Back to
 requested model**.
 

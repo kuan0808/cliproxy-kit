@@ -336,7 +336,15 @@ try:
         sys.exit(0)
 
     step(f'updates to {NEWER} while a request is under way, and goes back')
+    now, ran = OLDER, {OLDER}
     for version in (NEWER, OLDER, NEWER):
+        if version in ran and tuple(map(int, PROXY.split('.'))) <= (8, 1, 5):
+            proxy.stop()  # as docs/maintenance.md asks: this proxy would go on with the library it stopped
+            proxy.start()
+            proxy.runs(now)
+            ran = {now}
+        now = version
+        ran.add(now)
         StandIn.hold.clear()
         slow = {}
         busy = threading.Thread(target=lambda: slow.update(on=proxy.turn(session(1), where[session(1)], 'take your time')))

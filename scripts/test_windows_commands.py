@@ -223,9 +223,9 @@ assert not os.path.exists(os.path.join(trap, 'ran.txt')), open(os.path.join(trap
 
 try:
     import winpty
-except ImportError:
+except ImportError as e:
     winpty = None
-    print('NOT CHECKED in a console: pywinpty is not installed')
+    print(f'NOT CHECKED in a console: {e}')
 if winpty:
     step('in a console: a confirmation, a watch, and Ctrl+C')
     console = winpty.PtyProcess.spawn([POWERSHELL, '-NoProfile', '-NoLogo'], cwd=HOME, env=ENV, dimensions=(40, 120))

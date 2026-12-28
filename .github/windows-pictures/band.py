@@ -51,7 +51,7 @@ def draw(screen, name):
 def session(name, more):
     screen = pyte.Screen(COLS, ROWS)
     stream = pyte.Stream(screen)
-    pty = winpty.PtyProcess.spawn(f'"{CLAUDE}"', cwd=WORK, env={**env, **more}, dimensions=(ROWS, COLS))
+    pty = winpty.PtyProcess.spawn([CLAUDE], cwd=WORK, env={**env, **more}, dimensions=(ROWS, COLS))
     lock = threading.Lock()
 
     def reader():
