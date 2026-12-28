@@ -764,7 +764,7 @@ describe('a row in the hand', () => {
     await openSettings();
     await take('c', 3);
     expect([tagOf('c'), layout()]).toEqual(['Not for now', 'ab|c']);
-    expect(plain(status('c'))).toBe('Let go: 1 session moves with its next message');
+    expect(plain(status('c'))).toBe('Let go: 1 session moves');
     await drop();
     await until(note);
     expect(layout()).toBe('ab|c');

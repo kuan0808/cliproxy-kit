@@ -424,8 +424,16 @@
   }
   .step {
     width: 100%;
+    /* A long reason takes a second line instead of leaving its step. */
+    b,
+    small {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
     > svg:last-child {
       margin-left: auto;
+      padding-left: 12px;
+      box-sizing: content-box;
     }
   }
   .pays {
