@@ -127,8 +127,9 @@ let duringSubmit: (() => Promise<unknown>) | undefined
 let refused: string[] = []
 /** The files the band wrote, by `named` path, and the prompts it sent or put in the box. */
 let files: Record<string, string> = {}
-/** A path as these tests write it: Claude Code on Windows hands its hooks D:\Users\me for /Users/me. */
-const named = (path: string) => path.replaceAll('\\', '/').replace(/^[A-Z]:(?=\/)/, '')
+/** A path as these tests write it: Claude Code on Windows hands its hooks D:\Users\me for /Users/me, and
+ * elsewhere C:/Users/me is a folder under the working one. */
+const named = (path: string) => path.replaceAll('\\', '/').replace(/^.*[A-Z]:(?=\/)/, '')
 let submitted: string[] = []
 /** What the band registered with Claude Code: each command and its description. */
 let registered: Record<string, string> = {}
