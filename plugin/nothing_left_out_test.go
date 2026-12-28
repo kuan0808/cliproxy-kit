@@ -71,6 +71,14 @@ var newFields = map[string]struct {
 		}},
 }
 
+// hostAnswers are the places that hold an answer in the proxy's own types. A newer proxy adds fields to
+// them, which are empty as long as the plugin does not know them.
+var hostAnswers = regexp.MustCompile(`\.(route|before|picks\[\d+\])$`)
+
+func empty(value any) bool {
+	return value == nil || value == "" || value == false || value == json.Number("0")
+}
+
 var policies060 = map[string]string{
 	"defaults": "policy: {}\n",
 	"replacements and an own order": `policy:
@@ -190,7 +198,7 @@ func differences(t *testing.T, before, after []byte, added map[string]int) (out 
 				walk(at+"."+k, m[k], n[k])
 			}
 			for _, k := range slices.Sorted(maps.Keys(n)) {
-				if _, ok := m[k]; ok {
+				if _, ok := m[k]; ok || hostAnswers.MatchString(at) && empty(n[k]) {
 					continue
 				}
 				if field, known := newFields[k]; !known || !field.at.MatchString(at) || !field.holds(n[k], n, names) {
