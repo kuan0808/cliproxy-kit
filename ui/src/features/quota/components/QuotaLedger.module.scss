@@ -789,3 +789,9 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     }
   }
 }
+
+@include finger {
+  .choose {
+    @include reach;
+  }
+}

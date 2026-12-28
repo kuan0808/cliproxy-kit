@@ -92,7 +92,9 @@ shows the reason in the conversation and sends eight requests per message, its t
 
 On the same day the three stops were put in the stop lab (`STOP_LAB_CASE` `accounts-off`, `only-one`
 and `signed-out`, and the same with `codex-` before them). `quota-session show`, `quota-pool
---session`, the band on both surfaces and Codex's footer each named the stop and its account.
+--session`, the band on both surfaces and Codex's footer each named the stop. In the runs with one
+account in use they also named that account. In the all-off runs there is no one account to name, and
+they said only that all accounts are off.
 
 ## Negative controls on 8.0.69
 

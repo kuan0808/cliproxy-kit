@@ -18,3 +18,17 @@
     @content;
   }
 }
+
+// Words to press that take 44 px of a finger's room and move nothing around them: the room reaches
+// over the space above and below, so keep other things to press out of it.
+@mixin reach {
+  position: relative;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 50% 0 auto;
+    height: max(100%, 44px);
+    transform: translateY(-50%);
+  }
+}

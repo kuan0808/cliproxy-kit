@@ -65,13 +65,15 @@ function inHand(anchor?: HTMLElement | null) {
   const active = document.activeElement as HTMLElement | null;
   const closing = active?.closest('dialog[data-closing]');
   if (closing) return before.get(closing);
-  if (active && active !== document.body) return active;
-  if (handedOn?.isConnected) return handedOn;
-  return (
-    anchor?.closest<HTMLElement>(FOCUSABLE) ??
-    anchor?.closest('[data-row]')?.querySelector<HTMLElement>(FOCUSABLE) ??
-    undefined
-  );
+  const own = anchor?.closest<HTMLElement>(FOCUSABLE);
+  const row = anchor?.closest<HTMLElement>('[data-row]');
+  const pressed = own ?? row?.querySelector<HTMLElement>(FOCUSABLE) ?? undefined;
+  if (active && active !== document.body) {
+    const layer = active.closest('dialog');
+    const inside = layer && !layer.contains(anchor!);
+    return !pressed || inside || (own ?? row)!.contains(active) ? active : pressed;
+  }
+  return handedOn?.isConnected ? handedOn : pressed;
 }
 
 /** Where the page's frame is free of the panel's own buttons, which float over its top. */
@@ -143,7 +145,11 @@ export function Layer(props: LayerProps) {
     const el = box.current!;
     if (!el.open) {
       const from = inHand(anchor);
-      if (from) before.set(el, from);
+      if (from) {
+        before.set(el, from);
+        // A dialog that closes gives the focus back to what had it when it opened.
+        from.focus({ preventScroll: true });
+      }
       el.showModal();
       openedAt.current = performance.now();
     }

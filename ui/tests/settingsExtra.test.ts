@@ -295,7 +295,7 @@ describe('on the page', () => {
 
   test('off is one line and a switch, and the switch only asks', async () => {
     const { changes } = await open();
-    expect([title(), rows()]).toEqual(['Off. Nothing is charged.', []]);
+    expect([title(), rows()]).toEqual(['Off. Quota Pilot never chooses to pay.', []]);
     await flip();
     expect(text(panel())).toContain('Choose an account and a model first.');
     expect([allow().disabled, changes]).toEqual([true, []]);
@@ -465,7 +465,7 @@ describe('on the page', () => {
     const p = paying(PLAIN, rule('a'), rule('b'));
     const { policy } = await open(p);
     await flip();
-    expect([policy(), title(), rows()]).toEqual([PLAIN, 'Off. Nothing is charged.', []]);
+    expect([policy(), title(), rows()]).toEqual([PLAIN, 'Off. Quota Pilot never chooses to pay.', []]);
     await flip();
     await wait(20);
     const chosen = [...document.querySelectorAll<HTMLInputElement>('dialog input:checked')];

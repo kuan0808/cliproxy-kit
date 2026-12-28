@@ -4,7 +4,7 @@ package main
 // script of turns, failures and moves run through the plugin at a fixed time, once per policy, and
 // every decision and every document a reader gets is compared with what 0.6.0's own code answered:
 // testdata/nothing-left-out-0.6.0.json.gz, written by this file and standin_lab_test.go in the plugin/
-// folder of 0.6.0 with QP_WRITE_060=<file> set. A field may be new only where newFields names it.
+// folder of 0.6.0 with QP_WRITE_060=<file> set. A field may be new only where newFields allows it.
 
 import (
 	"bytes"
@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -32,9 +33,43 @@ import (
 
 const answers060 = "testdata/nothing-left-out-0.6.0.json.gz"
 
-// newFields are the fields 0.6.1 adds to an account or a provider while every account is in use,
-// with the only value each may have; nil: any.
-var newFields = map[string]any{"use": "on", "use_until": json.RawMessage("null"), "reference": nil, "context_built_in": nil}
+// newFields are the fields 0.6.1 adds while every account is in use: the documents and the place in them
+// that may have each (docs/architecture.md, Serving accounts), and whether it says there what it should.
+// names are the references 0.6.0 gave the accounts, by credential.
+var newFields = map[string]struct {
+	at    *regexp.Regexp
+	holds func(value any, in map[string]any, names map[string]string) bool
+}{
+	"use": {regexp.MustCompile(`((: snapshot[^.]*|: band|switched by hand)\.body\.providers\.\w+\.credentials|: session\.body\.pool\.\w+\.credentials|: pool(-v2)?\.body\.accounts)\[\d+\]$`),
+		func(value any, _ map[string]any, _ map[string]string) bool { return value == "on" }},
+	"use_until": {regexp.MustCompile(`: pool(-v2)?\.body\.accounts\[\d+\]$`),
+		func(value any, _ map[string]any, _ map[string]string) bool { return value == nil }},
+	"reference": {regexp.MustCompile(`: snapshot[^.]*\.body\.providers\.\w+\.credentials\[\d+\]$`),
+		func(value any, in map[string]any, names map[string]string) bool {
+			id, _ := in["id"].(string)
+			said, _ := value.(string)
+			if name, ok := names[id]; ok {
+				return said == name
+			}
+			// 0.6.0 named none of the Codex accounts in these documents.
+			return strings.HasPrefix(id, "codex-") && regexp.MustCompile(`^acc_[\w-]{43}$`).MatchString(said)
+		}},
+	"context_built_in": {regexp.MustCompile(`: snapshot[^.]*\.body\.providers\.\w+$`),
+		func(value any, in map[string]any, _ map[string]string) bool {
+			sizes, _ := value.(map[string]any)
+			models, _ := in["models"].([]any)
+			for _, model := range models {
+				want := json.Number("1000000")
+				if strings.HasPrefix(model.(string), "gpt-") {
+					want = "272000"
+				}
+				if sizes[model.(string)] != want {
+					return false
+				}
+			}
+			return len(sizes) > 0 && len(sizes) == len(models)
+		}},
+}
 
 var policies060 = map[string]string{
 	"defaults": "policy: {}\n",
@@ -121,6 +156,24 @@ func differences(t *testing.T, before, after []byte, added map[string]int) (out 
 		}
 		return
 	}
+	names := map[string]string{}
+	var name func(v any)
+	name = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			id, _ := v["id"].(string)
+			if reference, ok := v["account_reference"].(string); ok && id != "" {
+				names[id] = reference
+			}
+			for _, one := range v {
+				name(one)
+			}
+		case []any:
+			for _, one := range v {
+				name(one)
+			}
+		}
+	}
 	var walk func(at string, a, b any)
 	walk = func(at string, a, b any) {
 		if m, ok := a.(map[string]any); ok {
@@ -140,12 +193,7 @@ func differences(t *testing.T, before, after []byte, added map[string]int) (out 
 				if _, ok := m[k]; ok {
 					continue
 				}
-				want, known := newFields[k]
-				if raw, null := want.(json.RawMessage); null && string(raw) == "null" {
-					want = nil
-					known = known && n[k] == nil
-				}
-				if !known || want != nil && want != n[k] {
+				if field, known := newFields[k]; !known || !field.at.MatchString(at) || !field.holds(n[k], n, names) {
 					out = append(out, fmt.Sprintf("%s.%s is new: %v", at, k, n[k]))
 					continue
 				}
@@ -176,7 +224,9 @@ func differences(t *testing.T, before, after []byte, added map[string]int) (out 
 			out = append(out, fmt.Sprintf("%s: %v is now %v", at, a, b))
 		}
 	}
-	walk("", parse(before), parse(after))
+	old := parse(before)
+	name(old)
+	walk("", old, parse(after))
 	return
 }
 

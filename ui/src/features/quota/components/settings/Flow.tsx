@@ -292,7 +292,7 @@ function labelOf({ t }: ReturnType<typeof useSay>, step: Target, s: StepState, p
   const { why } = s;
   if (s.says !== 'skipped') return t(LABELS[s.says]);
   if (why === 'mode') return t(`quota_rules.short_mode_${p.transfer.mode}`);
-  if (why !== 'none' && why !== 'off' && why !== 'spent') return t(LABELS.skipped);
+  if (why === 'other') return t(LABELS.skipped);
   return t(`quota_rules.short_${why}`, { provider: providerTitle(step.provider) });
 }
 

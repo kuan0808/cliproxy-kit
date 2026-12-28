@@ -267,8 +267,14 @@ describe('on the page', () => {
     {
       goto = null,
       state,
+      answers,
       ...more
-    }: { goto?: Goto | null; rejected?: boolean; state?: Partial<SettingsState> } = {}
+    }: {
+      goto?: Goto | null;
+      rejected?: boolean;
+      state?: Partial<SettingsState>;
+      answers?: Parameters<typeof snapshotWith>[0];
+    } = {}
   ) {
     const desk = deskOf(p, w, {
       schema: schemaWith(p, {
@@ -281,7 +287,7 @@ describe('on the page', () => {
     page = await mount(
       createElement(Flow, {
         store: desk.store,
-        snapshot: null,
+        snapshot: answers ? snapshotWith(answers) : null,
         clients: clientsOf({ last: NOW }),
         now: NOW,
         goto,
@@ -408,6 +414,26 @@ describe('on the page', () => {
     const p = map({ [fable]: [to(ASTRA)] });
     await open(says === 'Skipped, accounts are off' ? off(p, 'codex', 'x') : p, world(accounts));
     expect(steps()).toEqual([`gpt-6.3-astra${says}`]);
+  });
+
+  test.each([
+    ['en', 'Skipped, no account serves it'],
+    ['zh-TW', '會跳過，沒有帳號提供這個模型'],
+    ['zh-CN', '会跳过，没有账号提供这个模型'],
+    ['ru', 'Пропускается, модель не обслуживается'],
+  ])('a step that no account in use serves says so, seen and read out: %s', async (lang, says) => {
+    await i18n.changeLanguage(lang);
+    try {
+      const step = { ...to(ASTRA), stop: 'target_unserved', offer: '', after: 0 };
+      await open(map({ [fable]: [to(ASTRA)] }), world(), { answers: { [fable]: [step] } });
+      const button = path(fable)!.querySelector('[data-step]')!;
+      expect([steps(), button.getAttribute('aria-label')]).toEqual([
+        [`gpt-6.3-astra${says}`],
+        `1. gpt-6.3-astra, ${says}`,
+      ]);
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
   test('who pays by itself comes first and leads to extra usage; on a press it is a line', async () => {

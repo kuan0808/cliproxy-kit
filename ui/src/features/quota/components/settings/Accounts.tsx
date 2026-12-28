@@ -33,6 +33,7 @@ import {
   serving,
   setWhenUsedUp,
   standing,
+  takersOf,
   there,
   turnOn,
   whenUsedUp,
@@ -209,11 +210,12 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
       },
     });
   const { on, off } = view;
-  // In the hand, the order says what letting go would make of it.
-  const shownBy =
+  /** In the hand, what letting go would make of it. */
+  const proposed =
     lifted && over !== 'only'
-      ? orderOf(laidOut(world, policy, provider, refs(on), refs(off), now), provider).by
-      : by;
+      ? laidOut(world, policy, provider, refs(on), refs(off), now)
+      : policy;
+  const shownBy = orderOf(proposed, provider).by;
 
   const rule = whenUsedUp(policy, provider);
   const free = s.rest.filter(there);
@@ -272,7 +274,9 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
     if (over === 'only') return say('hand_only');
     if (over === 'off' && isOn(account)) {
       const { sessions } = account;
-      return on.length && sessions ? say('hand_moves', { count: sessions }) : say('hand_off');
+      const after = serving(world, proposed, provider, now);
+      const moves = sessions > 0 && takersOf(after).length > 0 && !after.using.includes(account);
+      return moves ? say('hand_moves', { count: sessions }) : say('hand_off');
     }
     if (over || i < 0) return undefined;
     if (i === 0 && on.length > 1) return say('hand_more');

@@ -244,6 +244,9 @@
   }
 }
 @include finger {
+  .copy pre {
+    padding-bottom: 56px;
+  }
   .copy button {
     min-height: 44px;
   }

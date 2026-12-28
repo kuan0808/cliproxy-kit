@@ -697,11 +697,23 @@ describe('the choices of an account', () => {
     await wait(20);
     expect(focused()).toStartWith('a•••, number 2');
   });
+
+  test('a press that leaves the focus elsewhere, as in Safari, still gives it to the row', async () => {
+    await setup(PLAIN);
+    const title = part().querySelector('h2')!;
+    await run(() => title.focus());
+    await run(() => cover('a').click());
+    await press(button('Close', dialog()!));
+    await until(() => !dialog());
+    await wait(20);
+    expect(focused()).toStartWith('a•••, number 2');
+  });
 });
 
 // ---------- presses and hands ----------
 
 let hand = { type: 'mouse', x: 0, y: 0, t: 0 };
+const PLAIN_OTHERS = setWhenUsedUp(worldWith([a, b, c]), PLAIN, 'claude', 'others', NOW);
 const point = (name: string, target: EventTarget, buttons = 1) => {
   const { type, x, y, t } = hand;
   const event = new PointerEvent(name, {
@@ -778,6 +790,21 @@ describe('a row in the hand', () => {
     await until(note);
     await take('a', 3);
     expect([layout(), plain(status('a'))]).toEqual(['|cab', 'Let go: not for now']);
+    await point('pointercancel', window, 0);
+  });
+
+  test.each([
+    ['nobody that is left can serve', PLAIN, ['c', 'b'], 'Let go: not for now'],
+    ['one that is left can serve', PLAIN, ['b'], 'Let go: 1 session moves'],
+    ['it takes over itself', PLAIN_OTHERS, ['c', 'b'], 'Let go: not for now'],
+  ])('below the last while %s', async (_, policy, signedOut, says) => {
+    proxy.more = Object.fromEntries(
+      signedOut.map((name) => [name, { read_failure: 'refused', read_status: 401 }])
+    );
+    elsewhere(policy);
+    await openSettings();
+    await take('a', 3);
+    expect([layout().split('|')[1].includes('a'), plain(status('a'))]).toEqual([true, says]);
     await point('pointercancel', window, 0);
   });
 

@@ -222,6 +222,56 @@ test('a press that focuses nothing, as in Safari, gives the focus to what was pr
   expect(focused()).toBe('menu');
 });
 
+test('a press that leaves the focus on something else gives it to what was pressed', async () => {
+  const { prototype } = HTMLDialogElement;
+  const { showModal, close } = prototype;
+  // As the HTML standard has it: a dialog that closes focuses what had the focus when it opened.
+  const had = new WeakMap<HTMLDialogElement, HTMLElement>();
+  prototype.showModal = function () {
+    had.set(this, document.activeElement as HTMLElement);
+    showModal.call(this);
+  };
+  prototype.close = function (value) {
+    close.call(this, value);
+    had.get(this)?.focus();
+  };
+  try {
+    await page.run(() => {
+      $('#sheet').focus();
+      $('#menu').click();
+    });
+    expect(focused()).toBe('two');
+    await escape();
+    await wait(10);
+    expect(focused()).toBe('menu');
+  } finally {
+    Object.assign(prototype, { showModal, close });
+  }
+});
+
+test('a layer inside an open one gives the focus back in there', async () => {
+  const inner = () => $('dialog dialog') as HTMLDialogElement;
+  extra = { children: [h('button', { key: 'more', id: 'more' }, 'more')] };
+  await open('menu');
+  $('#more').focus();
+  const child = h(Layer, {
+    key: 'inner',
+    kind: 'menu',
+    label: 'Inside',
+    closeLabel: 'Close it',
+    anchor: $('#menu'),
+    onClose: () => {},
+    children: h(Item, { onPress: () => {}, children: 'in' }),
+  });
+  extra = { children: [h('button', { key: 'more', id: 'more' }, 'more'), child] };
+  await page.run(() => show(['menu', 'inner']));
+  expect(inner().contains(document.activeElement)).toBe(true);
+  extra = { children: [h('button', { key: 'more', id: 'more' }, 'more')] };
+  await page.run(() => show(['menu']));
+  await wait(10);
+  expect(focused()).toBe('more');
+});
+
 test('Escape closes once, after its movement, also when the browser does not ask', async () => {
   less = false;
   await open('sheet');

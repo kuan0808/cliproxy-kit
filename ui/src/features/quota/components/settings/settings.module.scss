@@ -175,6 +175,7 @@
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
+  flex: none;
 }
 .help {
   margin-right: -10px;
@@ -182,9 +183,21 @@
 /* The search has a field of its own here, so it does not float between the views and the help. */
 .find.find {
   flex: 0 1 240px;
+  /* A container has no width of its own: this is the field's, by which the line wraps. */
+  width: 195px;
+  container-type: inline-size;
   background: var(--tray);
   input {
     padding-right: 12px;
+  }
+  input:placeholder-shown {
+    text-overflow: ellipsis;
+  }
+}
+/* Beside Undo and Help on a small phone there is room for its icon alone. */
+@container (max-width: 100px) {
+  .find.find input::placeholder {
+    color: transparent !important;
   }
 }
 .switch {
@@ -1185,7 +1198,15 @@ button.setting:active {
     margin: 0;
     border-radius: 12px;
     input::placeholder {
-      color: var(--soft) !important;
+      color: var(--soft);
+    }
+  }
+  /* Too narrow to write in beside both buttons, so it opens over the line. */
+  @media (max-width: 360px) {
+    [data-undo] + .find.find.find.find:is(:focus-within, :has(input:not(:placeholder-shown))) {
+      position: absolute;
+      inset: 0 0 8px;
+      width: auto;
     }
   }
   .help {
@@ -1742,6 +1763,9 @@ button.setting:active {
 }
 
 @include finger {
+  .find.find {
+    width: 224px;
+  }
   .pick,
   .link,
   .strong,

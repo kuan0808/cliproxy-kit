@@ -57,7 +57,7 @@ func (a labAccount) name() string { name, _, _ := strings.Cut(a.email, "@"); ret
 type labScene struct {
 	Lab struct {
 		Accounts []string          `yaml:"accounts"` // who is signed in; nil: the usual five
-		UsedUp   map[string]string `yaml:"used_up"`  // by name: 5h, 7d or fable
+		UsedUp   map[string]string `yaml:"used_up"`  // by name: 5h
 		Disabled []string          `yaml:"disabled"` // on the proxy
 		Removed  []string          `yaml:"removed"`  // signed in once, gone now
 		Clients  int               `yaml:"clients"`  // client keys that have used Claude; one without a number
@@ -548,9 +548,9 @@ func fillStandIn(t *testing.T, now time.Time, scene labScene) standIn {
 		if a.until != 0 {
 			continue
 		}
-		if at := slices.Index([]string{"7d", "5h", "fable"}, scene.Lab.UsedUp[a.name()]); at >= 0 {
+		if scene.Lab.UsedUp[a.name()] == "5h" {
 			read := last[a.id]
-			read[at] = 1
+			read[1] = 1
 			last[a.id] = read
 		}
 		reset := now.Add(a.next)

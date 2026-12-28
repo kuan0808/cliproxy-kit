@@ -2417,10 +2417,11 @@ root:
    its scene as `LAB_CONFIG`, or the page waits for the proxy to load the file.
 5. The READMEs show one card of each view, in both themes, with one Claude account left out until
    its reset (`LAB_SCENE=readme`): Claude in the Ledger and in the Forecast, Projects and sessions
-   in Usage, and the accounts in Settings. Put the card on a 540 × 452 CSS px tile of the page's
-   colour, 20 px from the top and the sides, or in the middle when it is shorter. The tile of
-   Settings is 532 px high, so that it ends between Claude's accounts and Codex's. Round the tile by
-   12 px, give it a 1 px edge, and leave 20 clear px under it. Save `ledger`, `usage`, `forecast`
+   in Usage, and the accounts in Settings. Put the card on a tile of the page's colour, 540 CSS px
+   wide, 20 px from the top and the sides, or in the middle when it is shorter. The tile is 452 px
+   high for Usage, 484 px for the Ledger and the Forecast, and 532 px for Settings, so that it ends
+   between Claude's accounts and Codex's. Round the tile by 12 px, give it a 1 px edge, and leave 20
+   clear px under it. Save `ledger`, `usage`, `forecast`
    and `settings` as `docs/images/readme/<name>-dark.png` and `-light.png` (or under
    `docs/images/zh-TW/readme/`).
 6. For `projects.png`, open Usage on Claude at 1100 CSS px, pick the Weekly Fable card and shoot only
