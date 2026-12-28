@@ -195,6 +195,7 @@ export function Layer(props: LayerProps) {
         document.activeElement!.scrollIntoView({ block: 'nearest' });
       }
     };
+    keyboard();
     const view = keyboardView();
     view?.addEventListener('resize', keyboard, { signal });
     view?.addEventListener('scroll', keyboard, { signal });

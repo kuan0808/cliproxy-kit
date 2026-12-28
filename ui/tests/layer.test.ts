@@ -548,6 +548,29 @@ for (const mobile of [true, false]) {
     }
   });
 
+  test(`${where} a layer that opens while the keyboard is up keeps clear of it`, async () => {
+    document.documentElement.toggleAttribute('data-mobile', mobile);
+    const view = seen(468);
+    const { prototype } = Element;
+    const { scrollIntoView } = prototype;
+    const brought: (string | null)[] = [];
+    prototype.scrollIntoView = function (this: Element) {
+      brought.push(this.textContent);
+    };
+    try {
+      row = { ...row, top: 500 };
+      await open('menu');
+      expect([covered(), brought]).toEqual(['300px', ['two']]);
+      // 200 px of menu end 8 px above the keyboard; a phone's stands at the bottom by its styles.
+      expect(layer().style.top).toBe(mobile ? '' : '260px');
+      await view.change('resize', { height: innerHeight });
+      expect([covered(), layer().open]).toEqual(['0px', true]);
+    } finally {
+      prototype.scrollIntoView = scrollIntoView;
+      view.restore();
+    }
+  });
+
   test(`${where} a browser bar and a page that is zoomed in do not move the layer`, async () => {
     document.documentElement.toggleAttribute('data-mobile', mobile);
     const view = seen(innerHeight);
