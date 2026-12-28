@@ -4,7 +4,8 @@ package main
 // script of turns, failures and moves run through the plugin at a fixed time, once per policy, and
 // every decision and every document a reader gets is compared with what 0.6.0's own code answered:
 // testdata/nothing-left-out-0.6.0.json.gz, written by this file and standin_lab_test.go in the plugin/
-// folder of 0.6.0 with QP_WRITE_060=<file> set. A field may be new only where newFields allows it.
+// folder of 0.6.0 with QP_WRITE_060=<file> set. A field may be new only where newFields allows it, or
+// while it is empty in an answer of the proxy's own types (hostAnswers).
 
 import (
 	"bytes"
