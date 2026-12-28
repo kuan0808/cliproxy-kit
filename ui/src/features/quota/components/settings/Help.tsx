@@ -6,13 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { IconChevronDown } from '@/components/ui/icons';
-import {
-  cacheTtlFragment,
-  geminiEnv,
-  POOL_ASK,
-  POWERSHELL,
-  SHELL,
-} from '../../localExamples';
+import { cacheTtlFragment, geminiEnv, POOL_ASK, POWERSHELL, SHELL } from '../../localExamples';
 import { sentences } from '../../settingsFields';
 import { Layer } from '../Layer';
 import { HELP_BUTTON } from './goto';

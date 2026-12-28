@@ -80,8 +80,7 @@ export const POWERSHELL: typeof SHELL = {
     'curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\\quota-pool.cmd"',
     '$env:Path = "$bin;$env:Path"',
   ].join('\n'),
-  poolKeys: (address, key) =>
-    `$env:QUOTA_POOL_URL = '${address}'\n$env:QUOTA_POOL_KEY = '${key}'`,
+  poolKeys: (address, key) => `$env:QUOTA_POOL_URL = '${address}'\n$env:QUOTA_POOL_KEY = '${key}'`,
   sessionInstall: [
     "$p = 'windows_amd64'",
     "$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",

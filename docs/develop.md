@@ -20,6 +20,13 @@ python3 scripts/test_install_plugin.py
 python3 scripts/test_connect_claude_code.py
 ```
 
+- On Windows, in Git Bash, `python scripts/test_windows_commands.py` checks the commands in PowerShell, cmd
+  and a real console (`pip install pywinpty`), and all but `test_quota_session.py`,
+  `test_quota_session_setup.py`, `test_manual_routes.py` and `test_client_gate.py` run there too.
+- `scripts/test_released_proxy.py` starts a real released CLIProxyAPI, so it runs only in CI
+  ([ci.yml](../.github/workflows/ci.yml)), on Linux, macOS and Windows.
+- `GOOS=windows scripts/build-plugin.sh <version> <amd64 or arm64>` builds the Windows library on Linux or macOS
+  with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on `PATH`.
 - `scripts/install-plugin.sh` [installs a local build](install.md#the-plugin).
 - `python3 scripts/build-client.py <version>` builds the terminal command's archives into `dist/`.
 - `git config core.hooksPath scripts/git-hooks` turns on a pre-commit check for credentials (PyYAML;

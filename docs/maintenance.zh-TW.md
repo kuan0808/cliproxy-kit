@@ -9,15 +9,15 @@
 | 位置 | 內容 | 還原方式 |
 | --- | --- | --- |
 | CLIProxyAPI 的 `config.yaml` | 開啟 `plugins:`、加入商店，以及 quota-pilot 的設定 | 刪掉這些設定。 |
-| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔（權限 0600；用戶端金鑰只存雜湊） | 刪掉這個資料夾。 |
+| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔（權限 0600，Windows 上沿用使用者資料夾的權限；用戶端金鑰只存雜湊） | 刪掉這個資料夾。 |
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | [步驟 3](../README.zh-TW.md#快速開始) 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
 | `~/.codex/config.toml`（選用） | [Codex 的 model provider](connections.zh-TW.md)和[狀態列的服務](clients.zh-TW.md#在-codex-的狀態列) | 刪掉這些設定；狀態列的服務用 `setup remove --codex` 移除。 |
 | `~/.local/share/cliproxy-kit/quota-session/`（選用） | [終端機指令](clients.zh-TW.md#在終端機裡)：使用中的版本和上一個版本 | `setup remove` |
-| `~/.local/bin/quota-session`（選用） | 指向使用中版本的連結 | `setup remove --link` |
+| `~/.local/bin/quota-session`（選用） | 指向使用中版本的連結；Windows 上是啟動它的 `quota-session.cmd` | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched`（選用） | `quota-session switch` 會更新的空檔案，讓 Codex 狀態列重新讀取對話 | 刪掉這個檔案。 |
-| `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](clients.zh-TW.md#給-agent-用) | 刪掉這個檔案。 |
+| `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](clients.zh-TW.md#給-agent-用)；Windows 上還有 `quota-pool.cmd` | 刪掉這個檔案。 |
 | 額度提前重設後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 用可比較的讀數確認提前重設後，會解除一次 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
 | agent 的 skill 資料夾（選用） | `quota-pool` skill | `npx skills remove quota-pool -g` |
 
@@ -32,7 +32,7 @@
 
   舊版讀得到全部資料，不需再重新啟動 proxy。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。舊版不會讀取更新後才有的設定：它會使用全部帳號，[先不用](configuration.zh-TW.md#使用哪些帳號)的也一樣，並沿用檔案裡留著的舊設定。你的新設定會留在檔案裡，再次更新後就恢復生效。
 - 要修改規則，請打開[設定](configuration.zh-TW.md#設定)。每次修改都會立刻生效，頁面會說明結果，不需重新啟動 proxy。
-- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列，其餘照[它改了什麼](#它改了什麼)還原。
+- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列（Windows 上在 PowerShell 執行 `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" remove`），其餘照[它改了什麼](#它改了什麼)還原。
 
 ## 疑難排解
 
@@ -79,7 +79,8 @@
 | `quota-pool` 說 `POOL_RESPONSE_INVALID` | Schema 2 呼叫收到的回應和呼叫不符，例如模型或時段不同：把網址直接指向 CLIProxyAPI。 |
 | `quota-pool --session` 說 `SESSION_NOT_SUPPORTED` | proxy 上的 quota-pilot 沒有對話資源：到插件商店更新 quota-pilot。在那之前，這段對話的狀態無從得知。 |
 | `quota-pool --session` 回應 `session: null` | 查看 `reason`。proxy 啟動後，請用自己的金鑰完成一輪主要請求。若有多位擁有者，請另開對話。 |
-| `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3` 來檢查回應：安裝 Python 3。 |
+| `quota-pool` 說 `POOL_V2_UNAVAILABLE` | Schema 2 需要 `PATH` 裡有 `python3`（Windows 上 `python` 或 `py` 也可以）來檢查回應：安裝 Python 3。 |
+| `quota-pool` 說 `NO_GIT_BASH` | 在 Windows 上它在 Git Bash 裡執行：安裝 [Git for Windows](https://git-scm.com/downloads/win)，或把 `CLAUDE_CODE_GIT_BASH_PATH` 設成它的 `bash.exe`。 |
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把網址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
 | 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |
 | verdict 是 `unmeasured`，原因是 `name_not_registered` | 沒有帳號註冊這個名稱：改用 proxy 列給用戶端的名稱，不加帳號的前綴。 |
@@ -89,7 +90,7 @@
 
 - **單一擁有者。** proxy 的每一把用戶端金鑰都視為可信。proxy 接受過某把金鑰的請求後，這把金鑰就能讀到 Claude 和 Codex 帳號的額度（遮罩過的名稱，不含 email 或路徑）、哪些帳號開著，以及每個 Codex 帳號的點數餘額。對話的第一筆成功請求決定哪把金鑰能用[額度列](architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他金鑰送出同一個對話 ID 時，會用它自己指定的模型，不會套用擁有者的路線。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](route-identity.md#route-ownership)。同一個對話 ID 一旦服務過另一把金鑰，兩把金鑰的額度列都不會再顯示這段對話，所以請勿讓不同的金鑰共用同一個 Claude 對話 ID。只把金鑰給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的金鑰最多還能讀這些內容一週。不要求金鑰的 proxy，只要最近一週服務過不帶金鑰的請求，任何連得到它的人都能讀到同樣的內容；開啟金鑰之後，直到它第一次收到帶金鑰的請求為止也是如此。透過 [`quota-pool`](clients.zh-TW.md#給-agent-用)，金鑰還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新對話最可能分到哪個帳號和原因。金鑰也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，金鑰只能讀一段對話，而且必須是它自己有一輪主要對話成功、沒有其他金鑰被服務過的對話。
 - **Antigravity Business。** 在管理面板按「重新整理」時，外掛可將已驗證的專案 ID 和該登入的 token 送到供應商的額度端點。讀數只保留在記憶體中。用戶端金鑰無法要求查詢或讀取結果。詳見 [Google 產品](architecture.md#google-products)。
-- **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600），用戶端金鑰只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
+- **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`（權限 0600；Windows 上只有這個使用者、系統管理員和系統讀得到），用戶端金鑰只存雜湊。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **用戶端的檔案。** 它不讀 Claude Code 或 Codex 的檔案。標題和專案來自請求、額度列，以及你要求時的 `quota-session`，存在 `usage/sessions.json` 和它的 `.changes` 檔，和 token 記錄分開。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的用戶端金鑰、對話 ID 和模型。要等這個網址回過 quota-pilot 的快照，它才會再附上對話的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](architecture.md#quota-band)會限制沒有回應時的等待時間。
 - **都在金鑰後面。** 頁面本身不含任何資料，一切都經過 management 路由讀取，需要管理金鑰。額度列和 `quota-pool` 的路由需要 proxy 接受過的用戶端金鑰。腳本和本文件裡的指令把金鑰送往 `127.0.0.1` 或 `localhost` 的 proxy 時一律直連，不經過 `http_proxy` 或 `ALL_PROXY`，也不讀 `.curlrc`。

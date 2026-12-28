@@ -62,7 +62,8 @@ test('the cache lifetime is one env key in a JSON fragment to merge', () => {
 
 describe('the agents’ quota query', () => {
   // On Windows scripts/test_windows_commands.py runs what stands here for it.
-  test.skipIf(process.platform === 'win32')('a clean shell can run the release asset after installation in a spaced path', () => {
+  const inShell = process.platform === 'win32' ? test.skip : test;
+  inShell('a clean shell can run the release asset after installation in a spaced path', () => {
     const home = mkdtempSync(join(process.cwd(), 'pool home '));
     try {
       const shell = [
@@ -101,7 +102,8 @@ describe('the commands Help shows', () => {
     expect(guide).toContain(`\n\`\`\`sh\n${SHELL.sessionInstall}\n\`\`\`\n`);
     expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.sessionInstall}\n\`\`\`\n`);
     expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.poolInstall}\n\`\`\`\n`);
-    for (const { sessionCodex } of [SHELL, POWERSHELL]) expect(lines).toContain(`\n${sessionCodex}\n`);
+    for (const { sessionCodex } of [SHELL, POWERSHELL])
+      expect(lines).toContain(`\n${sessionCodex}\n`);
     // The guide shortens the path of this one, which ends the same.
     expect(guide).toContain('run `setup remove --codex`');
     for (const { sessionCodex, sessionRemove } of [SHELL, POWERSHELL])

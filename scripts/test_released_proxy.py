@@ -6,8 +6,7 @@ python3 scripts/test_released_proxy.py <folder> <older version> <newer version>
 
 <folder> holds the two builds, zipped as a release zips them:
 quota-pilot_<version>_<goos>_<goarch>.zip. PROXY_VERSION picks another release of the proxy than the
-one below, whose checksum is then read from the release's own checksums.txt. KEEP=<folder> keeps the
-proxy's log and what it answered, and pictures of the page when Chrome or Edge is installed.
+one below. KEEP=<folder> keeps the proxy's log.
 
 It starts a proxy, so it runs only where CI=true, as on GitHub's machines: a second proxy on a
 computer in use can delete plugin files the first one runs from. The home, accounts, keys and
@@ -330,6 +329,11 @@ try:
     until('the state is on the disk', 20, lambda: os.path.exists(os.path.join(DATA, 'state.json')))
     snapshot = proxy.band(session(1))
     assert snapshot['sessions'][session(1)]['auth_id'], snapshot['sessions']
+
+    if os.environ.get('WITH'):  # TEMPORARY pictures
+        subprocess.run(os.environ['WITH'], shell=True, env={**os.environ, 'PAGE_URL': proxy.url + '/v0/resource/plugins/quota-pilot/ui',
+                       'PAGE_KEY': MANAGEMENT_KEY, 'PROXY_URL': proxy.url, 'PROXY_KEY': CLIENT_KEY, 'CHECK_HOME': HOME, 'MODEL': MODEL})
+        sys.exit(0)
 
     step(f'updates to {NEWER} while a request is under way, and goes back')
     for version in (NEWER, OLDER, NEWER):

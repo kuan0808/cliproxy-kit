@@ -3,11 +3,7 @@ import { mount, withDom } from './setup/dom';
 import { afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from 'bun:test';
 import { act, createElement } from 'react';
 import { Help } from '@/features/quota/components/settings/Help';
-import {
-  POOL_ASK,
-  POWERSHELL,
-  SHELL,
-} from '@/features/quota/localExamples';
+import { POOL_ASK, POWERSHELL, SHELL } from '@/features/quota/localExamples';
 import i18n from '@/i18n';
 
 setDefaultTimeout(30_000);
@@ -48,19 +44,22 @@ test.each([
   ['MacIntel', SHELL, 'On an Intel Mac'],
   ['Linux x86_64', SHELL, 'On Linux'],
   ['Win32', POWERSHELL, 'in PowerShell'],
-])('on %s every command is one of localExamples, and none holds a key or an address', async (platform, here, says) => {
-  Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
-  await open();
-  const shown = codes();
-  const [url, key] = ['fill_url', 'fill_key'].map((word) => i18n.t(`quota_help.${word}`));
-  for (const command of Object.values(here))
-    expect(shown).toContain(typeof command === 'string' ? command : command(url, key));
-  expect(shown).toContain(POOL_ASK);
-  expect(all()).toContain(says);
-  const gemini = shown.find((code) => /gemini/i.test(code))!;
-  expect([gemini.includes(url), gemini.includes(key)]).toEqual([true, true]);
-  expect(gemini).not.toMatch(/proxy address|client key/);
-});
+])(
+  'on %s every command is one of localExamples, and none holds a key or an address',
+  async (platform, here, says) => {
+    Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
+    await open();
+    const shown = codes();
+    const [url, key] = ['fill_url', 'fill_key'].map((word) => i18n.t(`quota_help.${word}`));
+    for (const command of Object.values(here))
+      expect(shown).toContain(typeof command === 'string' ? command : command(url, key));
+    expect(shown).toContain(POOL_ASK);
+    expect(all()).toContain(says);
+    const gemini = shown.find((code) => /gemini/i.test(code))!;
+    expect([gemini.includes(url), gemini.includes(key)]).toEqual([true, true]);
+    expect(gemini).not.toMatch(/proxy address|client key/);
+  }
+);
 
 test('the tools are closed, and opening one closes the others', async () => {
   await open();

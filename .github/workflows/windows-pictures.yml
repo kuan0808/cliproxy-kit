@@ -1,0 +1,82 @@
+name: windows-pictures
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+jobs:
+  library:
+    runs-on: ubuntu-latest
+    env: { GOOS: windows }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: plugin/go.mod, cache-dependency-path: plugin/go.sum }
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: { bun-version-file: ui/package.json }
+      - uses: ./.github/actions/windows-compiler
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: ui
+      - run: |
+          mkdir zips
+          for arch in amd64 arm64; do for version in 0.0.1 0.0.2; do
+            scripts/build-plugin.sh "$version" "$arch"
+            zip -j -q "zips/quota-pilot_${version}_windows_${arch}.zip" "dist/windows-$arch"/quota-pilot.*
+          done; done
+      - run: go test -c -o ../zips/stand-in.exe .
+        working-directory: plugin
+        env: { CGO_ENABLED: "1", GOARCH: amd64, CC: x86_64-w64-mingw32-clang }
+      - uses: actions/upload-artifact@v7
+        with: { name: pictures-library, path: zips/ }
+      - uses: actions/upload-artifact@v7
+        with: { name: pictures-page, path: plugin/page/index.html }
+  pictures:
+    needs: library
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    env: { PYTHONUTF8: "1", OUT: "${{ github.workspace }}\\pictures" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with: { bun-version-file: ui/package.json }
+      - uses: actions/download-artifact@v8
+        with: { name: pictures-library, path: zips }
+      - uses: actions/download-artifact@v8
+        with: { name: pictures-page, path: plugin/page }
+      - run: irm https://claude.ai/install.ps1 | iex
+        shell: pwsh
+      - run: pip install pywinpty==3.0.3 pyte==0.8.2
+      - name: page on made-up accounts with quota
+        timeout-minutes: 6
+        run: |
+          mkdir -p lab
+          LAB_OUT="$PWD/lab" LAB_SERVE=127.0.0.1:18442 LAB_SCENE=readme ./zips/stand-in.exe '-test.run=^TestStandInLab$' -test.timeout=0 > lab.log 2>&1 &
+          for i in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:18442/ && break; sleep 1; done
+          LAB_OUT="$PWD/lab" LAB_API=http://127.0.0.1:18442 LAB_CONFIG="$PWD/lab/config.yaml" PORT=18441 bun scripts/dev/serve-lab.ts > serve.log 2>&1 &
+          for i in $(seq 30); do curl -s -o /dev/null http://127.0.0.1:18441/ && break; sleep 1; done
+          NAME=lab PAGE_URL=http://127.0.0.1:18441/ PAGE_KEY=lab bun .github/windows-pictures/page.ts || { tail -20 lab.log serve.log; false; }
+        working-directory: .
+      - name: page and band in the real proxy
+        if: always()
+        timeout-minutes: 10
+        run: python scripts/test_released_proxy.py zips 0.0.1 0.0.2
+        env:
+          KEEP: pictures
+          NAME: proxy
+          WITH: python .github\windows-pictures\band.py & bun .github\windows-pictures\page.ts & bun .github\windows-pictures\screen.ts
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: pictures, path: pictures/ }
+  oldest:
+    needs: library
+    strategy:
+      fail-fast: false
+      matrix: { version: ["8.0.66", "8.1.23"] }
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: pictures-library, path: zips }
+      - run: python scripts/test_released_proxy.py zips 0.0.1 0.0.2
+        timeout-minutes: 8
+        env: { PYTHONUTF8: "1", PROXY_VERSION: "${{ matrix.version }}" }

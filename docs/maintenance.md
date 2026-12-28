@@ -9,15 +9,15 @@
 | Where | What | To undo |
 | --- | --- | --- |
 | CLIProxyAPI's `config.yaml` | `plugins:` turned on, the store, and quota-pilot's settings | Remove them. |
-| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600; client keys as hashes only) | Delete the folder. |
+| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600, on Windows your user folder's permissions; client keys as hashes only) | Delete the folder. |
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of [step 3](../README.md#quick-start), and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
 | `~/.codex/config.toml` (optional) | The [Codex provider](connections.md) and the [footer's server](clients.md#in-codexs-footer) | Remove them; `setup remove --codex` removes the footer's server. |
 | `~/.local/share/cliproxy-kit/quota-session/` (optional) | The [terminal command](clients.md#in-a-terminal): the version in use and the one before | `setup remove` |
-| `~/.local/bin/quota-session` (optional) | A link to the command's version in use | `setup remove --link` |
+| `~/.local/bin/quota-session` (optional) | A link to the command's version in use; on Windows `quota-session.cmd`, which starts it | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched` (optional) | An empty file `quota-session switch` touches, so Codex's footer reads the session again | Delete the file. |
-| `~/.local/bin/quota-pool` (optional) | The [agents' command](clients.md#for-agents) | Delete the file. |
+| `~/.local/bin/quota-pool` (optional) | The [agents' command](clients.md#for-agents); on Windows also `quota-pool.cmd` | Delete the file. |
 | CLIProxyAPI's cooldown on an account, after a reset before its time | quota-pilot clears it once a reset in place is confirmed or settles on comparable readings | Nothing to undo: the proxy sets a new cooldown at the account's next refusal. |
 | Your agents' skills folders (optional) | The `quota-pool` skill | `npx skills remove quota-pool -g` |
 
@@ -55,7 +55,8 @@
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
   and `npx skills remove quota-pool -g` remove the agents' command,
   `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` removes the terminal command and
-  its footer, then undo the rest as [What it changes](#what-it-changes) says.
+  its footer (on Windows
+  `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" remove` in PowerShell), then undo the rest as [What it changes](#what-it-changes) says.
 
 ## Troubleshooting
 
@@ -102,7 +103,8 @@
 | `quota-pool` says `POOL_RESPONSE_INVALID` | The answer to a schema 2 call did not match the call, such as another model or window: point the address directly at CLIProxyAPI. |
 | `quota-pool --session` says `SESSION_NOT_SUPPORTED` | The proxy's quota-pilot has no session resource: update quota-pilot from the Plugin Store. Until then nothing is known of the session. |
 | `quota-pool --session` returns `session: null` | Read `reason`. Complete a main turn with your key after startup. If the session has multiple owners, start a new one. |
-| `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` to check the answer: install Python 3. |
+| `quota-pool` says `POOL_V2_UNAVAILABLE` | Schema 2 needs `python3` on the `PATH` (on Windows also `python` or `py`) to check the answer: install Python 3. |
+| `quota-pool` says `NO_GIT_BASH` | On Windows it runs in Git Bash: install [Git for Windows](https://git-scm.com/downloads/win), or set `CLAUDE_CODE_GIT_BASH_PATH` to its `bash.exe`. |
 | `quota-pool` says `PROXY_ERROR` | The proxy answered another HTTP status, including a redirect: check the status in the error and point the address directly at CLIProxyAPI; the command does not follow redirects. |
 | Every verdict is `unmeasured` with `inventory` or `registry` | Retry in a minute. If an enabled account shows `registered_models: 0`, register a model for it or disable it. Otherwise check the host's account list and registry against the [pool membership rules](architecture.md#the-pool). |
 | A verdict is `unmeasured` with `name_not_registered` | No account has registered that name: ask with the name the proxy lists for clients, without an account's prefix. |
@@ -133,7 +135,8 @@
 - **Antigravity Business.** A management **Refresh** can send a verified project ID
   and its own bearer to the provider's quota endpoint. The result is in memory only.
   Client keys cannot trigger or read it. See [Google products](architecture.md#google-products).
-- **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` (mode 0600) of the proxy's user,
+- **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` of the proxy's user (mode 0600; on
+  Windows that user, administrators and the system alone can read it),
   client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.
 - **Client files.** It reads no file of Claude Code's or Codex's. Titles and projects come from the
