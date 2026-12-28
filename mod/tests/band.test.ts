@@ -81,6 +81,8 @@ const LOCAL_ENV = { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'http://127.0.0.1:83
 const TITLED = '"aiTitle":"Login page"\n"customTitle":"Fix the \\"login\\" page"\n"aiTitle":"Later title"\n'
 /** What the band's read of its transcript finds; a test sets it after `stubSession`. */
 let transcript = TITLED
+/** A device with no `sh`, as Windows: the band then reads the transcript's own file (`files`). */
+let noShell = false
 /** What the proxy's /band answers; a test sets it after `stubSession`. */
 let snapshot: Snap
 /** Whether each read of /band stamps the snapshot with the test clock's time, as a live proxy does. */
@@ -154,6 +156,7 @@ function stubSession(
   on('env.get', (_$, e) => ({ value: env[e.name] }))
   const clock = mock.clock(on, { now: NOW })
   transcript = TITLED
+  noShell = false
   snapshot = snap
   failure = undefined
   hang = undefined
@@ -206,7 +209,8 @@ function stubSession(
     files[e.path] = e.text
     return { value: undefined }
   })
-  on('fs.read', (_$, e) => ({ value: files[e.path] ?? '' }))
+  on('fs.read', (_$, e) => ({ value: (files[e.path] ?? '').slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? Infinity)) }))
+  on('fs.stat', (_$, e) => ({ value: { size: files[e.path]?.length ?? 0 } as never }))
   on('command.run', async (_$, e) => {
     if (e.command === 'clear') {
       currentId = 's2'
@@ -227,7 +231,7 @@ function stubSession(
   on('prompt.read', () => ({ value: { text: filled[filled.length - 1] ?? '', cursor: 0 } }))
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   on('turn.complete', (_$, e) => ({ text: e.answer }))
-  on('process.run', (_$, e) => (runs.push([...e.argv]), {
+  on('process.run', (_$, e) => (runs.push([...e.argv]), noShell && e.argv[0] === 'sh' ? { deny: 'spawn sh ENOENT' } : {
     value: {
       exitCode: 0,
       stdout: e.argv[0] === 'date' ? '+0800\n'
@@ -972,6 +976,29 @@ test('band on another device names a session Claude Code has not titled by its f
   transcript = '"aiTitle":"Greeting and setup"\n' + requests
   await clock.advance(60_000)
   expect(sent['X-Band-Title']).toBe('Greeting%20and%20setup')
+})
+
+test('band on Windows, with no sh and its home in USERPROFILE, names the session and keeps the handoff in that home', async ($, on) => {
+  const clock = stubSession(on, SNAP, { USERPROFILE: 'C:\\Users\\me', ANTHROPIC_BASE_URL: 'https://mac.tailnet.ts.net:8317', ANTHROPIC_AUTH_TOKEN: 'sk-device', CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' })
+  noShell = true
+  on('classic.SessionStart', () => ({}))
+  stepReplies(on)
+  root = 'C:\\Users\\me'
+  const path = 'C:\\Users\\me\\.claude\\projects\\p\\s1.jsonl'
+  // Longer than two parts of the file: the title is in the last one, the first request in the first.
+  files[path] = userRecord('hi') + '\n' + `${'x'.repeat(1023)}\n`.repeat(10 * 1024)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+  await clock.advance(10_000)
+  expect(sent['X-Band-Title']).toBe('hi')
+  files[path] += '{"type":"custom-title","customTitle":"Fix the \\"login\\" page","sessionId":"s1"}\n{"type":"ai-title","aiTitle":"Later title"}\n'
+  await clock.advance(60_000)
+  expect(sent['X-Band-Title']).toBe('Fix%20the%20%22login%22%20page')
+  await reply($)
+  forkReply = { value: { isAnswered: true, text: '## Goal\nShip.', usage: { input_tokens: 5, output_tokens: 9, cache_read_input_tokens: 9, cache_creation_input_tokens: 0 } } } as never
+  await $.command.run({ command: 'handoff', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
+  for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
+  expect(Object.keys(files).filter(f => f.includes('handoff')).map(f => f.replace(/[^/]+$/, ''))).toEqual(['C:/Users/me/.cache/cliproxy-kit/handoff/'])
 })
 
 test('a reset in place waiting for a second reading shows on the tile and in the pane when it counts', async ($, on) => {

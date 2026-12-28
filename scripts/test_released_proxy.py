@@ -329,7 +329,7 @@ try:
     until('the ledger has every request under its project', 20, kept)
     until('the state is on the disk', 20, lambda: os.path.exists(os.path.join(DATA, 'state.json')))
     snapshot = proxy.band(session(1))
-    assert snapshot['sessions'][f'claude:{session(1)}']['auth_id'], snapshot['sessions']
+    assert snapshot['sessions'][session(1)]['auth_id'], snapshot['sessions']
 
     step(f'updates to {NEWER} while a request is under way, and goes back')
     for version in (NEWER, OLDER, NEWER):

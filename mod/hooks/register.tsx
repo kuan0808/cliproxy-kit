@@ -247,10 +247,16 @@ async function langOf($: $T): Promise<string> {
   return all || messages || lang || ''
 }
 
+/** The user's folder. Windows names it in USERPROFILE and with backslashes; "/" works there too. */
+async function homeOf($: $T): Promise<string> {
+  const home = (await $.env.get('HOME')) || (await $.env.get('USERPROFILE')) || ''
+  return /^[A-Za-z]:\\/.test(home) ? home.replaceAll('\\', '/') : home
+}
+
 async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
   const gen = generation
   const [home, base, ttl, authToken, apiKey, lang] = await Promise.all([
-    $.env.get('HOME'),
+    homeOf($),
     $.env.get('ANTHROPIC_BASE_URL'),
     $.env.get('CLAUDE_CODE_PROMPT_CACHE_TTL'),
     $.env.get('ANTHROPIC_AUTH_TOKEN'),
@@ -268,7 +274,7 @@ async function refreshOnce($: $T, full: boolean): Promise<Snap | null> {
     ...prev,
     clientLocale: clientLocale(lang),
     zhTW: /^zh[-_](TW|Hant)\b/i.test(lang),
-    id, model, cwd, proxied, home: home ?? '',
+    id, model, cwd, proxied, home,
     contextTokens: usage.context.tokens ?? null,
     contextWindow: usage.context.window,
     rateLimits: usage.rateLimits.map(r => ({ kind: r.kind, percentUsed: r.percentUsed, resetsAt: r.resetsAt })),
@@ -441,15 +447,16 @@ const TRANSCRIPT_READ = [
 /**
  * A session's title as its transcript names it, read the way the proxy reads its own machine's:
  * the user's rename, else Claude Code's latest title; and, when asked, its first request. "" for
- * what is not there yet, or on a device with no `sh` (Windows).
+ * what is not there yet.
  */
 async function readTranscript($: $T, path: string, request: boolean): Promise<{ title: string, request: string }> {
   try {
-    const r = await $.process.run(['sh', '-c', TRANSCRIPT_READ, 'sh', path, TITLE_FIELD, request ? 'head' : ''])
+    const found = await $.process.run(['sh', '-c', TRANSCRIPT_READ, 'sh', path, TITLE_FIELD, request ? 'head' : ''])
+      .then(r => r.stdout, () => transcriptParts($, path, request))
     let custom = ''
     let ai = ''
     const records: string[] = []
-    for (const line of r.stdout.split('\n')) {
+    for (const line of found.split('\n')) {
       if (line.startsWith('{')) {
         records.push(line)
         continue
@@ -464,6 +471,25 @@ async function readTranscript($: $T, path: string, request: boolean): Promise<{ 
   } catch {
     return { title: '', request: '' }
   }
+}
+
+/**
+ * What TRANSCRIPT_READ prints, on a device with no `sh` (Windows): the titles in the last 8 MiB and,
+ * when asked, the user records in the first 4 MiB, read as parts of the file. Only Claude Code
+ * 2.1.326 and newer reads parts, so the shell stays the way everywhere else.
+ */
+async function transcriptParts($: $T, path: string, request: boolean): Promise<string> {
+  const { size } = await $.fs.stat(path)
+  const part = 4_194_304
+  let tail = ''
+  for (let offset = Math.max(0, size - 2 * part); offset < size; offset += part) {
+    tail += await $.fs.read(path, { offset, length: part })
+  }
+  const head = request ? await $.fs.read(path, { offset: 0, length: part }) : ''
+  return [
+    ...tail.match(new RegExp(TITLE_FIELD, 'g')) ?? [],
+    ...head.split('\n').filter(line => line.includes('"type":"user"')),
+  ].join('\n')
 }
 
 /**
