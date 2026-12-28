@@ -8,6 +8,7 @@ python scripts/test_windows_commands.py
 Nothing of this machine is read or changed: the home is a temporary folder, the keys and accounts
 are made up, and the proxy is a local stub. The console needs pywinpty (pip install pywinpty)."""
 import hashlib
+import importlib.util
 import json
 import os
 import platform
@@ -18,7 +19,12 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
+
+import unix_shell
+import windows_access
 
 if os.name != 'nt':
     sys.exit('This checks the commands on Windows.')
@@ -27,12 +33,13 @@ WORK = os.path.realpath(tempfile.mkdtemp(prefix='quota-windows-'))
 HOME = os.path.join(WORK, 'Dana Dvořák')
 KEY = 'made-up-windows-key-' + 'W' * 10
 SYSTEM32 = os.path.join(os.environ['SYSTEMROOT'], 'System32')
-POWERSHELL = os.path.join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+POWERSHELL = windows_access.POWERSHELL
 RELEASE = os.path.join(HOME, 'Downloads', '0.0.1')
 ROOT = os.path.join(HOME, '.local', 'share', 'cliproxy-kit', 'quota-session')
 LINK = os.path.join(HOME, '.local', 'bin', 'quota-session.cmd')
 CONFIG = os.path.join(HOME, '.codex', 'config.toml')
 seen = []
+asked = []  # the path and query of each request
 
 
 class Stub(BaseHTTPRequestHandler):
@@ -47,14 +54,21 @@ class Stub(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        asked.append(self.path)
         command = self.headers.get('X-Quota-Session-Command')
         seen.append((self.path.split('?')[0].rsplit('/', 1)[1], self.headers.get('Authorization'), self.headers.get('X-Quota-Session'), command))
         body = {'schema_version': 1, 'models': []}
         if self.path.endswith('/session'):
-            now = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-            body = {'schema_version': 1, 'boot_id': 'boot', 'generated_at': now, 'session': {
-                'id': self.headers['X-Quota-Session'], 'provider': 'codex', 'model': 'gpt-demo', 'generation': 1, 'auth_id': Stub.on},
-                'pool': {'codex': {'credentials': [{'id': 'aaaaaaaaaaaaaaaa', 'label': 'd•••', 'windows': []},
+            now, later = (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + s)) for s in (0, 300))
+            name = self.headers['X-Quota-Session']
+            provider = name.split(':')[0]
+            session = {'id': name, 'provider': provider, 'model': 'gpt-demo', 'generation': 1, 'auth_id': Stub.on}
+            if provider == 'claude':  # with an account to prefer, or one preferred already
+                session['extra_offer'] = {'reason_code': 'conditional', 'targets': ['bbbbbbbbbbbbbbbb']}
+            if name == 'claude:preferred':
+                session['extra_choice'] = {'status': 'pending', 'account': 'bbbbbbbbbbbbbbbb', 'model': 'gpt-demo', 'expires_at': later}
+            body = {'schema_version': 1, 'boot_id': 'boot', 'generated_at': now, 'session': session,
+                'pool': {provider: {'credentials': [{'id': 'aaaaaaaaaaaaaaaa', 'label': 'd•••', 'windows': []},
                                                    {'id': 'bbbbbbbbbbbbbbbb', 'label': 'k•••', 'windows': []}]}}}
         body = json.dumps(body).encode()
         self.send_response(200)
@@ -143,7 +157,55 @@ for wrong in (('$file).Hash', 'checksums.txt).Hash'), ('(Get-FileHash $file).Has
     assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
 code, said, err = powershell(install, cwd=empty)
 assert code == 0 and 'quota-session 0.0.1 · installed' in said, (code, said, err)
-code, said, err = powershell(guide('install --codex').strip())
+# A folder that others may read, with a config.toml in it that only this user may: so it stays, in what
+# setup writes too, before a word is in it.
+GUESTS = 'S-1-5-32-546'
+user = windows_access.outsiders([CONFIG])[0]
+for args in ([os.path.dirname(CONFIG), '/grant', f'*{GUESTS}:(OI)(CI)R'], [CONFIG, '/inheritance:r', '/grant:r', f'*{user}:F']):
+    code, said, err = run([os.path.join(SYSTEM32, 'icacls.exe'), *args])
+    assert code == 0, (code, said, err)
+beside = os.path.join(os.path.dirname(CONFIG), 'beside.txt')
+open(beside, 'w').close()
+assert windows_access.outsiders([beside, CONFIG])[1] == {beside: {GUESTS}, CONFIG: set()}
+code, said, err = run([os.path.join(SYSTEM32, 'icacls.exe'), beside, '/inheritance:r', '/grant:r', f'*{user}:F', '/deny', f'*{GUESTS}:R'])
+assert code == 0 and windows_access.outsiders([beside])[1] == {beside: set()}, (code, said, err)
+os.remove(beside)
+codex_line = guide('install --codex').strip()
+code, said, err = powershell(codex_line)
+assert code == 0 and 'Added Codex footer to' in said, (code, said, err)
+assert windows_access.outsiders([CONFIG])[1][CONFIG] == set(), 'the entry opened config.toml to others'
+code, said, err = powershell(codex_line.replace('install', 'remove'))
+assert code == 0 and open(CONFIG, 'rb').read() == mine and os.path.exists(ROOT), (code, said, err)
+assert windows_access.outsiders([CONFIG])[1][CONFIG] == set(), 'the removal opened config.toml to others'
+spec = importlib.util.spec_from_file_location('qs_setup', os.path.join(HERE, 'quota-session-setup.py'))
+qs_setup = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qs_setup)
+places, real_fdopen, before_words = qs_setup.Places(ENV), os.fdopen, []
+
+
+def watched(*args, **more):
+    f = real_fdopen(*args, **more)
+    write = f.write
+
+    def first_look(text):
+        copies = [os.path.join(places.codex_home, n) for n in os.listdir(places.codex_home) if n.startswith('.config.toml.')]
+        before_words.extend(windows_access.outsiders(copies)[1].values())
+        return write(text)
+    f.write = first_look
+    return f
+
+
+with mock.patch.object(os, 'fdopen', watched):
+    qs_setup.write_config(places, mine.decode())
+assert before_words == [set()] and open(CONFIG, 'rb').read() == mine, before_words
+with mock.patch.object(qs_setup, 'same_access', lambda path, tmp: False):
+    try:
+        qs_setup.write_config(places, 'model = "other"\n')
+        raise AssertionError('a config.toml whose access list could not be kept was replaced')
+    except qs_setup.Fail:
+        pass
+assert open(CONFIG, 'rb').read() == mine and os.listdir(places.codex_home) == ['config.toml'], os.listdir(places.codex_home)
+code, said, err = powershell(codex_line)
 assert code == 0 and 'Added Codex footer to' in said, (code, said, err)
 assert os.path.exists(LINK) and KEY not in open(CONFIG, encoding='utf-8').read()
 command = json.loads('"' + re.search(r'command = "(.*)"', open(CONFIG, encoding='utf-8').read()).group(1) + '"')
@@ -152,6 +214,26 @@ shown = [line for line in said.splitlines() if line.startswith("& '") and line.e
 assert shown, said  # the line it gives to copy runs as it is
 code, said, err = powershell(shown[0])
 assert code == 0 and 'Healthy.' in said, (code, said, err)
+
+step('a download or an archive that fails stops the lines of docs/clients.md')
+archive = os.path.join(RELEASE, f'quota-session_windows_{arch}.tar.gz')
+sums = os.path.join(RELEASE, 'checksums.txt')
+kept = {name: open(name, 'rb').read() for name in (archive, sums)}
+for gone in (archive, sums):  # the files of the installation before are in this folder, and match
+    os.remove(gone)
+    code, said, err = powershell(install, cwd=empty)
+    assert code != 0 and 'was not downloaded' in err and 'installed' not in said, (gone, code, said, err)
+    with open(gone, 'wb') as f:
+        f.write(kept[gone])
+with open(archive, 'wb') as f:
+    f.write(kept[archive][:200])
+with open(sums, 'w', newline='\n') as f:
+    f.write(f'{hashlib.sha256(kept[archive][:200]).hexdigest()}  {os.path.basename(archive)}\n')
+code, said, err = powershell(install, cwd=empty)
+assert code != 0 and 'was not unpacked' in err and 'installed' not in said, (code, said, err)
+for name, body in kept.items():
+    with open(name, 'wb') as f:
+        f.write(body)
 
 step('quota-session runs from PowerShell, cmd and as Codex starts it')
 for shell in (powershell, cmd):
@@ -163,6 +245,13 @@ for shell in (powershell, cmd):
     assert code == 2 and not said and 'claude:<session id>' in err, (shell, code, said, err)
     code, said, err = shell('quota-session switch bbbbbbbbbbbbbbbb --session codex:demo')
     assert code == 2 and seen[-1][3] is None, (code, said, err)  # not at a terminal: nothing is asked or sent
+    # Each command it shows, copied as it is, is read whole: it stops only as this is no terminal.
+    for name, verb in (('codex:demo', 'switch'), ('claude:demo', 'prefer'), ('claude:preferred', 'cancel-preference')):
+        code, said, err = shell(f'quota-session show --session {name}')
+        copied = [line[line.index('quota-session '):] for line in said.splitlines() if f'quota-session {verb} ' in line]
+        assert code == 0 and len(copied) == 1, (shell, name, code, said, err)
+        code, said, err = shell(copied[0])
+        assert code == 2 and 'Confirmation requires a terminal' in err, (shell, copied, code, said, err)
 code, said, err = run([command, 'statusline'], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
 assert code == 0 and json.loads(said)['result']['tools'][0]['name'] == 'statusline' and '\r' not in said, (code, said, err)
 
@@ -187,16 +276,47 @@ step('quota-pool runs from PowerShell and cmd through its starter, and in Git Ba
 tools = os.path.join(HOME, '.local', 'bin')
 code, said, err = powershell(guide('quota-pool.cmd') + '\nquota-pool --help')
 assert code == 0 and 'Usage' in said and sorted(os.listdir(tools)) == ['quota-pool', 'quota-pool.cmd', 'quota-session.cmd'], (code, said, err, os.listdir(tools))
-bash = os.path.join(os.path.dirname(GIT), 'bin', 'bash.exe')
+was = {name: open(os.path.join(tools, name), 'rb').read() for name in ('quota-pool', 'quota-pool.cmd')}
+for gone in was:  # a file that does not come leaves both as they were
+    for name in was:
+        with open(os.path.join(RELEASE, name), 'ab') as f:
+            f.write(b'\n')
+    os.rename(os.path.join(RELEASE, gone), os.path.join(RELEASE, 'away'))
+    code, said, err = powershell(guide('quota-pool.cmd'))
+    os.rename(os.path.join(RELEASE, 'away'), os.path.join(RELEASE, gone))
+    assert code != 0 and f'{gone} was not downloaded' in err, (gone, code, said, err)
+    assert {name: open(os.path.join(tools, name), 'rb').read() for name in was} == was, gone
+    for name in os.listdir(tools):
+        if name.endswith('.new'):
+            os.remove(os.path.join(tools, name))
+bash = os.path.join(unix_shell.GIT, 'bin', 'bash.exe')
+gits = [os.path.join(unix_shell.GIT, *at, 'git.exe') for at in (('cmd',), ('bin',), ('mingw64', 'bin'), ('clangarm64', 'bin'))]
+gits = [git for git in gits if os.path.exists(git)]
+assert os.path.exists(bash) and len(gits) > 1 and all(unix_shell.git_folder(git) == unix_shell.GIT for git in gits), gits
+with open(os.path.join(HERE, '..', 'skills', 'quota-pool', 'SKILL.md'), encoding='utf-8') as f:
+    examples = dict.fromkeys(re.findall(r'`(quota-pool --(?!help)[^`]+)`', f.read()))
+for line in examples:  # what each asks about, without any quotes it is written with
+    examples[line] = re.search(r'''--(?:model|session) ['"]?([\w.:-]+)''', line).group(1)
+assert len(examples) == 3, examples
 for shell in (powershell, cmd, lambda line, **more: run([bash, '-lc', 'PATH=$HOME/.local/bin:$PATH; ' + line], env={'HOME': HOME, **more.pop('env', {})}, **more)):
     code, said, err = shell('quota-pool --model claude-opus-5-5')
     assert code == 0 and json.loads(said) == {'schema_version': 1, 'models': []}, (code, said, err)
     assert seen[-1][:2] == ('pool', f'Bearer {KEY}'), seen[-1]
+    for line, want in examples.items():
+        code, said, err = shell(line)
+        assert code in (0, 3) and 'schema' in said.lower(), (line, code, said, err)
+        assert urllib.parse.parse_qs(asked[-1].partition('?')[2]).get('model', [seen[-1][2]]) == [want], (line, asked[-1], seen[-1])
     code, said, err = shell('quota-pool --floor 15')
     assert code == 2 and not said and err.startswith('quota-pool: '), (code, said, err)
     # The stub's answer is of schema 1: Python was found and read it.
     code, said, err = shell('quota-pool --schema-version 2 --model m --window 7d')
     assert code == 3 and json.loads(said)['code'] == 'POOL_SCHEMA_UNSUPPORTED', (code, said, err)
+# A python3 that only opens the Microsoft Store is passed over.
+store = os.path.join(WORK, 'store')
+os.makedirs(store)
+unix_shell.script(os.path.join(store, 'python3'), '#!/bin/sh\nexit 9\n')
+code, said, err = cmd('quota-pool --schema-version 2 --model m --window 7d', env={'PATH': store + os.pathsep + ENV['PATH']})
+assert code == 3 and json.loads(said)['code'] == 'POOL_SCHEMA_UNSUPPORTED', (code, said, err)
 # Windows gives a new process its ProgramFiles out of ProgramW6432.
 none = {'PATH': SYSTEM32, 'PROGRAMFILES': WORK, 'PROGRAMW6432': WORK, 'LOCALAPPDATA': WORK, 'CLAUDE_CODE_GIT_BASH_PATH': ''}
 code, said, err = run([os.path.join(tools, 'quota-pool.cmd')], env=none)
@@ -255,7 +375,8 @@ if winpty:
         console.write(line + '\r\n')
         return at
     wait_for(r'PS .*>')
-    at = typed('quota-session switch bbbbbbbbbbbbbbbb --session codex:demo')
+    shown = run([command, 'show', '--session', 'codex:demo'])[1]
+    at = typed(shown[shown.index('quota-session switch '):].splitlines()[0])
     wait_for(r'k•••.*\[y/N\]', at)
     typed('n')
     wait_for(r'\[y/N\][\s\S]*PS .*>', at)
@@ -277,6 +398,18 @@ with open(LINK, 'w') as f:
     f.write('mine\n')
 code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'install', '--link'])
 assert code == 1 and open(LINK).read() == 'mine\n', (code, said, err)
+
+step('an install and a removal at once take turns: the end is one or the other, whole')
+for _ in range(5):
+    both = [subprocess.Popen([os.path.join(trees['0.0.1'], 'setup.cmd'), verb], env=ENV, cwd=HOME, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for verb in ('remove', 'install', 'remove', 'install')]
+    ended = [(p.communicate(timeout=90)[0], p.returncode) for p in both]
+    assert [c for _, c in ended] == [0] * 4, ended
+    code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'doctor'])
+    assert (code == 0 and 'Healthy.' in said) or (code == 1 and 'is not installed here' in said and not os.path.exists(ROOT)), (code, said, err)
+code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'remove'])
+data = os.path.join(HOME, '.local', 'share')
+assert code == 0 and os.listdir(data) == [], (code, said, err, os.listdir(data))
 
 server.shutdown()
 shutil.rmtree(WORK, ignore_errors=True)

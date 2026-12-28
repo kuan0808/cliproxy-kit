@@ -1,6 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -60,9 +69,10 @@ test('the cache lifetime is one env key in a JSON fragment to merge', () => {
   });
 });
 
+// On Windows scripts/test_windows_commands.py runs what stands here for it.
+const inShell = process.platform === 'win32' ? test.skip : test;
+
 describe('the agents’ quota query', () => {
-  // On Windows scripts/test_windows_commands.py runs what stands here for it.
-  const inShell = process.platform === 'win32' ? test.skip : test;
   inShell('a clean shell can run the release asset after installation in a spaced path', () => {
     const home = mkdtempSync(join(process.cwd(), 'pool home '));
     try {
@@ -94,20 +104,52 @@ describe('the agents’ quota query', () => {
 });
 
 describe('the commands Help shows', () => {
-  const guide = readFileSync(new URL('../../docs/clients.md', import.meta.url), 'utf8');
-  /** Without the indent of the list a block stands in. */
-  const lines = guide.replace(/^ +/gm, '');
-
-  test('quota-session: as docs/clients.md has them', () => {
+  test.each(['clients.md', 'clients.zh-TW.md'])('quota-session: as docs/%s has them', (name) => {
+    const guide = readFileSync(new URL(`../../docs/${name}`, import.meta.url), 'utf8');
+    /** Without the indent of the list a block stands in. */
+    const lines = guide.replace(/^ +/gm, '');
     expect(guide).toContain(`\n\`\`\`sh\n${SHELL.sessionInstall}\n\`\`\`\n`);
     expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.sessionInstall}\n\`\`\`\n`);
     expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.poolInstall}\n\`\`\`\n`);
     for (const { sessionCodex } of [SHELL, POWERSHELL])
       expect(lines).toContain(`\n${sessionCodex}\n`);
-    // The guide shortens the path of this one, which ends the same.
-    expect(guide).toContain('run `setup remove --codex`');
-    for (const { sessionCodex, sessionRemove } of [SHELL, POWERSHELL])
-      expect(sessionRemove).toBe(sessionCodex.replace('install', 'remove'));
+  });
+
+  test('the removal on Windows runs the setup that stays installed there', () => {
+    // As docs/clients.md names it, with the arguments of `setup --help`.
+    expect(POWERSHELL.sessionRemove).toBe(
+      '& "$HOME\\.local\\share\\cliproxy-kit\\quota-session\\setup.cmd" remove --codex'
+    );
+  });
+
+  inShell('the removal takes out the status line’s entry alone', () => {
+    const home = mkdtempSync(join(process.cwd(), 'session home '));
+    try {
+      const setup = join(home, '.local/share/cliproxy-kit/quota-session/current/setup');
+      const config = join(home, '.codex/config.toml');
+      mkdirSync(join(setup, '..'), { recursive: true });
+      mkdirSync(join(config, '..'));
+      copyFileSync(new URL('../../scripts/quota-session-setup.py', import.meta.url), setup);
+      chmodSync(setup, 0o755);
+      const mine = 'model = "made-up"\n';
+      const entry = [
+        '# Added by quota-session setup, which takes it out: setup remove --codex',
+        '[mcp_servers.quota-pilot]',
+        'command = "/made-up/quota-session"',
+        'args = ["statusline"]',
+        'env_vars = ["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"]',
+      ].join('\n');
+      writeFileSync(config, `${mine}\n${entry}\n`);
+      const run = spawnSync('bash', ['-c', SHELL.sessionRemove], {
+        env: { HOME: home, PATH: '/usr/bin:/bin' },
+        encoding: 'utf8',
+      });
+      expect([run.status, run.stderr]).toEqual([0, '']);
+      expect(readFileSync(config, 'utf8')).toBe(mine);
+      expect(existsSync(setup)).toBe(true);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 
   test('each is one the shell can read, and starts nothing by itself', () => {

@@ -57,9 +57,11 @@ jobs:
           name: library-linux-${{ matrix.arch }}
           path: dist/
 
-  # Both architectures in one job, as macOS machines are few.
   darwin:
     needs: page
+    strategy:
+      matrix:
+        arch: [arm64, amd64]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -71,10 +73,12 @@ jobs:
         with:
           name: page
           path: plugin/page
-      - run: scripts/build-plugin.sh "${TAG#v}" arm64 && scripts/build-plugin.sh "${TAG#v}" amd64
+      - run: scripts/build-plugin.sh "${TAG#v}" "$ARCH"
+        env:
+          ARCH: ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
-          name: library-darwin
+          name: library-darwin-${{ matrix.arch }}
           path: dist/
 
   windows:

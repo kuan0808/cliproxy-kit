@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/url"
@@ -127,9 +128,6 @@ func appendFile(path string, body []byte, sync bool) error {
 	}
 	return errWrite
 }
-
-// cutBack shortens a file open for appending: by its name, as Windows gives such a handle no right to.
-func cutBack(f *os.File, size int64) error { return os.Truncate(f.Name(), size) }
 
 // pruneLog removes month files older than usageMonths.
 func pruneLog(now time.Time) {
@@ -451,7 +449,7 @@ func folderRoot(cwd string) (root string, repo, here bool) {
 // under their project. A folder in no repository is its own project. Folders are named as cleanPath
 // names them.
 func gitRoot(cwd string) (string, bool) {
-	for dir := cwd; dir != "/" && dir != "." && !strings.HasSuffix(dir, ":"); dir = path.Dir(dir) {
+	for dir := cwd; dir != "/" && dir != "." && dir != filepath.VolumeName(dir); dir = path.Dir(dir) {
 		git := filepath.Join(dir, ".git")
 		info, errStat := os.Stat(git)
 		if errStat == nil && !info.IsDir() {
@@ -472,7 +470,8 @@ func gitRoot(cwd string) (string, bool) {
 // worktreeMain reads a .git file for the repository a worktree belongs to. Its gitdir (relative to
 // the folder, or absolute) holds a commondir naming the repository's own git folder: <repo>/.git,
 // or a bare repository (<repo>/.bare, <repo>.git). A .git file without one, as a submodule's, is a
-// repository of its own; a worktree whose git folder is gone is placed by its path's shape.
+// repository of its own; a worktree whose git folder is gone, or not on this machine and so not
+// looked up, is placed by its path's shape.
 func worktreeMain(gitFile, dir string) string {
 	body, errRead := os.ReadFile(gitFile)
 	if errRead != nil {
@@ -485,7 +484,12 @@ func worktreeMain(gitFile, dir string) string {
 	if !filepath.IsAbs(gitdir) {
 		gitdir = filepath.Join(dir, gitdir)
 	}
-	common, errCommon := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	commondir := filepath.Join(gitdir, "commondir")
+	var common []byte
+	errCommon := fs.ErrNotExist
+	if onThisMachine(slashed(commondir)) {
+		common, errCommon = os.ReadFile(commondir)
+	}
 	if errCommon != nil {
 		if main, _, ok := strings.Cut(filepath.ToSlash(gitdir), "/.git/worktrees/"); ok && main != "" {
 			return main

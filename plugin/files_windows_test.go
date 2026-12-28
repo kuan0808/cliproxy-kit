@@ -60,3 +60,31 @@ func TestOnlyFoldersOfThisComputerAreLookedUp(t *testing.T) {
 		}
 	}
 }
+
+// A worktree here can have its repository on a share. Its .git file is read, and nothing over there: it
+// is placed by the path it names.
+func TestAWorktreesRepositoryOnAShareIsNotLookedUp(t *testing.T) {
+	root := t.TempDir()
+	app, tree := filepath.Join(root, "web-app"), filepath.Join(root, "fix-1")
+	gitdir := filepath.Join(app, ".git", "worktrees", "fix-1")
+	if os.MkdirAll(tree, 0o700) != nil || os.MkdirAll(gitdir, 0o700) != nil ||
+		os.WriteFile(filepath.Join(gitdir, "commondir"), []byte("../../../../was-read/.git\n"), 0o600) != nil {
+		t.Fatal("cannot make the worktree")
+	}
+	shared := func(path string) string { return `\\localhost\` + path[:1] + "$" + path[2:] } // this drive, as a share
+	if _, err := os.ReadFile(filepath.Join(shared(gitdir), "commondir")); err != nil {
+		t.Skipf("this drive is not shared: %v", err)
+	}
+	for named, want := range map[string]string{
+		gitdir:                           slashed(filepath.Join(root, "was-read")),
+		shared(gitdir):                   slashed(shared(app)),
+		filepath.ToSlash(shared(gitdir)): slashed(shared(app)),
+	} {
+		if err := os.WriteFile(filepath.Join(tree, ".git"), []byte("gitdir: "+named+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, repo := gitRoot(slashed(tree)); got != want || !repo {
+			t.Errorf("a worktree of %s is placed in %q, %v; want %q", named, got, repo, want)
+		}
+	}
+}

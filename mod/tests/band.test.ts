@@ -130,6 +130,13 @@ let files: Record<string, string> = {}
 /** A path as these tests write it: Claude Code on Windows hands its hooks D:\Users\me for /Users/me, and
  * elsewhere C:/Users/me is a folder under the working one. */
 const named = (path: string) => path.replaceAll('\\', '/').replace(/^.*[A-Z]:(?=\/)/, '')
+/** A file's bytes, kept while its text stays, and the ranges the band read. */
+let encoded = { text: '', bytes: new Uint8Array() }
+const bytesOf = (text: string) => {
+  if (encoded.text !== text) encoded = { text, bytes: new TextEncoder().encode(text) }
+  return encoded.bytes
+}
+let ranges: [offset: number, length: number][] = []
 let submitted: string[] = []
 /** What the band registered with Claude Code: each command and its description. */
 let registered: Record<string, string> = {}
@@ -212,8 +219,14 @@ function stubSession(
     files[named(e.path)] = e.text
     return { value: undefined }
   })
-  on('fs.read', (_$, e) => ({ value: (files[named(e.path)] ?? '').slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? Infinity)) }))
-  on('fs.stat', (_$, e) => ({ value: { size: files[named(e.path)]?.length ?? 0 } as never }))
+  on('fs.read', (_$, e) => {
+    const text = files[named(e.path)] ?? ''
+    if (e.as !== 'bytes') return { value: text }
+    const at = e.offset ?? 0
+    ranges.push([at, e.length ?? Infinity])
+    return { value: { base64: bytesOf(text).subarray(at, at + (e.length ?? Infinity)).toBase64() } }
+  })
+  on('fs.stat', (_$, e) => ({ value: { size: bytesOf(files[named(e.path)] ?? '').length } as never }))
   on('command.run', async (_$, e) => {
     if (e.command === 'clear') {
       currentId = 's2'
@@ -1003,6 +1016,36 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
   expect(Object.keys(files).filter(f => /^\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
 })
+
+{
+  const MiB = 1_048_576
+  const filler = (bytes: number) => `${'x'.repeat(1023)}\n`.repeat(bytes / 1024)
+  const asked = '請修登入頁'.repeat(3)
+  const later = `${userRecord('later')}\n`
+  const where: [what: string, before: () => string, title: string | undefined][] = [
+    // A request of 4 MiB or more is passed over, and the next one lies across two parts, its letters too.
+    ['after one of over 4 MiB', () => `${userRecord('é'.repeat(5 * MiB))}\n${filler(4 * MiB)}`, asked],
+    ['across two parts', () => filler(4 * MiB - 1024) + `${'x'.repeat(949)}\n`, asked],
+    ['past the first 64 MiB', () => filler(64 * MiB), undefined],
+  ]
+  for (const [what, before, title] of where) {
+    test(`band with no sh looks for the first request as the shell does: ${what}`, async ($, on) => {
+      const clock = stubSession(on, SNAP, { USERPROFILE: 'C:\\Users\\me', ANTHROPIC_BASE_URL: 'https://mac.tailnet.ts.net:8317', ANTHROPIC_AUTH_TOKEN: 'sk-device', CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' })
+      noShell = true
+      ranges = []
+      on('classic.SessionStart', () => ({}))
+      root = 'C:\\Users\\me'
+      const path = '/Users/me/.claude/projects/p/s1.jsonl'
+      files[path] = `${before()}${userRecord(asked)}\n${later}${filler(9 * MiB)}`
+      await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+      await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+      await clock.advance(10_000)
+      expect(sent['X-Band-Title']).toBe(title && encodeURIComponent(title))
+      expect(ranges.length).toBeGreaterThan(2)
+      expect(Math.max(...ranges.map(([, length]) => length))).toBeLessThanOrEqual(4 * MiB) // more is refused
+    })
+  }
+}
 
 test('a reset in place waiting for a second reading shows on the tile and in the pane when it counts', async ($, on) => {
   // d•••'s weekly reading fell with its reset time unchanged: the plugin holds the figure before

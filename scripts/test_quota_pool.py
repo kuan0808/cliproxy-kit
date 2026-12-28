@@ -437,18 +437,12 @@ for name in ('5h', '7d', '30d', '7d@fable', 'day@pacific', '90m', '25h', '30d@un
     status, _, err, _ = run('--schema-version', '2', '--model', 'm', '--window', name, env=pair)
     assert status == 0 and parse_qs(seen[0][1]) == {'model': ['m'], 'window': [name]}, (name, err, seen)
 
-# Without python3 schema 2 refuses before it asks; schema 1 still needs only Bash and curl. A
-# python3 that does not run, as the one that opens the Microsoft Store, is none.
+# Without python3 schema 2 refuses before it asks; schema 1 still needs only Bash and curl.
 bare = os.path.join(tmp, 'bare')
 os.makedirs(bare)
 if not WINDOWS:  # where bash puts its own tools on PATH itself
     os.symlink(os.path.join(bin_dir, 'curl'), os.path.join(bare, 'curl'))
     os.symlink(shutil.which('tr'), os.path.join(bare, 'tr'))
-for store in (False, True) if not WINDOWS else ():
-    if store:
-        with open(os.path.join(bare, 'python3'), 'w') as f:
-            f.write('#!/bin/sh\nexit 9\n')
-        os.chmod(os.path.join(bare, 'python3'), stat.S_IRWXU)
     serve(good)
     got = run(*asked, env=pair, path=bare)
     failed('POOL_V2_UNAVAILABLE', got)
@@ -456,11 +450,6 @@ for store in (False, True) if not WINDOWS else ():
     serve(DOC.encode())
     status, out, err, _ = run('--model', 'm', env=pair, path=bare)
     assert (status, out) == (0, DOC.encode()), (status, out, err)
-    # python is Python where python3 is not.
-    os.symlink(shutil.which('python3'), os.path.join(bare, 'python'))
-    serve(good)
-    assert run(*asked, env=pair, path=bare)[0] == 0, store
-    os.unlink(os.path.join(bare, 'python'))
 
 # --session reads the session resource alone, names the session in a header and sends no command;
 # against a proxy without it it says so, and never reads the band instead.

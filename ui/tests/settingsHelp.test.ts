@@ -41,18 +41,20 @@ const all = () => document.querySelector('dialog')!.textContent!;
 const codes = () => [...document.querySelectorAll('code')].map((el) => el.textContent!);
 
 test.each([
-  ['MacIntel', SHELL, 'On an Intel Mac'],
-  ['Linux x86_64', SHELL, 'On Linux'],
-  ['Win32', POWERSHELL, 'in PowerShell'],
+  ['MacIntel', SHELL, 'On an Intel Mac', (name: string) => `export ${name}=`],
+  ['Linux x86_64', SHELL, 'On Linux', (name: string) => `export ${name}=`],
+  ['Win32', POWERSHELL, 'in PowerShell', (name: string) => `$env:${name} = `],
 ])(
   'on %s every command is one of localExamples, and none holds a key or an address',
-  async (platform, here, says) => {
+  async (platform, here, says, sets) => {
     Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
     await open();
     const shown = codes();
     const [url, key] = ['fill_url', 'fill_key'].map((word) => i18n.t(`quota_help.${word}`));
     for (const command of Object.values(here))
-      expect(shown).toContain(typeof command === 'string' ? command : command(url, key));
+      if (typeof command === 'string') expect(shown).toContain(command);
+    // The variables quota-pool and quota-session read, as their --help names them.
+    expect(shown).toContain(`${sets('QUOTA_POOL_URL')}'${url}'\n${sets('QUOTA_POOL_KEY')}'${key}'`);
     expect(shown).toContain(POOL_ASK);
     expect(all()).toContain(says);
     const gemini = shown.find((code) => /gemini/i.test(code))!;

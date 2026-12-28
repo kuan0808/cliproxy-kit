@@ -4,7 +4,16 @@ import os
 import shutil
 
 WINDOWS = os.name == 'nt'
-TOOLS = os.path.join(os.path.dirname(os.path.dirname(shutil.which('git'))), 'usr', 'bin') if WINDOWS else ''
+
+
+def git_folder(git):
+    """Git for Windows' own folder, from its git: in cmd or bin, or from inside Git Bash in mingw64\\bin."""
+    above = os.path.dirname(os.path.dirname(git))
+    return above if os.path.exists(os.path.join(above, 'bin', 'bash.exe')) else os.path.dirname(above)
+
+
+GIT = git_folder(shutil.which('git')) if WINDOWS else ''
+TOOLS = os.path.join(GIT, 'usr', 'bin') if WINDOWS else ''
 BASH = os.path.join(TOOLS, 'bash.exe') if WINDOWS else shutil.which('bash')
 # What a program on Windows needs of the environment to run at all.
 SYSTEM = {k: os.environ[k] for k in ('SYSTEMROOT', 'TEMP', 'PATHEXT') if WINDOWS and k in os.environ}

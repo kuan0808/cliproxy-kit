@@ -28,6 +28,9 @@ func replaceFile(tmp, path string) error {
 	}
 }
 
+// cutBack shortens a file open for appending: by its name, as Windows gives such a handle no right to.
+func cutBack(f *os.File, size int64) error { return os.Truncate(f.Name(), size) }
+
 // onThisMachine tells whether a folder, as cleanPath names it, may be looked up here: one on a drive
 // of this computer, not on a share, nor on a drive letter that stands for one.
 func onThisMachine(folder string) bool {

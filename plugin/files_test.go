@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -80,15 +81,24 @@ func TestAFolderInNoRepositoryIsItsOwnProject(t *testing.T) {
 		os.WriteFile(filepath.Join(gitdir, "commondir"), []byte("../..\n"), 0o600) != nil {
 		t.Fatal("cannot make the worktree")
 	}
-	for cwd, want := range map[string]struct {
+	type place struct {
 		root, name string
 		repo       bool
-	}{
+	}
+	places := map[string]place{
 		plain:                           {plain, "2026", false},
 		filepath.Join(app, "src", "ui"): {app, "web-app", true},
 		worktree:                        {app, "web-app", true},
 		home:                            {home, "~", false},
-	} {
+	}
+	if runtime.GOOS != "windows" { // where no folder's name ends so but a drive's
+		notes := filepath.Join(app, "drafts:", "notes")
+		if err := os.MkdirAll(notes, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		places[notes] = place{app, "web-app", true}
+	}
+	for cwd, want := range places {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)

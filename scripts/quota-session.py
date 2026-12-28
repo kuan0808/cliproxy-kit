@@ -770,6 +770,11 @@ def route_warning(doc, now, compact=False):
     return said or (words('no_replacement') if session.get('route_note') else None)
 
 
+def on_session(name):
+    """--session with an id in a command to copy; cmd passes single quotes on as part of the id."""
+    return f'--session "{name}"' if WINDOWS else f"--session '{name}'"
+
+
 def render(doc, now, reminder=None):
     session = doc.get('session')
     if not isinstance(session, dict):
@@ -812,17 +817,17 @@ def render(doc, now, reminder=None):
         name = session['id']
         choice = session.get('extra_choice')
         if isinstance(choice, dict) and choice.get('status') == 'pending' and result not in (words('expired'), words('unconfirmed')):
-            lines.append(f"  quota-session cancel-preference --session '{name}'")
+            lines.append(f'  quota-session cancel-preference {on_session(name)}')
         elif offer.get('reason_code') == 'conditional' and isinstance(offer.get('targets'), list):
             for target in offer['targets']:
                 if isinstance(target, str) and ACCOUNT_ID.fullmatch(target) and target in label:
-                    lines.append(f"  {label[target]} · quota-session prefer {target} --session '{name}'")
+                    lines.append(f'  {label[target]} · quota-session prefer {target} {on_session(name)}')
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
     for c in switch_targets(listed, session):
         covers = limited and in_use(c) and c.get('use') not in (None, '', 'on')
         name = ' · '.join(filter(None, [c['label'], words('taking_over') if covers else '', resting(c, now)]))
-        lines.append(f"  {name} · quota-session switch {c['id']} --session '{session['id']}'")
+        lines.append(f"  {name} · quota-session switch {c['id']} {on_session(session['id'])}")
     return '\n'.join(lines)
 
 

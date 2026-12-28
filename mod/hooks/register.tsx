@@ -474,22 +474,38 @@ async function readTranscript($: $T, path: string, request: boolean): Promise<{ 
 }
 
 /**
- * What TRANSCRIPT_READ prints, on a device with no `sh` (Windows): the titles in the last 8 MiB and,
- * when asked, the user records in the first 4 MiB, read as parts of the file. Only Claude Code
- * 2.1.326 and newer reads parts, so the shell stays the way everywhere else.
+ * What TRANSCRIPT_READ prints, on a device with no `sh` (Windows), read as parts of the file, at most
+ * 4 MiB each: the titles in the last 8 MiB and, when asked, the user records of the first 64 MiB, up
+ * to the part that holds the first request. Only Claude Code 2.1.326 and newer reads parts, so the
+ * shell stays the way everywhere else.
  */
 async function transcriptParts($: $T, path: string, request: boolean): Promise<string> {
   const { size } = await $.fs.stat(path)
   const part = 4_194_304
-  let tail = ''
-  for (let offset = Math.max(0, size - 2 * part); offset < size; offset += part) {
-    tail += await $.fs.read(path, { offset, length: part })
+  const bytesAt = async (offset: number, length: number) =>
+    Uint8Array.fromBase64((await $.fs.read(path, { as: 'bytes', offset, length })).base64)
+  const text = new TextDecoder()
+
+  const tail = new Uint8Array(Math.min(size, 2 * part))
+  for (let at = 0; at < tail.length; at += part) {
+    tail.set(await bytesAt(size - tail.length + at, Math.min(part, tail.length - at)), at)
   }
-  const head = request ? await $.fs.read(path, { offset: 0, length: part }) : ''
-  return [
-    ...tail.match(new RegExp(TITLE_FIELD, 'g')) ?? [],
-    ...head.split('\n').filter(line => line.includes('"type":"user"')),
-  ].join('\n')
+
+  let records: string[] = []
+  const end = request ? Math.min(size, 16 * part) : 0
+  let isInLong = false // within a record of 4 MiB or more, which is passed over
+  for (let offset = 0; offset < end;) {
+    const bytes = await bytesAt(offset, Math.min(part, end - offset))
+    if (bytes.length === 0) break
+    // The next part starts where the last whole record of this one ends.
+    const from = isInLong ? bytes.indexOf(10) + 1 : 0
+    const to = offset + bytes.length >= end ? bytes.length : bytes.lastIndexOf(10) + 1
+    records = text.decode(bytes.subarray(from, to)).split('\n').filter(line => line.includes('"type":"user"'))
+    if (firstRequest(records)) break
+    isInLong = to === 0
+    offset += to || bytes.length
+  }
+  return [...text.decode(tail).match(new RegExp(TITLE_FIELD, 'g')) ?? [], ...records].join('\n')
 }
 
 /**

@@ -32,6 +32,8 @@ import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import windows_access
+
 if os.environ.get('CI') != 'true':
     sys.exit('This starts a proxy: it runs only on a CI machine (CI=true).')
 if len(sys.argv) != 4:
@@ -199,7 +201,8 @@ class Proxy:
     def stop(self):
         """A normal stop, as Ctrl+C in its window or a service's stop."""
         self.process.send_signal(signal.CTRL_BREAK_EVENT if WINDOWS else signal.SIGTERM)
-        assert self.process.wait(40) is not None
+        code = self.process.wait(40)
+        assert code == 0, f'asked to stop, the proxy ended with {code}'
 
     def kill(self):
         self.process.kill()
@@ -275,20 +278,22 @@ def lines():
     return out
 
 
-def is_private():
-    """Nobody but this user, the system and the administrators may read what the plugin keeps."""
-    paths = [DATA, os.path.join(DATA, 'state.json'), os.path.join(DATA, 'usage')]
-    if not WINDOWS:
-        return [(p, oct(os.stat(p).st_mode & 0o777)) for p in paths if os.stat(p).st_mode & 0o077]
-    out = []
-    for p in paths:
-        saved = os.path.join(WORK, 'acl.txt')
-        subprocess.run(['icacls', p, '/save', saved], check=True, capture_output=True)
-        with open(saved, encoding='utf-16-le') as f:
-            acl = f.read()
-        # Everyone, Authenticated Users, Users
-        out += [(p, acl) for who in (';;;WD)', ';;;AU)', ';;;BU)') if who in acl]
-    return out
+def kept_files():
+    """Everything the plugin keeps, with its folders."""
+    return [DATA] + [os.path.join(at, name) for at, folders, files in os.walk(DATA) for name in folders + files]
+
+
+def check_private(*expected):
+    """Nobody but this user, the system and the administrators may read what the plugin keeps
+    (docs/maintenance.md, "Local"), these files among it."""
+    paths = kept_files()
+    for end in expected:
+        assert any(p.replace(os.sep, '/').endswith(end) for p in paths), (end, paths)
+    if WINDOWS:
+        opened = {p: who for p, who in windows_access.outsiders(paths)[1].items() if who}
+    else:
+        opened = {p: oct(os.stat(p).st_mode & 0o777) for p in paths if os.stat(p).st_mode & 0o077}
+    assert not opened, opened
 
 
 proxy = None
@@ -356,7 +361,15 @@ try:
 
     step('is killed, starts again and knows its sessions')
     time.sleep(6)  # one pass of the plugin's store loop
+    for _ in range(5):  # a save that writes a file whole leaves no changes beside it: the next one does
+        if any(p.endswith('.changes') for p in kept_files()):
+            break
+        assert proxy.turn(session(2), notes) == on[session(2)], (StandIn.served, on)
+        count[session(2)] += 1
+        time.sleep(3)
+    until('the ledger is whole before a kill', 20, kept)
     proxy.kill()
+    check_private('/state.json', '/usage/sessions.json', '.jsonl', '.changes')
     proxy.start()
     proxy.runs(NEWER)
     for id_, folder in where.items():
@@ -370,7 +383,7 @@ try:
     assert not left, left
     counted = [e for e in lines() if e.get('s')]
     assert len(counted) >= sum(count.values()), (len(counted), count)
-    assert not is_private(), is_private()
+    check_private('/state.json', '/usage/sessions.json', '.jsonl')
 
     proxy.start()
     proxy.runs(NEWER)

@@ -39,10 +39,13 @@ case $(uname -s) in
   *) echo "Build on macOS, Linux or Windows, or install a released build from the plugin store." >&2; exit 1 ;;
 esac
 # On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
-for python in python3 python py ''; do
-  [ -n "$python" ] && "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
-done
-[ -n "$python" ] || { echo "Python 3 is needed: install it, then run this again." >&2; exit 1; }
+python=python3
+if [ "$ext" = dll ]; then
+  for python in python3 python py ''; do
+    [ -n "$python" ] && "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
+  done
+  [ -n "$python" ] || { echo "Python 3 is needed: install it, then run this again." >&2; exit 1; }
+fi
 
 key=${CPA_MANAGEMENT_KEY:-}
 if [ -z "$key" ] && command -v security >/dev/null; then

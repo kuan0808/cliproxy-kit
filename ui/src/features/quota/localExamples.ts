@@ -70,27 +70,44 @@ export const SHELL = {
 };
 
 const POWERSHELL_SETUP = '& "$HOME\\.local\\share\\cliproxy-kit\\quota-session\\setup.cmd"';
-/** The same on Windows, for PowerShell, 5.1 of Windows itself included. */
+/**
+ * The same on Windows, for PowerShell, 5.1 of Windows itself included. That one goes on after a
+ * program that failed, so each exit code is checked, and a block pasted line by line goes on after
+ * an error, so the steps stand in one `& { }`.
+ */
 export const POWERSHELL: typeof SHELL = {
   poolInstall: [
-    "$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
-    '$bin = "$HOME\\.local\\bin"',
-    'New-Item -ItemType Directory -Force $bin | Out-Null',
-    'curl.exe -fsSL "$release/quota-pool" -o "$bin\\quota-pool"',
-    'curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\\quota-pool.cmd"',
-    '$env:Path = "$bin;$env:Path"',
+    '& {',
+    "  $ErrorActionPreference = 'Stop'",
+    "  $release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
+    '  $bin = "$HOME\\.local\\bin"',
+    "  $files = 'quota-pool', 'quota-pool.cmd'",
+    '  New-Item -ItemType Directory -Force $bin | Out-Null',
+    '  foreach ($file in $files) {',
+    '    curl.exe -fsSL "$release/$file" -o "$bin\\$file.new"',
+    '    if ($LASTEXITCODE) { throw "$file was not downloaded" }',
+    '  }',
+    '  foreach ($file in $files) { Move-Item -Force "$bin\\$file.new" "$bin\\$file" }',
+    '  $env:Path = "$bin;$env:Path"',
+    '}',
   ].join('\n'),
   poolKeys: (address, key) => `$env:QUOTA_POOL_URL = '${address}'\n$env:QUOTA_POOL_KEY = '${key}'`,
   sessionInstall: [
     "$p = 'windows_amd64'",
-    "$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
-    '$file = "quota-session_$p.tar.gz"',
-    'curl.exe -fsSLO "$release/$file"',
-    'curl.exe -fsSLO "$release/checksums.txt"',
-    '$sum = (Get-FileHash $file).Hash',
-    'if (Select-String -Quiet "^$sum  $file$" checksums.txt) {',
-    '  tar.exe -xzf $file; .\\quota-session\\setup.cmd install --link',
-    '} else { throw "$file does not match its checksum" }',
+    '& {',
+    "  $ErrorActionPreference = 'Stop'",
+    "  $release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'",
+    '  $file = "quota-session_$p.tar.gz"',
+    "  foreach ($name in $file, 'checksums.txt') {",
+    '    curl.exe -fsSLO "$release/$name"',
+    '    if ($LASTEXITCODE) { throw "$name was not downloaded" }',
+    '  }',
+    '  $sum = (Get-FileHash $file).Hash',
+    '  if (-not (Select-String -Quiet "^$sum  $file$" checksums.txt)) { throw "$file does not match its checksum" }',
+    '  tar.exe -xzf $file',
+    '  if ($LASTEXITCODE) { throw "$file was not unpacked" }',
+    '  .\\quota-session\\setup.cmd install --link',
+    '}',
   ].join('\n'),
   sessionCodex: `${POWERSHELL_SETUP} install --codex`,
   sessionRemove: `${POWERSHELL_SETUP} remove --codex`,

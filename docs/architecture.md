@@ -936,8 +936,9 @@ named in one of that device's folders, as a Codex session, joins it. Otherwise a
 on the proxy's machine (its requests came from here and no band placed it) is placed by the nearest
 `.git`, `.jj` or `.hg`, with worktrees (relative ones, and those of a bare repository) under their
 main repository, remembered once the folder is gone. A folder outside any repository is its own
-project. A session its band placed, and a folder on another device, on Windows or on a share, is
-never looked up: its project is the repository root its device named, else its folder. A project
+project. A session its band placed, and a folder on another device, of another system or on a share,
+is never looked up: its project is the repository root its device named, else its folder. Nor is a
+worktree's repository on a share, which the path in the worktree's `.git` places. A project
 is shown by its folder's name, and a repository known by its remote by the remote's own name
 (`github.com/owner/name` as `name`), whichever of its folders the report keeps, so a copy a tool
 keeps in a folder named by a hash shows as the repository. A repository known by no remote on
@@ -1414,13 +1415,13 @@ ambiguous window; else, over the counting accounts not `absent`, `enough` (a mea
 or above the floor), `short` (every one measured, or none in use as in schema 1) or `unmeasured`
 with `unread`. A stale, confirming or missing reading is never `short`.
 
-The command checks the answer with `python3 -I` (or `python` or `py`, where that is Python 3) before
-it prints it unchanged: strict JSON with duplicate keys refused and at most 4 MiB, `schema_version`
+The command checks the answer with `python3 -I` (on Windows also `python` or `py`) before it
+prints it unchanged: strict JSON with duplicate keys refused and at most 4 MiB, `schema_version`
 the integer 2, the models, window and floor of the call, rows that point at listed accounts, and
 counts and a verdict that follow from the rows' own readings. It takes any `why_not`. It does not
 work a row's reading out again from the account's windows: a group of sign-ins combines several.
 An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
-one that does not match the call with `POOL_RESPONSE_INVALID`, and no Python 3 with
+one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
 them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
 
@@ -2094,7 +2095,9 @@ that name their version. `setup.cmd` and `quota-session.cmd` in that folder are 
 [`quota-session.cmd`](../scripts/quota-session.cmd), which starts the Python program it is named
 after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
 `python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
-name in `~\.local\bin` that calls it.
+name in `~\.local\bin` that calls it. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
+the folder `setup remove` deletes. A new `config.toml` gets the old one's access list while it is still
+empty; where that cannot be done, the old one stays.
 
 ## The page
 

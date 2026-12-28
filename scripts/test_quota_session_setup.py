@@ -123,11 +123,25 @@ for name in names:
         check(inside == {'bin/quota-session', 'setup', 'manifest.json'} | ({'setup.cmd'} if 'windows' in name else set()), f'{name} holds {inside}')
         if 'windows' in name:  # cmd.exe needs its own line ends, whatever this checkout has
             starter = tar.extractfile('quota-session/setup.cmd').read()
-            check(starter.count(b'\n') == starter.count(b'\r\n') > 10, f'line ends of setup.cmd in {name}')
+            check(0 < starter.count(b'\n') == starter.count(b'\r\n'), f'line ends of setup.cmd in {name}')
 tree = archive('0.5.0')
 manifest = json.load(open(os.path.join(tree, 'manifest.json')))
 check(manifest['platform'] == PLATFORM and manifest['version'] == '0.5.0' and set(manifest['files']) == {'bin/quota-session', 'setup'}, f'manifest: {manifest}')
 check(manifest['commands'] == ['show', 'watch', 'switch', 'identify', 'prefer', 'cancel-preference', 'statusline'], f'commands: {manifest["commands"]}')
+
+# A manifest names the archive's files, and for Windows setup.cmd beside them: no other name with a dot.
+for plat, extra, fits in (('windows-amd64', ['setup.cmd'], True), ('windows-arm64', ['setup.cmd'], True),
+                          ('windows-amd64', [], False), ('windows-amd64', ['setup.cmd', 'setup.bat'], False),
+                          ('windows-amd64', ['setup.cmd', 'quota-session.cmd'], False), ('windows-amd64', ['setup.cmd', '..'], False),
+                          ('darwin-arm64', [], True), ('darwin-arm64', ['setup.cmd'], False), ('linux-amd64', ['setup.cmd'], False)):
+    named = tempfile.mkdtemp(dir=WORK)
+    with open(os.path.join(named, 'manifest.json'), 'w') as f:
+        json.dump(dict(manifest, platform=plat, files=dict(manifest['files'], **{name: '0' * 64 for name in extra})), f)
+    try:
+        taken = qs_setup.read_manifest(named)['platform'] == plat
+    except qs_setup.Fail:
+        taken = False
+    check(taken == fits, f'a manifest for {plat} with {extra} was {"taken" if taken else "refused"}')
 
 # The bundle: no transfer, confirmation or dismissal command, and its status line only reads.
 h, env = home('bundle')

@@ -57,7 +57,7 @@ NAME = 'quota-session'
 SERVER = 'quota-pilot'  # the MCP server name Codex lists, and the name /statusline shows
 ENV_VARS = ('QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP')
 VERSION = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$')
-FILE = re.compile(r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$')
+FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
 EXECUTABLES = ('setup', 'bin/quota-session')
 # Windows runs no file by its #! line and gives symlinks to administrators alone. There a starter
 # finds Python and the version in use: this file of the archive, installed under the name of each
@@ -115,6 +115,8 @@ class Places:
         self.versions = os.path.join(self.root, 'versions')
         self.current = os.path.join(self.root, 'current')
         self.previous = os.path.join(self.root, 'previous')
+        # Windows deletes no file that is open, so there the lock is beside the folders remove deletes.
+        self.lock = os.path.join(data, f'cliproxy-kit-{NAME}.lock') if WINDOWS else os.path.join(self.root, '.lock')
         # The one path every link and the Codex entry name: a version switch never touches them.
         self.exe = os.path.join(self.root, NAME + '.cmd') if WINDOWS else os.path.join(self.current, 'bin', NAME)
         self.setup = os.path.join(self.root, STARTER) if WINDOWS else os.path.join(self.current, 'setup')
@@ -146,10 +148,11 @@ def read_manifest(tree):
     except (OSError, ValueError):
         raise Fail(f'{tree} has no readable manifest.json: download the archive again')
     files = m.get('files') if isinstance(m, dict) else None
+    needed = EXECUTABLES + ((STARTER,) if str(m.get('platform')).startswith('windows-') else ())
     if (m.get('name') != NAME or not VERSION.match(str(m.get('version'))) or not isinstance(m.get('platform'), str)
-            or not isinstance(files, dict) or not all(FILE.match(p) and re.match(r'^[0-9a-f]{64}$', str(h))
+            or not isinstance(files, dict) or not all((FILE.match(p) or p in needed) and re.match(r'^[0-9a-f]{64}$', str(h))
                                                       for p, h in files.items())
-            or not all(p in files for p in EXECUTABLES + ((STARTER,) if m['platform'].startswith('windows-') else ()))):
+            or not all(p in files for p in needed)):
         raise Fail(f'{tree}/manifest.json is not a quota-session manifest: download the archive again')
     return m
 
@@ -257,15 +260,16 @@ def install_starters(places, tree):
 
 @contextlib.contextmanager
 def locked(places):
-    os.makedirs(places.versions, exist_ok=True)
-    with open(os.path.join(places.root, '.lock'), 'a') as f:
+    os.makedirs(os.path.dirname(places.lock), exist_ok=True)
+    with open(places.lock, 'a') as f:
         if WINDOWS:
             try:
                 msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # waits 10 s
             except OSError:
-                raise Fail('another setup is at work: nothing was changed; try again when it is done')
+                raise Fail('another setup is at work: try again when it is done')
         else:
             fcntl.flock(f, fcntl.LOCK_EX)
+        os.makedirs(places.versions, exist_ok=True)
         yield
 
 
@@ -457,6 +461,15 @@ def read_config(places):
         raise Fail(f'{places.show(places.codex_config)} could not be read: nothing was changed in Codex')
 
 
+def same_access(path, tmp):
+    """On Windows: gives tmp the access list of path, as it is, and tells whether it could."""
+    security, access_list, size = ctypes.WinDLL('advapi32'), 4, ctypes.c_ulong()  # DACL_SECURITY_INFORMATION
+    security.GetFileSecurityW(path, access_list, None, 0, ctypes.byref(size))
+    held = ctypes.create_string_buffer(size.value)
+    return bool(security.GetFileSecurityW(path, access_list, held, size, ctypes.byref(size))
+                and security.SetFileSecurityW(tmp, access_list, held))
+
+
 def write_config(places, text):
     """Replace config.toml in one step, where it really is (a link to a dotfiles copy stays a link)."""
     path = os.path.realpath(places.codex_config)
@@ -472,6 +485,8 @@ def write_config(places, text):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.config.toml.')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
+            if WINDOWS and os.path.exists(path) and not same_access(path, tmp):
+                raise Fail(f'{places.show(places.codex_config)} is left as it is: who may read it could not be kept')
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
@@ -723,15 +738,16 @@ def remove(places, link, codex):
         elif have is not None or os.path.lexists(places.link):
             lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
     if both:
-        if os.path.isdir(places.root):
-            with locked(places):
-                if not WINDOWS:
-                    shutil.rmtree(places.root)
-            if WINDOWS:  # the lock's file cannot go while it is held
+        installed = os.path.isdir(places.root)
+        with locked(places) if installed else contextlib.nullcontext():
+            if installed:
                 shutil.rmtree(places.root)
-            lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
-        with contextlib.suppress(OSError):
-            os.rmdir(os.path.dirname(places.root))
+                lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
+            with contextlib.suppress(OSError):
+                os.rmdir(os.path.dirname(places.root))
+        if WINDOWS:
+            with contextlib.suppress(OSError):  # one that another setup has open stays
+                os.unlink(places.lock)
         with contextlib.suppress(OSError):
             os.unlink(places.stamp)
     say(lines or ['Nothing of setup\'s was there to remove.'])

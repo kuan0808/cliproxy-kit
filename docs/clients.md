@@ -94,12 +94,19 @@ On Windows, in PowerShell, with [Git for Windows](https://git-scm.com/downloads/
 second file starts the first in its Git Bash:
 
 ```powershell
-$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
-$bin = "$HOME\.local\bin"
-New-Item -ItemType Directory -Force $bin | Out-Null
-curl.exe -fsSL "$release/quota-pool" -o "$bin\quota-pool"
-curl.exe -fsSL "$release/quota-pool.cmd" -o "$bin\quota-pool.cmd"
-$env:Path = "$bin;$env:Path"
+& {
+  $ErrorActionPreference = 'Stop'
+  $release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+  $bin = "$HOME\.local\bin"
+  $files = 'quota-pool', 'quota-pool.cmd'
+  New-Item -ItemType Directory -Force $bin | Out-Null
+  foreach ($file in $files) {
+    curl.exe -fsSL "$release/$file" -o "$bin\$file.new"
+    if ($LASTEXITCODE) { throw "$file was not downloaded" }
+  }
+  foreach ($file in $files) { Move-Item -Force "$bin\$file.new" "$bin\$file" }
+  $env:Path = "$bin;$env:Path"
+}
 ```
 
 It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
@@ -184,14 +191,20 @@ On Windows, in PowerShell. Set `$p` to `windows_arm64` on a computer with an ARM
 
 ```powershell
 $p = 'windows_amd64'
-$release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
-$file = "quota-session_$p.tar.gz"
-curl.exe -fsSLO "$release/$file"
-curl.exe -fsSLO "$release/checksums.txt"
-$sum = (Get-FileHash $file).Hash
-if (Select-String -Quiet "^$sum  $file$" checksums.txt) {
-  tar.exe -xzf $file; .\quota-session\setup.cmd install --link
-} else { throw "$file does not match its checksum" }
+& {
+  $ErrorActionPreference = 'Stop'
+  $release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
+  $file = "quota-session_$p.tar.gz"
+  foreach ($name in $file, 'checksums.txt') {
+    curl.exe -fsSLO "$release/$name"
+    if ($LASTEXITCODE) { throw "$name was not downloaded" }
+  }
+  $sum = (Get-FileHash $file).Hash
+  if (-not (Select-String -Quiet "^$sum  $file$" checksums.txt)) { throw "$file does not match its checksum" }
+  tar.exe -xzf $file
+  if ($LASTEXITCODE) { throw "$file was not unpacked" }
+  .\quota-session\setup.cmd install --link
+}
 ```
 
 It needs Python 3.9 or newer as `python3` (on Windows also `python` or `py`). `setup` checks each file against the archive's manifest,

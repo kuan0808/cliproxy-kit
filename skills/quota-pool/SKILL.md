@@ -8,7 +8,7 @@ description: Check available quota readings for a model, with the quota-pool CLI
 `quota-pool` reads quota-pilot's pool document from the proxy with its client key. Run
 `quota-pool --help` for the options and the environment it reads.
 
-For example, `quota-pool --model 'claude-opus-5-5' --floor 25` checks the week.
+For example, `quota-pool --model claude-opus-5-5 --floor 25` checks the week.
 Repeat `--model` for each requested model. Name the model and window with every result.
 
 ## Before starting a session
@@ -67,7 +67,7 @@ or above the floor can establish `enough`. If validation fails, say “No valid 
 ## Another window than the week (schema 2)
 
 The call above judges the week only. To decide on another window, ask for it by name:
-`quota-pool --schema-version 2 --model 'gpt-6.3-astra' --window 30d --floor 25`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
+`quota-pool --schema-version 2 --model gpt-6.3-astra --window 30d --floor 25`. A name is a duration in its largest exact unit (`5h`, `7d`, `30d`, never `168h`),
 with `@family` for a model's own week (`7d@fable`) or `day@pacific` for a Los Angeles calendar day. Without `--window` the call lists each model's
 `windows` and gives no verdict. It needs `python3` (on Windows also `python` or `py`).
 
@@ -85,7 +85,7 @@ with `@family` for a model's own week (`7d@fable`) or `day@pacific` for a Los An
 
 ## One session (--session)
 
-`quota-pool --session 'claude:example-id'` reads one session instead of the pool.
+`quota-pool --session claude:example-id` reads one session instead of the pool.
 It only reads and never changes the session.
 
 1. Exit 0: parse stdout as one JSON document with `schema_version` 1, `session` and `pool`.

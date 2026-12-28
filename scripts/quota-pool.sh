@@ -228,13 +228,13 @@ fi
 # Schema 2's answer is checked before it is printed, by a strict JSON reader of Python's own.
 unmeasured="${window:+$window · }No valid reading for this window. Do not use the weekly pool instead."
 # On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
-python=
-if [ "$schema" = 2 ]; then
+python=python3
+if [ "$schema" = 2 ] && [[ $OSTYPE == msys* ]]; then
   for python in python3 python py ''; do
     [ -n "$python" ] && "$python" -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
   done
 fi
-if [ "$schema" = 2 ] && [ -z "$python" ]; then
+if [ "$schema" = 2 ] && ! command -v "$python" >/dev/null 2>&1; then
   fail "--schema-version 2 needs python3 to check the answer" POOL_V2_UNAVAILABLE "install Python 3; $unmeasured"
 fi
 
