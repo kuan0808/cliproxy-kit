@@ -1,0 +1,89 @@
+name: windows-spike
+on:
+  push:
+    branches: [windows-check]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache-dependency-path: plugin/go.sum
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ui/package.json
+      - run: bun install --frozen-lockfile && bun run build
+        working-directory: ui
+      - run: |
+          curl -fsSL -o /tmp/mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+          echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/mingw.tar.xz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/mingw" && tar -xJf /tmp/mingw.tar.xz -C "$RUNNER_TEMP/mingw" --strip-components 1
+          echo "$RUNNER_TEMP/mingw/bin" >> "$GITHUB_PATH"
+      - run: |
+          mkdir zips
+          for arch in amd64 arm64; do for v in 0.0.1 0.0.2; do
+            GOOS=windows scripts/build-plugin.sh $v $arch
+            zip -j -q "zips/quota-pilot_${v}_windows_${arch}.zip" dist/windows-$arch/quota-pilot.dll
+          done; done
+          for v in 0.0.1 0.0.2; do
+            scripts/build-plugin.sh $v amd64
+            zip -j -q "zips/quota-pilot_${v}_linux_amd64.zip" dist/linux-amd64/quota-pilot.so
+          done
+          ls -l zips
+      - uses: actions/upload-artifact@v7
+        with: { name: zips, path: zips/ }
+  proxy:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { name: zips, path: zips }
+      - run: python scripts/test_released_proxy.py zips 0.0.1 0.0.2
+        shell: bash
+        timeout-minutes: 10
+        env: { KEEP: kept, PYTHONUTF8: "1" }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "proxy-${{ matrix.os }}", path: kept/, if-no-files-found: ignore }
+  gotest:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache-dependency-path: plugin/go.sum
+      - run: which gcc clang python python3 py jq curl bash sh zip || true; gcc --version || true; clang --version || true
+        shell: bash
+      - uses: actions/download-artifact@v8
+        with: { name: zips, path: zips }
+      - run: unzip -o "zips/quota-pilot_0.0.1_windows_$(go env GOARCH).zip" -d lib
+        shell: bash
+      - run: go vet ./... ; go test ./core ./policy
+        shell: bash
+        working-directory: plugin
+        timeout-minutes: 15
+      - run: go test -timeout 300s ./hostcontract
+        if: always()
+        shell: bash
+        working-directory: plugin
+        env: { QUOTA_PILOT_LIBRARY: "${{ github.workspace }}/lib/quota-pilot.dll" }
+      - run: go test -timeout 600s .
+        if: always()
+        shell: bash
+        working-directory: plugin
