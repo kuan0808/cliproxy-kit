@@ -9,7 +9,7 @@
 | Where | What | To undo |
 | --- | --- | --- |
 | CLIProxyAPI's `config.yaml` | `plugins:` turned on, the store, and quota-pilot's settings | Remove them. |
-| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600, on Windows your user folder's permissions; client keys as hashes only) | Delete the folder. |
+| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600, on Windows open to that user, administrators and the system alone; client keys as hashes only) | Delete the folder. |
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of [step 3](../README.md#quick-start), and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
@@ -17,7 +17,7 @@
 | `~/.local/share/cliproxy-kit/quota-session/` (optional) | The [terminal command](clients.md#in-a-terminal): the version in use and the one before | `setup remove` |
 | `~/.local/bin/quota-session` (optional) | A link to the command's version in use; on Windows `quota-session.cmd`, which starts it | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched` (optional) | An empty file `quota-session switch` touches, so Codex's footer reads the session again | Delete the file. |
-| `~/.local/bin/quota-pool` (optional) | The [agents' command](clients.md#for-agents); on Windows also `quota-pool.cmd` | Delete the file. |
+| `~/.local/bin/quota-pool` (optional) | The [agents' command](clients.md#for-agents); on Windows also `quota-pool.cmd` | Delete the file, on Windows both. |
 | CLIProxyAPI's cooldown on an account, after a reset before its time | quota-pilot clears it once a reset in place is confirmed or settles on comparable readings | Nothing to undo: the proxy sets a new cooldown at the account's next refusal. |
 | Your agents' skills folders (optional) | The `quota-pool` skill | `npx skills remove quota-pool -g` |
 
@@ -53,6 +53,7 @@
 - To change routing, open [Settings](configuration.md#configuration). Each change counts at once, and a message says what it did. No restart is needed.
 - **Uninstall:** delete Quota Pilot on the panel's **Plugins** page,
   `claude plugin uninstall quota-band@cliproxy-kit` removes the band, `rm ~/.local/bin/quota-pool`
+  (on Windows `Remove-Item "$HOME\.local\bin\quota-pool", "$HOME\.local\bin\quota-pool.cmd"` in PowerShell)
   and `npx skills remove quota-pool -g` remove the agents' command,
   `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` removes the terminal command and
   its footer (on Windows

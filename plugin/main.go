@@ -1583,11 +1583,7 @@ func writeAtomic(path string, body []byte) error {
 		_ = os.Remove(tmp) // on a full disk, its space is given back
 		return errWrite
 	}
-	if errRename := replaceFile(tmp, path); errRename != nil {
-		_ = os.Remove(tmp)
-		return errRename
-	}
-	return nil
+	return replaceFile(tmp, path)
 }
 
 // Bindings and routes are kept across restarts: a restart must not move a session's thread.
@@ -1626,7 +1622,7 @@ func kitDir() string {
 		home = os.TempDir()
 	}
 	dir := filepath.Join(home, ".cache", "cliproxy-kit")
-	_ = os.MkdirAll(dir, 0o700)
+	makeKitDir(dir)
 	return dir
 }
 

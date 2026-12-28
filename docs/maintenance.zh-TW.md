@@ -9,7 +9,7 @@
 | 位置 | 內容 | 還原方式 |
 | --- | --- | --- |
 | CLIProxyAPI 的 `config.yaml` | 開啟 `plugins:`、加入商店，以及 quota-pilot 的設定 | 刪掉這些設定。 |
-| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔（權限 0600，Windows 上沿用使用者資料夾的權限；用戶端金鑰只存雜湊） | 刪掉這個資料夾。 |
+| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔（權限 0600，Windows 上只有這個使用者、系統管理員和系統讀得到；用戶端金鑰只存雜湊） | 刪掉這個資料夾。 |
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | [步驟 3](../README.zh-TW.md#快速開始) 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
@@ -17,7 +17,7 @@
 | `~/.local/share/cliproxy-kit/quota-session/`（選用） | [終端機指令](clients.zh-TW.md#在終端機裡)：使用中的版本和上一個版本 | `setup remove` |
 | `~/.local/bin/quota-session`（選用） | 指向使用中版本的連結；Windows 上是啟動它的 `quota-session.cmd` | `setup remove --link` |
 | `~/.cache/cliproxy-kit/session-switched`（選用） | `quota-session switch` 會更新的空檔案，讓 Codex 狀態列重新讀取對話 | 刪掉這個檔案。 |
-| `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](clients.zh-TW.md#給-agent-用)；Windows 上還有 `quota-pool.cmd` | 刪掉這個檔案。 |
+| `~/.local/bin/quota-pool`（選用） | [給 agent 用的指令](clients.zh-TW.md#給-agent-用)；Windows 上還有 `quota-pool.cmd` | 刪掉這個檔案，Windows 上兩個都刪。 |
 | 額度提前重設後，CLIProxyAPI 對那個帳號的冷卻 | quota-pilot 用可比較的讀數確認提前重設後，會解除一次 | 不用還原：proxy 在那個帳號下次被拒絕時會再設冷卻。 |
 | agent 的 skill 資料夾（選用） | `quota-pool` skill | `npx skills remove quota-pool -g` |
 
@@ -32,7 +32,7 @@
 
   舊版讀得到全部資料，不需再重新啟動 proxy。如果 proxy 是當掉的，舊版最多會少讀一天內對話、路線和額度讀數的變更。不論哪一種，用量紀錄都完整。舊版不會讀取更新後才有的設定：它會使用全部帳號，[先不用](configuration.zh-TW.md#使用哪些帳號)的也一樣，並沿用檔案裡留著的舊設定。你的新設定會留在檔案裡，再次更新後就恢復生效。
 - 要修改規則，請打開[設定](configuration.zh-TW.md#設定)。每次修改都會立刻生效，頁面會說明結果，不需重新啟動 proxy。
-- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool` 和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列（Windows 上在 PowerShell 執行 `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" remove`），其餘照[它改了什麼](#它改了什麼)還原。
+- **移除：** 在面板的**插件**頁面刪除 Quota Pilot，用 `claude plugin uninstall quota-band@cliproxy-kit` 移除額度列，用 `rm ~/.local/bin/quota-pool`（Windows 上在 PowerShell 執行 `Remove-Item "$HOME\.local\bin\quota-pool", "$HOME\.local\bin\quota-pool.cmd"`）和 `npx skills remove quota-pool -g` 移除給 agent 用的指令，用 `"${XDG_DATA_HOME:-$HOME/.local/share}/cliproxy-kit/quota-session/current/setup" remove` 移除終端機指令和它的狀態列（Windows 上在 PowerShell 執行 `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" remove`），其餘照[它改了什麼](#它改了什麼)還原。
 
 ## 疑難排解
 

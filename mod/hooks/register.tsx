@@ -452,7 +452,10 @@ const TRANSCRIPT_READ = [
 async function readTranscript($: $T, path: string, request: boolean): Promise<{ title: string, request: string }> {
   try {
     const found = await $.process.run(['sh', '-c', TRANSCRIPT_READ, 'sh', path, TITLE_FIELD, request ? 'head' : ''])
-      .then(r => r.stdout, () => transcriptParts($, path, request))
+      .then(r => r.stdout, error => {
+        if (path.startsWith('/')) throw error // not on Windows: there is a shell, and it failed
+        return transcriptParts($, path, request)
+      })
     let custom = ''
     let ai = ''
     const records: string[] = []

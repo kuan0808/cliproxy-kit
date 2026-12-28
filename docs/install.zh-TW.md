@@ -54,7 +54,7 @@ CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" sc
 
 頁面、額度列和指令的功能都和 macOS、Linux 相同。不同的地方：
 
-- **`~`** 在這些指南裡是你的使用者資料夾 `C:\Users\you`。外掛的檔案沿用這個資料夾的權限，其他使用者讀不到。
+- **`~`** 在這些指南裡是你的使用者資料夾 `C:\Users\you`。外掛把檔案放在其他使用者讀不到的資料夾。
 - **[Git for Windows](https://git-scm.com/downloads/win)** 附有 Git Bash，[步驟 3](../README.zh-TW.md#快速開始) 的指令和 `quota-pool` 都在裡面執行。步驟 3 還需要 `jq`（`winget install jqlang.jq`）。裝好後請開一個新的 Git Bash。
 - **終端機指令** [在 PowerShell 安裝](clients.zh-TW.md)，在 PowerShell 和 cmd 都能執行。在 Git Bash 請輸入 `quota-session.cmd`。
 - **額度列的語言**依 `LANG` 決定，而 Windows 不會設定它。要顯示繁體中文，請在 `~/.claude/settings.json` 的 `env` 底下加入 `"LANG": "zh_TW.UTF-8"`。

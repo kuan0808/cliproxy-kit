@@ -51,6 +51,7 @@ WORK = tempfile.mkdtemp(prefix='quota-pilot-released-')
 HOME = os.path.join(WORK, 'home')
 DATA = os.path.join(HOME, '.cache', 'cliproxy-kit')
 PLUGINS = os.path.join(WORK, 'plugins')
+GUESTS = 'S-1-5-32-546'
 
 
 def step(what):
@@ -177,7 +178,8 @@ class Proxy:
         self.url = f'http://127.0.0.1:{self.port}'
         self.log = os.path.join(WORK, 'proxy.log')
         self.config = os.path.join(WORK, 'config.yaml')
-        os.makedirs(HOME)
+        os.makedirs(os.path.dirname(DATA))
+        let_others_in(os.path.dirname(DATA))
         with open(self.config, 'w', encoding='utf-8') as f:  # JSON is YAML
             json.dump({
                 'host': '127.0.0.1', 'port': self.port, 'auth-dir': os.path.join(WORK, 'auths'),
@@ -283,6 +285,16 @@ def kept_files():
     return [DATA] + [os.path.join(at, name) for at, folders, files in os.walk(DATA) for name in folders + files]
 
 
+def let_others_in(folder):
+    """Lets another user read a folder and, on Windows, all that takes its access list from it."""
+    if WINDOWS:
+        icacls = os.path.join(os.environ['SYSTEMROOT'], 'System32', 'icacls.exe')
+        subprocess.run([icacls, folder, '/grant', f'*{GUESTS}:(OI)(CI)R'], check=True, capture_output=True)
+        assert windows_access.outsiders([folder])[1][folder] == {GUESTS}
+    else:
+        os.chmod(folder, 0o755)
+
+
 def check_private(*expected):
     """Nobody but this user, the system and the administrators may read what the plugin keeps
     (docs/maintenance.md, "Local"), these files among it."""
@@ -294,6 +306,11 @@ def check_private(*expected):
     else:
         opened = {p: oct(os.stat(p).st_mode & 0o777) for p in paths if os.stat(p).st_mode & 0o077}
     assert not opened, opened
+    cache = os.path.dirname(DATA)  # not the plugin's: it stays as it was
+    if WINDOWS:
+        assert windows_access.outsiders([cache])[1][cache] == {GUESTS}
+    else:
+        assert os.stat(cache).st_mode & 0o777 == 0o755
 
 
 proxy = None
@@ -385,9 +402,13 @@ try:
     assert len(counted) >= sum(count.values()), (len(counted), count)
     check_private('/state.json', '/usage/sessions.json', '.jsonl')
 
+    if WINDOWS:  # as an earlier version left its folder: closed when the plugin starts
+        let_others_in(DATA)
+        assert all(GUESTS in who for who in windows_access.outsiders(kept_files())[1].values())
     proxy.start()
     proxy.runs(NEWER)
     until('the ledger is whole after a stop', 20, kept)
+    check_private('/state.json', '/usage/sessions.json', '.jsonl')
     print(f'quota-pilot in CLIProxyAPI {PROXY} for {GOOS} {GOARCH}: all checks passed')
 except BaseException:
     if proxy and os.path.exists(proxy.log):

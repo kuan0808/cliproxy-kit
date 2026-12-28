@@ -108,10 +108,10 @@ fail() {
   exit 3
 }
 
-# Byte by byte: Git Bash reads a LANG without .UTF-8 (ru_RU) as an older charset, in which parts of
-# these letters are control characters.
+# Byte by byte in Git Bash, which reads a LANG without .UTF-8 (ru_RU) as an older charset, in which
+# parts of these letters are control characters.
 json() {
-  local LC_ALL=C
+  [[ $OSTYPE == msys* ]] && local LC_ALL=C
   local s=${1//[[:cntrl:]]/}
   s=${s//\\/\\\\}
   printf '"%s"' "${s//\"/\\\"}"
@@ -228,13 +228,14 @@ fi
 # Schema 2's answer is checked before it is printed, by a strict JSON reader of Python's own.
 unmeasured="${window:+$window · }No valid reading for this window. Do not use the weekly pool instead."
 # On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
-python=python3
+python=(python3)
 if [ "$schema" = 2 ] && [[ $OSTYPE == msys* ]]; then
-  for python in python3 python py ''; do
-    [ -n "$python" ] && "$python" -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
+  for name in python3 python py ''; do
+    [ -n "$name" ] && "$name" -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
   done
+  python=("$name" -X utf8)
 fi
-if [ "$schema" = 2 ] && ! command -v "$python" >/dev/null 2>&1; then
+if [ "$schema" = 2 ] && ! command -v "${python[0]}" >/dev/null 2>&1; then
   fail "--schema-version 2 needs python3 to check the answer" POOL_V2_UNAVAILABLE "install Python 3; $unmeasured"
 fi
 
@@ -396,7 +397,7 @@ def main():
 
 sys.exit(main())
 PY
-  said=$(printf '%s' "$body" | "$python" -I -X utf8 -c "$check_v2" "$status" "$window" "$floor" ${models[@]+"${models[@]}"} 2>/dev/null)
+  said=$(printf '%s' "$body" | "${python[@]}" -I -c "$check_v2" "$status" "$window" "$floor" ${models[@]+"${models[@]}"} 2>/dev/null)
   checked=$?
   said=${said%$'\r'}
   case $status:$checked in

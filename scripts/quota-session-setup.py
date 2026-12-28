@@ -24,6 +24,7 @@ if WINDOWS:
     import msvcrt
 else:
     import fcntl
+TEXT = {'encoding': 'utf-8', 'errors': 'replace'} if WINDOWS else {'text': True}  # what another program prints
 
 USAGE = """\
 Usage: setup install [--link] [--codex]   install the quota-session of this archive and use it
@@ -181,8 +182,8 @@ def runs(exe, env):
     starter; a version's own file has none on Windows, so there this Python runs it."""
     argv = [sys.executable, exe] if WINDOWS and not exe.endswith('.cmd') else [exe]
     try:
-        out = subprocess.run([*argv, '--version'], capture_output=True, encoding='utf-8', errors='replace', timeout=30,
-                             env=env, stdin=subprocess.DEVNULL)
+        out = subprocess.run([*argv, '--version'], capture_output=True, **TEXT, timeout=30, env=env,
+                             stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f'it did not start ({type(e).__name__}): it needs python3 3.9 or newer on PATH'
     if out.returncode != 0 or not out.stdout.startswith(NAME + ' '):
@@ -229,12 +230,14 @@ def version_of(link):
 
 
 def on_path(places, name):
-    """A program by its whole path from PATH. Python on Windows would look in the current folder first."""
+    """A program by its whole path from PATH, the one cmd starts by that name. Python on Windows would
+    look in the current folder first."""
     path = places.env.get('PATH', '')
     if not WINDOWS:
         return shutil.which(name, path=path)
     dirs = [d for d in path.split(os.pathsep) if os.path.isabs(d)]
-    return next(filter(os.path.isfile, (os.path.join(d, name + ext) for d in dirs for ext in ('.exe', '.cmd'))), None)
+    exts = [ext.lower() for ext in (places.env.get('PATHEXT') or '.COM;.EXE;.BAT;.CMD').split(';') if ext]
+    return next(filter(os.path.isfile, (os.path.join(d, name + ext) for d in dirs for ext in exts)), None)
 
 
 def swap_link(link, to):
@@ -259,17 +262,35 @@ def install_starters(places, tree):
 
 
 @contextlib.contextmanager
-def locked(places):
+def taking_turns(places):
+    """On Windows: the lock, held for the whole of a command, its link and its Codex entry included."""
+    if not WINDOWS:
+        yield
+        return
     os.makedirs(os.path.dirname(places.lock), exist_ok=True)
+    try:
+        with open(places.lock, 'a') as f:
+            while True:
+                try:
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except PermissionError:  # another setup holds it
+                    time.sleep(0.1)
+            yield
+    finally:
+        if not os.path.isdir(places.root):
+            with contextlib.suppress(OSError):  # one that another setup has open stays
+                os.unlink(places.lock)
+
+
+@contextlib.contextmanager
+def locked(places):
+    os.makedirs(places.versions, exist_ok=True)
+    if WINDOWS:  # taking_turns holds the lock there
+        yield
+        return
     with open(places.lock, 'a') as f:
-        if WINDOWS:
-            try:
-                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # waits 10 s
-            except OSError:
-                raise Fail('another setup is at work: try again when it is done')
-        else:
-            fcntl.flock(f, fcntl.LOCK_EX)
-        os.makedirs(places.versions, exist_ok=True)
+        fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
@@ -427,8 +448,8 @@ def entry_text(exe):
 def codex_get(places, codex):
     """Codex's own reading of the entry: its transport, or None when there is none."""
     try:
-        out = subprocess.run([codex, 'mcp', 'get', SERVER, '--json'], capture_output=True, encoding='utf-8',
-                             errors='replace', timeout=60, env=places.env, cwd=places.home, stdin=subprocess.DEVNULL)
+        out = subprocess.run([codex, 'mcp', 'get', SERVER, '--json'], capture_output=True, **TEXT, timeout=60,
+                             env=places.env, cwd=places.home, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         raise Fail(f'codex mcp get did not run ({type(e).__name__}): nothing was changed in Codex')
     if out.returncode != 0:
@@ -453,12 +474,34 @@ def is_ours(transport, exe):
 
 def read_config(places):
     try:
-        with open(places.codex_config, encoding='utf-8', newline='') as f:  # its line ends stay
+        with open(places.codex_config, encoding='utf-8', newline='' if WINDOWS else None) as f:  # there its line ends stay
             return f.read()
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError):
         raise Fail(f'{places.show(places.codex_config)} could not be read: nothing was changed in Codex')
+
+
+def private_file(folder):
+    """On Windows: a new file beside config.toml, open for writing, as (descriptor, path). From its
+    first moment only this user, the system and the administrators can open it."""
+    class Attributes(ctypes.Structure):  # SECURITY_ATTRIBUTES
+        _fields_ = [('size', ctypes.c_ulong), ('descriptor', ctypes.c_void_p), ('inherited', ctypes.c_int)]
+
+    kernel, security = (ctypes.WinDLL(name, use_last_error=True) for name in ('kernel32', 'advapi32'))
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    user, size, sid, descriptor = ctypes.create_string_buffer(256), ctypes.c_ulong(), ctypes.c_wchar_p(), ctypes.c_void_p()
+    path, handle = os.path.join(folder, f'.config.toml.{os.urandom(8).hex()}'), None
+    if (security.GetTokenInformation(ctypes.c_void_p(-4), 1, user, len(user), ctypes.byref(size))  # this process's TokenUser
+            and security.ConvertSidToStringSidW(ctypes.c_void_p.from_buffer(user), ctypes.byref(sid))
+            and security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                f'D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;{sid.value})', 1, ctypes.byref(descriptor), None)):
+        only = Attributes(ctypes.sizeof(Attributes), descriptor, 0)
+        handle = kernel.CreateFileW(path, 0x40000000, 7, ctypes.byref(only), 1, 0x80, None)  # GENERIC_WRITE, CREATE_NEW
+    if handle in (None, ctypes.c_void_p(-1).value):
+        raise Fail(f'no private file could be made in {folder} ({ctypes.FormatError(ctypes.get_last_error()).strip()}), '
+                   'so config.toml is left as it is')
+    return msvcrt.open_osfhandle(handle, 0), path
 
 
 def same_access(path, tmp):
@@ -482,7 +525,8 @@ def write_config(places, text):
         mode = os.stat(path).st_mode & 0o7777
     except FileNotFoundError:
         mode = 0o600
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.config.toml.')
+    folder = os.path.dirname(path)
+    fd, tmp = private_file(folder) if WINDOWS else tempfile.mkstemp(dir=folder, prefix='.config.toml.')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
             if WINDOWS and os.path.exists(path) and not same_access(path, tmp):
@@ -738,16 +782,12 @@ def remove(places, link, codex):
         elif have is not None or os.path.lexists(places.link):
             lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
     if both:
-        installed = os.path.isdir(places.root)
-        with locked(places) if installed else contextlib.nullcontext():
-            if installed:
+        if os.path.isdir(places.root):
+            with locked(places):
                 shutil.rmtree(places.root)
-                lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
-            with contextlib.suppress(OSError):
-                os.rmdir(os.path.dirname(places.root))
-        if WINDOWS:
-            with contextlib.suppress(OSError):  # one that another setup has open stays
-                os.unlink(places.lock)
+            lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
+        with contextlib.suppress(OSError):
+            os.rmdir(os.path.dirname(places.root))
         with contextlib.suppress(OSError):
             os.unlink(places.stamp)
     say(lines or ['Nothing of setup\'s was there to remove.'])
@@ -767,14 +807,13 @@ def main(argv, env):
     if len(flags) != len(args) - 1 or not flags <= {'--link', '--codex'} or (flags and verb not in ('install', 'remove')):
         raise Fail('unknown option (see setup --help)', 2)
     places = Places(env)
-    if verb == 'install':
-        return install(here, places, '--link' in flags, '--codex' in flags)
-    if verb == 'rollback':
-        return rollback(places)
     if verb == 'doctor':
         return doctor(places)
-    if verb == 'remove':
-        return remove(places, '--link' in flags, '--codex' in flags)
+    if verb in ('install', 'rollback', 'remove'):
+        with taking_turns(places):
+            if verb == 'install':
+                return install(here, places, '--link' in flags, '--codex' in flags)
+            return rollback(places) if verb == 'rollback' else remove(places, '--link' in flags, '--codex' in flags)
     raise Fail(f'{verb}: the commands are install, rollback, doctor and remove (see setup --help)', 2)
 
 

@@ -45,6 +45,7 @@ if [ "$ext" = dll ]; then
     [ -n "$python" ] && "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
   done
   [ -n "$python" ] || { echo "Python 3 is needed: install it, then run this again." >&2; exit 1; }
+  export PYTHONUTF8=1
 fi
 
 key=${CPA_MANAGEMENT_KEY:-}
@@ -52,16 +53,21 @@ if [ -z "$key" ] && command -v security >/dev/null; then
   key=$(security find-generic-password -s cliproxyapi-management -w 2>/dev/null || true)
 fi
 if [ -z "$key" ]; then read -rsp 'Management key: ' key; echo; fi
-# -q first: curl reads no .curlrc. The key reaches curl on stdin, so no process listing
+# -q first: curl reads no .curlrc. The key reaches curl as a header file, so no process listing
 # shows it, and straight to this machine: a proxy named by http_proxy or ALL_PROXY would get it in
 # clear text.
-api() { printf 'Authorization: Bearer %s\n' "$key" | curl -q --noproxy '*' -sf -m 10 -H @- "$@"; }
+api() { curl -q --noproxy '*' -sf -m 10 -H @<(printf 'Authorization: Bearer %s\n' "$key") "$@"; }
+if [ "$ext" = dll ]; then  # where curl cannot open what <( ) names, that file is stdin
+  api() { printf 'Authorization: Bearer %s\n' "$key" | curl -q --noproxy '*' -sf -m 10 -H @- "$@"; }
+fi
 
 config=$(api "$mgmt/config") || { echo "No answer from $mgmt with that key." >&2; exit 1; }
-dir=${CPA_PLUGINS_DIR:-$(printf '%s' "$config" | "$python" -X utf8 -c 'import json,sys; print((json.load(sys.stdin).get("plugins") or {}).get("dir") or "", end="")')}
+dir=${CPA_PLUGINS_DIR:-$(printf '%s' "$config" | "$python" -c 'import json,sys; print((json.load(sys.stdin).get("plugins") or {}).get("dir") or "", end="")')}
+# On Windows C:\plugins is /c/plugins in Git Bash.
+if [ "$ext" = dll ] && [ -n "$dir" ]; then dir=$(cygpath -u "$dir"); fi
 case $dir in
   "~"*) dir=$HOME${dir#"~"} ;;
-  /* | [A-Za-z]:[\\/]*) ;;
+  /*) ;;
   *) echo "plugins.dir is '${dir:-plugins}', relative to where the proxy runs: set CPA_PLUGINS_DIR to that folder." >&2; exit 1 ;;
 esac
 
@@ -105,7 +111,7 @@ for copy in "$platform/quota-pilot.$ext" "$platform"/quota-pilot-v*."$ext" "$dir
   mv "$copy" "$kept" || fail "Could not move $copy aside."
   undo+=$(printf '\n  mv %q %q' "$kept" "$copy")
 done
-settings=$(printf '%s' "$config" | "$python" -X utf8 -c '
+settings=$(printf '%s' "$config" | "$python" -c '
 import json, sys
 entry = ((json.load(sys.stdin).get("plugins") or {}).get("configs") or {}).get("quota-pilot") or {}
 print(json.dumps(entry) if "store" in entry else "", end="")')
@@ -161,7 +167,7 @@ for _ in $(seq 60); do
   plugins=$(api "$mgmt/plugins") && [[ $plugins == *"\"$stamp\""* ]] && break
   sleep 0.5
 done
-printf '%s' "$plugins" | STAMP=$stamp "$python" -X utf8 -c '
+printf '%s' "$plugins" | STAMP=$stamp "$python" -c '
 import json, os, sys
 try:
     found = [x for x in json.load(sys.stdin).get("plugins", []) if x.get("id") == "quota-pilot"]

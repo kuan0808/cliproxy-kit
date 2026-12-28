@@ -1004,7 +1004,7 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   // Longer than two parts of the file: the title is in the last one, the first request in the first.
   files[path] = userRecord('hi') + '\n' + `${'x'.repeat(1023)}\n`.repeat(10 * 1024)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+  await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: 'C:' + path.replaceAll('/', '\\'), source: 'startup' })
   await clock.advance(10_000)
   expect(sent['X-Band-Title']).toBe('hi')
   files[path] += '{"type":"custom-title","customTitle":"Fix the \\"login\\" page","sessionId":"s1"}\n{"type":"ai-title","aiTitle":"Later title"}\n'
@@ -1015,6 +1015,21 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   await $.command.run({ command: 'handoff', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
   for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
   expect(Object.keys(files).filter(f => /^\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
+})
+
+test('band whose sh fails on macOS or Linux reads the transcript no other way', async ($, on) => {
+  const clock = stubSession(on, SNAP, { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://mac.tailnet.ts.net:8317', ANTHROPIC_AUTH_TOKEN: 'sk-device', CLAUDE_CODE_PROMPT_CACHE_TTL: '1h' })
+  noShell = true
+  ranges = []
+  on('classic.SessionStart', () => ({}))
+  const path = `${SESSION.home}/.claude/projects/p/s1.jsonl`
+  files[path] = `${userRecord('hi')}\n`
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+  await clock.advance(10_000)
+  expect(runs.some(argv => argv[0] === 'sh' && argv.includes(path))).toBe(true)
+  expect(sent['X-Band-Title']).toBe(undefined)
+  expect(ranges).toEqual([])
 })
 
 {
@@ -1038,7 +1053,7 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
       const path = '/Users/me/.claude/projects/p/s1.jsonl'
       files[path] = `${before()}${userRecord(asked)}\n${later}${filler(9 * MiB)}`
       await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-      await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+      await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: 'C:' + path.replaceAll('/', '\\'), source: 'startup' })
       await clock.advance(10_000)
       expect(sent['X-Band-Title']).toBe(title && encodeURIComponent(title))
       expect(ranges.length).toBeGreaterThan(2)

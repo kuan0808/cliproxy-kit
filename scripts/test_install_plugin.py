@@ -182,6 +182,13 @@ shutil.rmtree(plugins)
 status, out, err, asked = run('--yes', env={**restart, 'CPA_PLUGINS_DIR': ''})
 assert status == 0 and restarts() and os.path.exists(os.path.join(plugins, LIBRARY)), (status, out, err)
 
+if not unix_shell.WINDOWS:
+    # A folder of a Windows computer is none here: refused before anything is written or changed.
+    status, out, err, asked = run('--yes', env={**restart, 'CPA_PLUGINS_DIR': 'C:/plugins'})
+    assert status == 1 and 'set CPA_PLUGINS_DIR to that folder' in err and 'Installed' not in out, (status, out, err)
+    assert [s[:2] for s in seen] == [('GET', '/v8/management/config')] and not restarts() and asked == '', (seen, asked)
+    assert not os.path.exists(stamp_file) and not os.path.exists(os.path.join(os.path.dirname(SCRIPT), '..', 'plugin', 'C:'))
+
 # A .curlrc that prints headers or writes a trace is not read: the key shows nowhere.
 trace = os.path.join(tmp, 'trace.txt')
 with open(os.path.join(home, '.curlrc'), 'w') as f:

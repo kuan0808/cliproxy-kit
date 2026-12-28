@@ -1433,8 +1433,10 @@ never one in the folder it runs in nor WSL's in System32. Without one it exits 3
 ### Files
 
 All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so one proxy per user.
-Windows has no such mode: the files have the permissions of the user's folder, which let in that
-user, the administrators and the system.
+Windows has no such mode: there the folder has an access list of its own, which lets in that user, the
+administrators and the system, and what is made in it takes that list. The plugin makes the folder with
+it, or sets it at start on a folder already there, and leaves `~/.cache` as it is. Where it cannot, it
+runs all the same and says so as its last error.
 
 | File | What |
 | --- | --- |
@@ -2096,8 +2098,9 @@ that name their version. `setup.cmd` and `quota-session.cmd` in that folder are 
 after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
 `python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
 name in `~\.local\bin` that calls it. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
-the folder `setup remove` deletes. A new `config.toml` gets the old one's access list while it is still
-empty; where that cannot be done, the old one stays.
+the folder `setup remove` deletes, and one `setup` holds it for all it does, the link and the Codex entry
+included. A new `config.toml` is made for the user, the administrators and the system alone, and gets the
+old one's access list while it is still empty; where that cannot be done, the old one stays.
 
 ## The page
 

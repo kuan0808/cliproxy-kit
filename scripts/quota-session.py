@@ -23,6 +23,8 @@ WINDOWS = os.name == 'nt'
 if WINDOWS:
     import ctypes
     import locale
+COMMAND = 'quota-session.cmd' if WINDOWS else 'quota-session'  # in a line to copy: Git Bash finds only the whole name
+TEXT = {'encoding': 'utf-8', 'errors': 'replace'} if WINDOWS else {'text': True}  # what another program prints
 
 USAGE = """\
 Usage: quota-session [show] [--session <id>]
@@ -214,8 +216,7 @@ def project_headers(env):
 
     def git(*args):
         try:
-            r = subprocess.run([program, *args], capture_output=True, encoding='utf-8', errors='replace', timeout=5,
-                               stdin=subprocess.DEVNULL)
+            r = subprocess.run([program, *args], capture_output=True, **TEXT, timeout=5, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return ''
         return r.stdout.strip() if r.returncode == 0 else ''
@@ -817,17 +818,17 @@ def render(doc, now, reminder=None):
         name = session['id']
         choice = session.get('extra_choice')
         if isinstance(choice, dict) and choice.get('status') == 'pending' and result not in (words('expired'), words('unconfirmed')):
-            lines.append(f'  quota-session cancel-preference {on_session(name)}')
+            lines.append(f'  {COMMAND} cancel-preference {on_session(name)}')
         elif offer.get('reason_code') == 'conditional' and isinstance(offer.get('targets'), list):
             for target in offer['targets']:
                 if isinstance(target, str) and ACCOUNT_ID.fullmatch(target) and target in label:
-                    lines.append(f'  {label[target]} · quota-session prefer {target} {on_session(name)}')
+                    lines.append(f'  {label[target]} · {COMMAND} prefer {target} {on_session(name)}')
         elif not result and offer.get('reason_code'):
             lines.append(words(offer['reason_code']))
     for c in switch_targets(listed, session):
         covers = limited and in_use(c) and c.get('use') not in (None, '', 'on')
         name = ' · '.join(filter(None, [c['label'], words('taking_over') if covers else '', resting(c, now)]))
-        lines.append(f"  {name} · quota-session switch {c['id']} {on_session(session['id'])}")
+        lines.append(f"  {name} · {COMMAND} switch {c['id']} {on_session(session['id'])}")
     return '\n'.join(lines)
 
 

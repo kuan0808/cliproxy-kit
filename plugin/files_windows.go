@@ -3,10 +3,14 @@ package main
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -17,15 +21,74 @@ const (
 var getDriveType = syscall.NewLazyDLL("kernel32.dll").NewProc("GetDriveTypeW")
 
 // replaceFile puts tmp in path's place. Windows refuses while another program (a virus scanner, a
-// backup, the search index) has either file open, mostly for a moment: it is tried again for a while.
+// backup, the search index) has either file open, mostly for a moment: it is tried again for a while,
+// and tmp goes when that did not help.
 func replaceFile(tmp, path string) error {
 	for wait := 5 * time.Millisecond; ; wait *= 2 {
 		err := os.Rename(tmp, path)
 		if err == nil || wait > time.Second || !errors.Is(err, sharingViolation) && !errors.Is(err, syscall.ERROR_ACCESS_DENIED) {
+			if err != nil {
+				_ = os.Remove(tmp)
+			}
 			return err
 		}
 		time.Sleep(wait)
 	}
+}
+
+// kitDirs are the folders whose access list this process has set, or tried to.
+var kitDirs = struct {
+	sync.Mutex
+	done map[string]bool
+}{done: map[string]bool{}}
+
+// makeKitDir makes the folder that holds the plugin's files, open to this user, the system and the
+// administrators alone from its first moment, as is all that is made in it. One that is there when the
+// plugin starts is narrowed, with what it holds. The folders above stay as they are.
+func makeKitDir(dir string) {
+	kitDirs.Lock()
+	defer kitDirs.Unlock()
+	if _, err := os.Stat(dir); err == nil && kitDirs.done[dir] {
+		return
+	}
+	_ = os.MkdirAll(filepath.Dir(dir), 0o700)
+	err := makePrivate(dir)
+	kitDirs.done[dir] = true
+	if err != nil {
+		_ = os.MkdirAll(dir, 0o700)
+		state.NoteError(kitDirOpen + err.Error())
+		return
+	}
+	state.ClearError(kitDirOpen)
+}
+
+// kitDirOpen begins the plugin's error when other users may be able to read its files.
+const kitDirOpen = "data folder not closed to other users: "
+
+func makePrivate(dir string) error {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return err
+	}
+	only, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + user.User.Sid.String() + ")")
+	if err != nil {
+		return err
+	}
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		return err
+	}
+	attributes := windows.SecurityAttributes{SecurityDescriptor: only}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	if err := windows.CreateDirectory(name, &attributes); !errors.Is(err, windows.ERROR_ALREADY_EXISTS) {
+		return err
+	}
+	list, _, err := only.DACL()
+	if err != nil {
+		return err
+	}
+	return windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, list, nil)
 }
 
 // cutBack shortens a file open for appending: by its name, as Windows gives such a handle no right to.

@@ -106,6 +106,11 @@ def cmd(line, **more):
     return run(f'"{SYSTEM32}\\cmd.exe" /d /s /c "{line}"', **more)
 
 
+def git_bash(line, **more):
+    line = 'PATH=$HOME/.local/bin:$PATH; ' + line
+    return run([os.path.join(unix_shell.GIT, 'bin', 'bash.exe'), '-lc', line], env={'HOME': HOME, **more.pop('env', {})}, **more)
+
+
 def guide(has):
     """The PowerShell lines of docs/clients.md that hold this, for the release of this test."""
     with open(os.path.join(HERE, '..', 'docs', 'clients.md'), encoding='utf-8') as f:
@@ -180,24 +185,36 @@ assert windows_access.outsiders([CONFIG])[1][CONFIG] == set(), 'the removal open
 spec = importlib.util.spec_from_file_location('qs_setup', os.path.join(HERE, 'quota-session-setup.py'))
 qs_setup = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qs_setup)
-places, real_fdopen, before_words = qs_setup.Places(ENV), os.fdopen, []
+places, real_fdopen, real_access, looks = qs_setup.Places(ENV), os.fdopen, qs_setup.same_access, []
+
+
+def look():
+    copies = [os.path.join(places.codex_home, n) for n in os.listdir(places.codex_home) if n.startswith('.config.toml.')]
+    looks.extend(windows_access.outsiders(copies)[1].values())
 
 
 def watched(*args, **more):
+    look()  # the copy as it was made
     f = real_fdopen(*args, **more)
     write = f.write
 
-    def first_look(text):
-        copies = [os.path.join(places.codex_home, n) for n in os.listdir(places.codex_home) if n.startswith('.config.toml.')]
-        before_words.extend(windows_access.outsiders(copies)[1].values())
+    def first_words(text):
+        look()
         return write(text)
-    f.write = first_look
+    f.write = first_words
     return f
 
 
 with mock.patch.object(os, 'fdopen', watched):
     qs_setup.write_config(places, mine.decode())
-assert before_words == [set()] and open(CONFIG, 'rb').read() == mine, before_words
+assert looks == [set(), set()] and open(CONFIG, 'rb').read() == mine, looks
+# Whom the user let read config.toml may read the new one; and one that was not there is the user's alone.
+code, said, err = run([os.path.join(SYSTEM32, 'icacls.exe'), CONFIG, '/grant', f'*{GUESTS}:R'])
+qs_setup.write_config(places, mine.decode())
+assert code == 0 and windows_access.outsiders([CONFIG])[1][CONFIG] == {GUESTS}, (code, said, err)
+qs_setup.write_config(places, None)
+qs_setup.write_config(places, mine.decode())
+assert windows_access.outsiders([CONFIG])[1][CONFIG] == set() and open(CONFIG, 'rb').read() == mine
 with mock.patch.object(qs_setup, 'same_access', lambda path, tmp: False):
     try:
         qs_setup.write_config(places, 'model = "other"\n')
@@ -245,15 +262,45 @@ for shell in (powershell, cmd):
     assert code == 2 and not said and 'claude:<session id>' in err, (shell, code, said, err)
     code, said, err = shell('quota-session switch bbbbbbbbbbbbbbbb --session codex:demo')
     assert code == 2 and seen[-1][3] is None, (code, said, err)  # not at a terminal: nothing is asked or sent
-    # Each command it shows, copied as it is, is read whole: it stops only as this is no terminal.
-    for name, verb in (('codex:demo', 'switch'), ('claude:demo', 'prefer'), ('claude:preferred', 'cancel-preference')):
-        code, said, err = shell(f'quota-session show --session {name}')
-        copied = [line[line.index('quota-session '):] for line in said.splitlines() if f'quota-session {verb} ' in line]
-        assert code == 0 and len(copied) == 1, (shell, name, code, said, err)
+# Each command it shows, copied as it is, is read whole: it stops only as this is no terminal.
+for name, verb in (('codex:demo', 'switch'), ('claude:demo', 'prefer'), ('claude:preferred', 'cancel-preference')):
+    code, said, err = run([command, 'show', '--session', name])
+    copied = re.findall(rf'quota-session\S* {verb} .*', said)
+    assert code == 0 and len(copied) == 1, (name, code, said, err)
+    for shell in (powershell, cmd, git_bash):
         code, said, err = shell(copied[0])
         assert code == 2 and 'Confirmation requires a terminal' in err, (shell, copied, code, said, err)
 code, said, err = run([command, 'statusline'], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
 assert code == 0 and json.loads(said)['result']['tools'][0]['name'] == 'statusline' and '\r' not in said, (code, said, err)
+
+step('another quota-session first on PATH, and Codex as a .bat, are found as cmd finds them')
+other = os.path.join(WORK, 'other')
+os.makedirs(other)
+first = {'PATH': other + os.pathsep + ENV['PATH']}
+for ext in ('.bat', '.exe'):  # cmd takes .exe before .bat, and .bat before .cmd
+    name = os.path.join(other, 'quota-session' + ext)
+    if ext == '.exe':
+        shutil.copy(os.path.join(SYSTEM32, 'whoami.exe'), name)
+    else:
+        with open(name, 'w') as f:
+            f.write('@echo the other one\n')
+        with open(os.path.join(other, 'quota-session.cmd'), 'w') as f:
+            f.write('@echo not this one\n')
+        assert cmd('quota-session', env=first)[1].strip() == 'the other one'
+    code, said, err = run([os.path.join(ROOT, 'setup.cmd'), 'doctor'], env=first)
+    said = ' '.join(said.split())  # it wraps its lines
+    assert code == 1 and 'Another quota-session comes first' in said and f'quota-session{ext}. Remove it' in said, (ext, code, said, err)
+shutil.rmtree(other)
+os.makedirs(other)
+shutil.copy(os.path.join(HOME, 'tools', 'codex.py'), other)
+shutil.copy(os.path.join(HOME, 'tools', 'codex.cmd'), os.path.join(other, 'codex.bat'))
+bat = {'PATH': os.pathsep.join([other, os.path.dirname(LINK), PYTHON, GIT, SYSTEM32])}
+with open(CONFIG, encoding='utf-8', newline='') as f:
+    entry = f.read()
+for verb, want in (('remove', mine.decode()), ('install', entry)):
+    code, said, err = run([os.path.join(ROOT, 'setup.cmd'), verb, '--codex'], env=bat)
+    with open(CONFIG, encoding='utf-8', newline='') as f:
+        assert code == 0 and f.read() == want, (verb, code, said, err)
 
 step('a second version, the way back and a repair')
 code, said, err = cmd('quota-session\\setup.cmd install', cwd=os.path.dirname(trees['0.0.2']))
@@ -289,16 +336,15 @@ for gone in was:  # a file that does not come leaves both as they were
     for name in os.listdir(tools):
         if name.endswith('.new'):
             os.remove(os.path.join(tools, name))
-bash = os.path.join(unix_shell.GIT, 'bin', 'bash.exe')
 gits = [os.path.join(unix_shell.GIT, *at, 'git.exe') for at in (('cmd',), ('bin',), ('mingw64', 'bin'), ('clangarm64', 'bin'))]
 gits = [git for git in gits if os.path.exists(git)]
-assert os.path.exists(bash) and len(gits) > 1 and all(unix_shell.git_folder(git) == unix_shell.GIT for git in gits), gits
+assert len(gits) > 1 and all(unix_shell.git_folder(git) == unix_shell.GIT for git in gits), gits
 with open(os.path.join(HERE, '..', 'skills', 'quota-pool', 'SKILL.md'), encoding='utf-8') as f:
     examples = dict.fromkeys(re.findall(r'`(quota-pool --(?!help)[^`]+)`', f.read()))
 for line in examples:  # what each asks about, without any quotes it is written with
     examples[line] = re.search(r'''--(?:model|session) ['"]?([\w.:-]+)''', line).group(1)
 assert len(examples) == 3, examples
-for shell in (powershell, cmd, lambda line, **more: run([bash, '-lc', 'PATH=$HOME/.local/bin:$PATH; ' + line], env={'HOME': HOME, **more.pop('env', {})}, **more)):
+for shell in (powershell, cmd, git_bash):
     code, said, err = shell('quota-pool --model claude-opus-5-5')
     assert code == 0 and json.loads(said) == {'schema_version': 1, 'models': []}, (code, said, err)
     assert seen[-1][:2] == ('pool', f'Bearer {KEY}'), seen[-1]
@@ -376,7 +422,7 @@ if winpty:
         return at
     wait_for(r'PS .*>')
     shown = run([command, 'show', '--session', 'codex:demo'])[1]
-    at = typed(shown[shown.index('quota-session switch '):].splitlines()[0])
+    at = typed(re.search(r'quota-session\S* switch .*', shown).group())
     wait_for(r'k•••.*\[y/N\]', at)
     typed('n')
     wait_for(r'\[y/N\][\s\S]*PS .*>', at)
@@ -399,14 +445,18 @@ with open(LINK, 'w') as f:
 code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'install', '--link'])
 assert code == 1 and open(LINK).read() == 'mine\n', (code, said, err)
 
-step('an install and a removal at once take turns: the end is one or the other, whole')
+step('an install and a removal at once take turns, link and Codex entry included: the end is one or the other, whole')
+os.remove(LINK)
+whole = ['install', '--link', '--codex']
 for _ in range(5):
-    both = [subprocess.Popen([os.path.join(trees['0.0.1'], 'setup.cmd'), verb], env=ENV, cwd=HOME, stdin=subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for verb in ('remove', 'install', 'remove', 'install')]
+    both = [subprocess.Popen([os.path.join(trees['0.0.1'], 'setup.cmd'), *args], env=ENV, cwd=HOME, stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT) for args in (['remove'], whole, ['remove'], whole)]
     ended = [(p.communicate(timeout=90)[0], p.returncode) for p in both]
     assert [c for _, c in ended] == [0] * 4, ended
     code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'doctor'])
-    assert (code == 0 and 'Healthy.' in said) or (code == 1 and 'is not installed here' in said and not os.path.exists(ROOT)), (code, said, err)
+    there = os.path.exists(ROOT), os.path.exists(LINK), open(CONFIG, 'rb').read() != mine
+    assert (code == 0 and 'Healthy.' in said and there == (True,) * 3) or \
+        (code == 1 and 'is not installed here' in said and there == (False,) * 3), (code, said, err, there)
 code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'remove'])
 data = os.path.join(HOME, '.local', 'share')
 assert code == 0 and os.listdir(data) == [], (code, said, err, os.listdir(data))

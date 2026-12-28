@@ -70,8 +70,8 @@ The band works without the proxy too, in the desktop app or with a plain claude.
 
 The page, the band and the commands do the same as on macOS and Linux. What differs:
 
-- **`~`** in these guides is your user folder, `C:\Users\you`. The plugin's files have that folder's own
-  permissions, which keep other users out.
+- **`~`** in these guides is your user folder, `C:\Users\you`. The plugin keeps its files in a
+  folder closed to other users.
 - **[Git for Windows](https://git-scm.com/downloads/win)** brings Git Bash, which the script of
   [step 3](../README.md#quick-start) and `quota-pool` run in. The script also needs `jq`
   (`winget install jqlang.jq`). Open a new Git Bash after you install either.

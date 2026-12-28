@@ -2,10 +2,16 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
+	"golang.org/x/sys/windows"
 )
 
 // holdOpen opens a file as a program that shares it with nobody who would replace it.
@@ -86,5 +92,100 @@ func TestAWorktreesRepositoryOnAShareIsNotLookedUp(t *testing.T) {
 		if got, repo := gitRoot(slashed(tree)); got != want || !repo {
 			t.Errorf("a worktree of %s is placed in %q, %v; want %q", named, got, repo, want)
 		}
+	}
+}
+
+// allow gives a folder's access list more, as icacls writes it.
+func allow(t *testing.T, folder string, args ...string) {
+	t.Helper()
+	icacls := filepath.Join(os.Getenv("SYSTEMROOT"), "System32", "icacls.exe")
+	if out, err := exec.Command(icacls, append([]string{folder}, args...)...).CombinedOutput(); err != nil {
+		t.Fatalf("icacls %s %v: %v %s", folder, args, err, out)
+	}
+}
+
+// guestsMayRead tells whether Windows' list of a file or folder names the guests (BG in its notation).
+func guestsMayRead(t *testing.T, path string) bool {
+	t.Helper()
+	list, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Contains(list.String(), ";BG)")
+}
+
+const guests = "*S-1-5-32-546"
+
+// Every file the plugin writes is closed to a user whom the folder above lets in, in a new folder and in
+// one an earlier version left, whose files are then closed too. The folder above stays as it was.
+func TestTheDataFolderIsClosedToOthersThoughTheFolderAboveIsNot(t *testing.T) {
+	for _, earlier := range []bool{false, true} {
+		home := t.TempDir()
+		setHome(t, home)
+		above := filepath.Join(home, ".cache")
+		data := filepath.Join(above, "cliproxy-kit")
+		if err := os.Mkdir(above, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		allow(t, above, "/grant", guests+":(OI)(CI)R")
+		var left []string
+		if earlier {
+			left = []string{data, filepath.Join(data, "usage"), filepath.Join(data, "usage", "2026-01.jsonl")}
+			if os.MkdirAll(left[1], 0o700) != nil || os.WriteFile(left[2], []byte("{}\n"), 0o600) != nil || !guestsMayRead(t, left[2]) {
+				t.Fatal("cannot leave the folder of an earlier version")
+			}
+		}
+		if kitDir() != data {
+			t.Fatalf("the data folder is %s", kitDir())
+		}
+		for _, path := range append(left, data) {
+			if guestsMayRead(t, path) {
+				t.Errorf("earlier folder %v: others may read %s", earlier, path)
+			}
+		}
+		if err := writeAtomic(statePath(), []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeAtomic(statePath()+changesSuffix, []byte("{}")); err != nil {
+			t.Fatal(err)
+		}
+		if lost := appendLines([]core.LogEntry{{T: time.Now().UnixMilli(), Account: "made-up", Provider: "claude"}}); len(lost) > 0 {
+			t.Fatal("the usage log was not written")
+		}
+		var seen []string
+		err := filepath.WalkDir(data, func(path string, _ os.DirEntry, err error) error {
+			if err == nil && guestsMayRead(t, path) {
+				t.Errorf("earlier folder %v: others may read %s", earlier, path)
+			}
+			seen = append(seen, filepath.Ext(path))
+			return err
+		})
+		if err != nil || !slices.Contains(seen, ".json") || !slices.Contains(seen, ".jsonl") || !slices.Contains(seen, changesSuffix) {
+			t.Fatalf("the folder holds %v, %v", seen, err)
+		}
+		if !guestsMayRead(t, above) {
+			t.Error("the folder above was changed")
+		}
+		if got := state.Build().LastError; strings.HasPrefix(got, kitDirOpen) {
+			t.Errorf("the plugin says %q", got)
+		}
+	}
+}
+
+// A folder whose list the user may not change is used as it is, and the plugin says so.
+func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	data := filepath.Join(home, ".cache", "cliproxy-kit")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	allow(t, data, "/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)M") // its owner may write in it, and not change the list
+	t.Cleanup(func() { state.ClearError(kitDirOpen) })
+	if err := writeAtomic(statePath(), []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	if got := state.Build().LastError; !strings.HasPrefix(got, kitDirOpen) {
+		t.Errorf("the plugin says %q", got)
 	}
 }

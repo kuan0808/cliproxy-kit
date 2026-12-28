@@ -53,6 +53,7 @@ func turnWithIdentity(t *testing.T, headers http.Header, metadata map[string]any
 	for key, values := range headers {
 		req.Header[key] = values
 	}
+	proxy.upstream.begin(headers.Get("X-Claude-Code-Session-Id"))
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

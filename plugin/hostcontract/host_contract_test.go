@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -44,28 +45,47 @@ const (
 )
 
 // upstream serves each account at its own path prefix: the next reply scripted for it, else a
-// whole, quick answer. It keeps the account of every attempt, in order.
+// whole, quick answer. It keeps the account of every attempt, in order, and what the attempts of each
+// session used.
 type upstream struct {
-	mu        sync.Mutex
-	script    map[string][]func(http.ResponseWriter)
-	attempts  []string
-	attemptAt time.Time
+	mu       sync.Mutex
+	script   map[string][]func(http.ResponseWriter)
+	attempts []string
+	session  string // whose request is under way: these tests send one at a time
+	used     map[string]used
 }
+
+// used is what a session's attempts used: the tokens of the whole answers, and how many failed.
+type used struct{ input, output, failed int64 }
+
+// What a whole answer says it used.
+const answerInput, answerOutput = 12, 2
 
 func (u *upstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	account := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")[0]
 	u.mu.Lock()
 	u.attempts = append(u.attempts, account)
-	u.attemptAt = time.Now()
+	spent := u.used[u.session]
 	// Each answer's message id names the account and the attempt, as a thread continuation names
 	// the message it continues.
 	id := fmt.Sprintf("msg_%s_%d", account, len(u.attempts))
 	reply := func(w http.ResponseWriter) { answer(w, id) }
 	if left := u.script[account]; len(left) > 0 {
 		reply, u.script[account] = left[0], left[1:]
+		spent.failed++
+	} else {
+		spent.input, spent.output = spent.input+answerInput, spent.output+answerOutput
 	}
+	u.used[u.session] = spent
 	u.mu.Unlock()
 	reply(w)
+}
+
+// begin names the session whose request comes next.
+func (u *upstream) begin(session string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.session = session
 }
 
 // fail scripts the account's next attempt.
@@ -84,34 +104,63 @@ func (u *upstream) take() []string {
 	return out
 }
 
+// waitForUsage waits until quota-pilot has taken in every attempt of the session, a subagent's and a
+// failed one too: its usage log, written each second, then holds what the upstream served the session.
 func waitForUsage(t *testing.T, session string) {
 	t.Helper()
 	proxy.upstream.mu.Lock()
-	at := proxy.upstream.attemptAt
+	want := proxy.upstream.used[session]
 	proxy.upstream.mu.Unlock()
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		snap, err := band(session)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if v := snap.Sessions[session]; v != nil && v.AuthID != "" && !v.LastSeen.Before(at) { // a tick of the clock can be a millisecond
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		got := logged(t, session)
+		if got == want {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("usage after upstream attempt at %s not delivered: %+v", at, snap.Sessions[session])
+			t.Fatalf("usage not delivered: the log holds %+v, the upstream served %+v", got, want)
 		}
 	}
+}
+
+// logged is what quota-pilot's usage log holds of the session's attempts.
+func logged(t *testing.T, session string) (sum used) {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	months, err := filepath.Glob(filepath.Join(home, ".cache", "cliproxy-kit", "usage", "20*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, month := range months {
+		raw, err := os.ReadFile(month)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for line := range strings.Lines(string(raw)) {
+			var e core.LogEntry
+			if json.Unmarshal([]byte(line), &e) != nil || e.Session != session || e.Ev != "" {
+				continue // a line half written, another session's, or an event that is no attempt
+			}
+			sum.input, sum.output = sum.input+e.Input, sum.output+e.Output
+			if e.F != "" {
+				sum.failed++
+			}
+		}
+	}
+	return sum
 }
 
 func answer(w http.ResponseWriter, id string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	for _, e := range []string{
-		`{"type":"message_start","message":{"id":"` + id + `","type":"message","role":"assistant","model":"` + model + `","content":[],"usage":{"input_tokens":12,"output_tokens":1}}}`,
+		`{"type":"message_start","message":{"id":"` + id + `","type":"message","role":"assistant","model":"` + model + `","content":[],"usage":{"input_tokens":` + strconv.Itoa(answerInput) + `,"output_tokens":1}}}`,
 		`{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`,
 		`{"type":"content_block_stop","index":0}`,
-		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`,
+		`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":` + strconv.Itoa(answerOutput) + `}}`,
 		`{"type":"message_stop"}`,
 	} {
 		var kind struct{ Type string }
@@ -209,7 +258,7 @@ func start() (int, error) {
 
 func run(m *testing.M, dir string) (int, error) {
 	hosttest.Offline()
-	u := &upstream{script: map[string][]func(http.ResponseWriter){}}
+	u := &upstream{script: map[string][]func(http.ResponseWriter){}, used: map[string]used{}}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return 0, err
@@ -365,6 +414,7 @@ func post(t *testing.T, session string) (int, string) {
 	req.Header.Set("Authorization", "Bearer "+clientKey)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Claude-Code-Session-Id", session)
+	proxy.upstream.begin(session)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
