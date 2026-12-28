@@ -219,12 +219,12 @@
     flex: 1 1 100%;
 
     // Each view takes its own width and a share of the rest. The words shrink with a narrow frame,
-    // so the four longest names stay whole on one row.
+    // so the four longest names stay whole on one row, also in a wide font.
     gap: 0;
 
     button {
       flex: 1 1 auto;
-      padding-inline: 4px;
+      padding-inline: 2px;
       font-size: min(14.5px, 3.7vw);
 
       &::after {
