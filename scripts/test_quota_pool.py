@@ -61,11 +61,11 @@ home = os.path.join(tmp, 'home')
 os.makedirs(home)
 # A curl that notes its arguments, one per line, then runs the real one; with CURL_STOP set it stops
 # there, as a curl that could not connect does.
-real_curl = shutil.which('curl')
+real_curl = shutil.which('curl').replace('\\', '/')
 bin_dir = os.path.join(tmp, 'bin')
 os.makedirs(bin_dir)
-argv_log = os.path.join(tmp, 'curl-argv')
-with open(os.path.join(bin_dir, 'curl'), 'w') as f:
+argv_log = os.path.join(tmp, 'curl-argv').replace('\\', '/')
+with open(os.path.join(bin_dir, 'curl'), 'w', newline='\n') as f:
     f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{argv_log}"\n[ -z "${{CURL_STOP:-}}" ] || exit 7\nexec "{real_curl}" "$@"\n')
 os.chmod(os.path.join(bin_dir, 'curl'), stat.S_IRWXU)
 

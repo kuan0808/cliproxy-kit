@@ -171,7 +171,7 @@ tree = line.tree(snapshot())
 check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
 check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
-with open(os.path.join(os.path.dirname(HERE), 'mod', 'tests', 'window-names.ts')) as f:
+with open(os.path.join(os.path.dirname(HERE), 'mod', 'tests', 'window-names.ts'), encoding='utf-8') as f:
     window_names = json.loads('{' + f.read().split('= {', 1)[1])
 for lang, names in window_names.items():
     for kind, name in names.items():

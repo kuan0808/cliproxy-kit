@@ -107,7 +107,7 @@ func TestProjectsAreRepositories(t *testing.T) {
 	for cwd, want := range map[string]string{sub: main, tree: main, main: main, plain: plain, relative: main, bare: proj,
 		named: filepath.Join(root, "kit"), module: module} {
 		cwd, want = cleanPath(cwd), cleanPath(want)
-		if got, repo := gitRoot(cwd); got != want || repo != (cwd != plain) {
+		if got, repo := gitRoot(cwd); got != want || repo != (cwd != cleanPath(plain)) {
 			t.Errorf("gitRoot(%s) = %s %v, want %s", cwd, got, repo, want)
 		}
 	}

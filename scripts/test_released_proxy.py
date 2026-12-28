@@ -362,7 +362,7 @@ try:
     proxy.stop()
     left = [n for n in os.listdir(DATA) + os.listdir(os.path.join(DATA, 'usage')) if n.endswith(('.changes', '.tmp'))]
     assert not left, left
-    counted = [e for e in lines() if e.get('session')]
+    counted = [e for e in lines() if e.get('s')]
     assert len(counted) >= sum(count.values()), (len(counted), count)
     assert not is_private(), is_private()
 

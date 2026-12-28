@@ -131,10 +131,13 @@ func appendFile(path string, body []byte, sync bool) error {
 // cutBack shortens a file open for appending: by its name, as Windows gives such a handle no right to.
 func cutBack(f *os.File, size int64) error { return os.Truncate(f.Name(), size) }
 
+// monthFiles matches the log's files, one per month of this machine's time zone.
+const monthFiles = "[0-9][0-9][0-9][0-9]-[0-9][0-9].jsonl"
+
 // pruneLog removes month files older than usageMonths.
 func pruneLog(now time.Time) {
 	oldest := now.AddDate(0, -usageMonths, 0).Format("2006-01")
-	files, _ := filepath.Glob(filepath.Join(usageDir(), "20*.jsonl"))
+	files, _ := filepath.Glob(filepath.Join(usageDir(), monthFiles))
 	for _, f := range files {
 		if strings.TrimSuffix(filepath.Base(f), ".jsonl") < oldest {
 			_ = os.Remove(f)
@@ -204,7 +207,7 @@ func takeLines() {
 // the next report, so no line is lost to a file that was out of reach for a moment.
 func loadLogLocked(since time.Time) {
 	logIndex.lines, logIndex.events, logIndex.pending = map[string][]core.LogEntry{}, nil, nil
-	files, _ := filepath.Glob(filepath.Join(usageDir(), "20*.jsonl")) // a month's file sorts after the one before
+	files, _ := filepath.Glob(filepath.Join(usageDir(), monthFiles)) // a month's file sorts after the one before
 	whole := true
 	for _, f := range files {
 		if strings.TrimSuffix(filepath.Base(f), ".jsonl") < since.Format("2006-01") {
@@ -283,7 +286,7 @@ func takeLinesLocked(pending []core.LogEntry, cutoff int64) {
 // logBegan is when the log began: the first line a report counts of its oldest month file, now if
 // there is none.
 func logBegan() int64 {
-	files, _ := filepath.Glob(filepath.Join(usageDir(), "20*.jsonl"))
+	files, _ := filepath.Glob(filepath.Join(usageDir(), monthFiles))
 	sort.Strings(files)
 	if len(files) > 0 {
 		if f, errOpen := os.Open(files[0]); errOpen == nil {

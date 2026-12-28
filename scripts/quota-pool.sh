@@ -255,7 +255,8 @@ reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; ! $sessio
   fail "the proxy did not answer at $shown" PROXY_UNREACHABLE "start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY"
 status=${reply##*$'\n'}
 body=${reply%$'\n'*}
-body=${body%$'\r'} # curl on Windows can end the line before the status so
+# curl on Windows can end the line before the status so. Only there: this is slow in macOS's bash.
+[[ $OSTYPE == msys* ]] && body=${body%$'\r'}
 if [ "$schema" = 2 ]; then
   # check_v2 reads the answer of status from stdin and the call from its arguments (window, floor,
   # "" for none, then the models): exit 0 for a schema 2 document that answers this call, 10 for

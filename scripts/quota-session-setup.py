@@ -57,7 +57,7 @@ NAME = 'quota-session'
 SERVER = 'quota-pilot'  # the MCP server name Codex lists, and the name /statusline shows
 ENV_VARS = ('QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP')
 VERSION = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$')
-FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
+FILE = re.compile(r'^[A-Za-z0-9_-][A-Za-z0-9_.-]*(/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$')
 EXECUTABLES = ('setup', 'bin/quota-session')
 # Windows runs no file by its #! line and gives symlinks to administrators alone. There a starter
 # finds Python and the version in use: this file of the archive, installed under the name of each
