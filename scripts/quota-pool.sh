@@ -2,9 +2,12 @@
 # quota-pool: model and account readings, read from quota-pilot's /pool
 # resource with a client key of the proxy. Transport only: it sends the request and prints the
 # answer unchanged; quota-pilot decides every figure. Run quota-pool --help for the details.
+# On Windows it runs in the bash of Git for Windows, which quota-pool.cmd starts for the others.
 # An inherited trace would print the key with the line that hands it to curl.
 set +x
 set -uo pipefail
+# Git for Windows rewrites an argument that looks like a path before curl or Python gets it.
+export MSYS_NO_PATHCONV=1
 
 usage() {
   cat <<'EOF'
@@ -34,7 +37,8 @@ Reading the output:
   unmeasured ("unmeasured: unreadable document").
   verdict: enough, short, unmeasured (see unmeasured_because) or not_pooled; null without --floor.
   Exit 2 is a usage error. Exit 3 prints one JSON object {"error", "code", "help"}, code one of
-  NO_PROXY_URL, KEY_OVER_HTTP, PROXY_UNREACHABLE, KEY_NOT_ACCEPTED, POOL_NOT_SUPPORTED, PROXY_ERROR.
+  NO_PROXY_URL, KEY_OVER_HTTP, PROXY_UNREACHABLE, KEY_NOT_ACCEPTED, POOL_NOT_SUPPORTED, PROXY_ERROR;
+  on Windows, outside Git Bash, also NO_GIT_BASH.
   KEY_NOT_ACCEPTED: Quota appears after this key's first accepted request. If it still does not
   appear after a message, check the client sign-in.
 
@@ -220,7 +224,14 @@ if [ "$scheme" = http ] && ! [[ $scheme://$(lower "$authority") =~ ^http://(127\
 fi
 # Schema 2's answer is checked before it is printed, by a strict JSON reader of Python's own.
 unmeasured="${window:+$window · }No valid reading for this window. Do not use the weekly pool instead."
-if [ "$schema" = 2 ] && ! command -v python3 >/dev/null 2>&1; then
+# On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
+python=
+if [ "$schema" = 2 ]; then
+  for python in python3 python py ''; do
+    [ -n "$python" ] && "$python" -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
+  done
+fi
+if [ "$schema" = 2 ] && [ -z "$python" ]; then
   fail "--schema-version 2 needs python3 to check the answer" POOL_V2_UNAVAILABLE "install Python 3; $unmeasured"
 fi
 
@@ -244,6 +255,7 @@ reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; ! $sessio
   fail "the proxy did not answer at $shown" PROXY_UNREACHABLE "start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY"
 status=${reply##*$'\n'}
 body=${reply%$'\n'*}
+body=${body%$'\r'} # curl on Windows can end the line before the status so
 if [ "$schema" = 2 ]; then
   # check_v2 reads the answer of status from stdin and the call from its arguments (window, floor,
   # "" for none, then the models): exit 0 for a schema 2 document that answers this call, 10 for
@@ -380,8 +392,9 @@ def main():
 
 sys.exit(main())
 PY
-  said=$(printf '%s' "$body" | python3 -I -c "$check_v2" "$status" "$window" "$floor" ${models[@]+"${models[@]}"} 2>/dev/null)
+  said=$(printf '%s' "$body" | "$python" -I -X utf8 -c "$check_v2" "$status" "$window" "$floor" ${models[@]+"${models[@]}"} 2>/dev/null)
   checked=$?
+  said=${said%$'\r'}
   case $status:$checked in
     200:0)
       printf '%s' "$body"

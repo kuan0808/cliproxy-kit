@@ -6,6 +6,13 @@ permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { goos: windows, arch: amd64, cc: x86_64-w64-mingw32-clang }
+          - { goos: windows, arch: arm64, cc: aarch64-w64-mingw32-clang }
+          - { goos: linux, arch: amd64, cc: gcc }
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -18,46 +25,45 @@ jobs:
           bun-version-file: ui/package.json
       - run: bun install --frozen-lockfile && bun run build
         working-directory: ui
-      - run: |
+      - if: matrix.goos == 'windows'
+        run: |
           curl -fsSL -o /tmp/mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
           echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/mingw.tar.xz" | sha256sum -c
           mkdir "$RUNNER_TEMP/mingw" && tar -xJf /tmp/mingw.tar.xz -C "$RUNNER_TEMP/mingw" --strip-components 1
           echo "$RUNNER_TEMP/mingw/bin" >> "$GITHUB_PATH"
       - run: |
           mkdir zips
-          for arch in amd64 arm64; do for v in 0.0.1 0.0.2; do
-            GOOS=windows scripts/build-plugin.sh $v $arch
-            zip -j -q "zips/quota-pilot_${v}_windows_${arch}.zip" dist/windows-$arch/quota-pilot.dll
-          done; done
           for v in 0.0.1 0.0.2; do
-            scripts/build-plugin.sh $v amd64
-            zip -j -q "zips/quota-pilot_${v}_linux_amd64.zip" dist/linux-amd64/quota-pilot.so
+            GOOS=${{ matrix.goos }} scripts/build-plugin.sh $v ${{ matrix.arch }}
+            zip -j -q "zips/quota-pilot_${v}_${{ matrix.goos }}_${{ matrix.arch }}.zip" dist/${{ matrix.goos }}-${{ matrix.arch }}/quota-pilot.*[lo]
           done
-          ls -l zips
+          unzip -l zips/*1_*.zip
       - uses: actions/upload-artifact@v7
-        with: { name: zips, path: zips/ }
-      - run: |
-          for arch in amd64 arm64; do
-            cc=x86_64; [ $arch = arm64 ] && cc=aarch64
-            export GOOS=windows GOARCH=$arch CGO_ENABLED=1 CC=$cc-w64-mingw32-clang
-            go vet ./...
-            for p in core policy hostcontract; do go test -c -o ../tests/$arch/$p.exe ./$p; done
-            go test -c -o ../tests/$arch/plugin.exe .
-          done
+        with: { name: "zips-${{ matrix.goos }}-${{ matrix.arch }}", path: zips/ }
+      - if: matrix.goos == 'windows'
+        run: |
+          go vet ./...
+          for p in core policy hostcontract; do go test -c -o ../tests/$p.exe ./$p; done
+          go test -c -o ../tests/plugin.exe .
         working-directory: plugin
-      - uses: actions/upload-artifact@v7
-        with: { name: tests, path: tests/ }
+        env: { GOOS: windows, GOARCH: "${{ matrix.arch }}", CGO_ENABLED: "1", CC: "${{ matrix.cc }}" }
+      - if: matrix.goos == 'windows'
+        uses: actions/upload-artifact@v7
+        with: { name: "tests-${{ matrix.arch }}", path: tests/ }
   proxy:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, windows-11-arm]
+        include:
+          - { os: ubuntu-latest, zips: zips-linux-amd64 }
+          - { os: windows-latest, zips: zips-windows-amd64 }
+          - { os: windows-11-arm, zips: zips-windows-arm64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: zips, path: zips }
+        with: { name: "${{ matrix.zips }}", path: zips }
       - run: python scripts/test_released_proxy.py zips 0.0.1 0.0.2
         shell: bash
         timeout-minutes: 10
@@ -80,13 +86,13 @@ jobs:
         working-directory: .
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: zips, path: zips }
+        with: { name: "zips-windows-${{ matrix.arch }}", path: zips }
       - uses: actions/download-artifact@v8
-        with: { name: tests, path: tests }
+        with: { name: "tests-${{ matrix.arch }}", path: tests }
       - run: python -m zipfile -e ../zips/quota-pilot_0.0.1_windows_${{ matrix.arch }}.zip ../lib
-      - run: ( cd core && ../../tests/${{ matrix.arch }}/core.exe ); ( cd policy && ../../tests/${{ matrix.arch }}/policy.exe )
-      - run: cd hostcontract && ../../tests/${{ matrix.arch }}/hostcontract.exe -test.timeout 200s
+      - run: ( cd core && ../../tests/core.exe ); ( cd policy && ../../tests/policy.exe )
+      - run: cd hostcontract && ../../tests/hostcontract.exe -test.timeout 200s
         if: always()
         env: { QUOTA_PILOT_LIBRARY: "${{ github.workspace }}/lib/quota-pilot.dll" }
-      - run: ../tests/${{ matrix.arch }}/plugin.exe -test.timeout 400s
+      - run: ../tests/plugin.exe -test.timeout 240s
         if: always()

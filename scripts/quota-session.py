@@ -19,6 +19,11 @@ import urllib.parse
 import urllib.request
 import uuid
 
+WINDOWS = os.name == 'nt'
+if WINDOWS:
+    import ctypes
+    import locale
+
 USAGE = """\
 Usage: quota-session [show] [--session <id>]
        quota-session watch [--session <id>]
@@ -197,7 +202,8 @@ def project_headers(env):
 
     def git(*args):
         try:
-            r = subprocess.run(['git', *args], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL)
+            r = subprocess.run(['git', *args], capture_output=True, encoding='utf-8', errors='replace', timeout=5,
+                               stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return ''
         return r.stdout.strip() if r.returncode == 0 else ''
@@ -495,8 +501,10 @@ REJECTED = ('stale_generation', 'account_unavailable', 'ambiguous', 'invalid_com
 
 
 def words(key):
-    locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
-    lang = locale.lower().replace('_', '-')
+    spoken = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
+    if WINDOWS and not spoken:  # no terminal names it there: the language of Windows itself
+        spoken = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), '')
+    lang = spoken.lower().replace('_', '-')
     index = 1 if lang.startswith(('zh-tw', 'zh-hant')) else 2 if lang.startswith('zh') else 3 if lang.startswith('ru') else 0
     return COPY.get(key if isinstance(key, str) else '', COPY['unconfirmed'])[index]
 
@@ -831,7 +839,10 @@ def watch(proxy, session):
             text = f'quota-session: {e}'
         if text != last or line:
             if last is not None and sys.stdout.isatty():
-                print('\033[2J\033[H', end='')
+                if WINDOWS:  # whose older windows print the escapes instead of following them
+                    os.system('cls')
+                else:
+                    print('\033[2J\033[H', end='')
             output = render(doc, now, line) if line else text
             print(f"[{time.strftime('%H:%M:%S')}]\n{output}\n", flush=True)
             last = text
@@ -1201,6 +1212,9 @@ def main(argv, env):
 
 
 if __name__ == '__main__':
+    if WINDOWS:  # into a pipe or a file Python would write the code page of the machine there
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding='utf-8')
     try:
         sys.exit(main(sys.argv[1:], os.environ))
     except Fail as e:

@@ -1,0 +1,5 @@
+# The same bytes on every system: git's own default on Windows would give the shell scripts and the
+# files the tests compare line ends of the wrong kind.
+* text=auto eol=lf
+# cmd.exe can lose its place in a file without its own line ends.
+*.cmd text eol=crlf

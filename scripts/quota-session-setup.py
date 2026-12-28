@@ -4,7 +4,6 @@ at the archive's root. It owns one versioned tree in the user's data folder; the
 ~/.local/bin and the Codex status line entry are added only when asked, and taken out only while
 they are still the ones it added. Run setup --help for the details."""
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
@@ -16,6 +15,15 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import time
+
+WINDOWS = os.name == 'nt'
+if WINDOWS:
+    import ctypes
+    import locale
+    import msvcrt
+else:
+    import fcntl
 
 USAGE = """\
 Usage: setup install [--link] [--codex]   install the quota-session of this archive and use it
@@ -35,6 +43,8 @@ Usage: setup install [--link] [--codex]   install the quota-session of this arch
             [mcp_servers.quota-pilot], at this copy's absolute path, passing QUOTA_POOL_URL,
             QUOTA_POOL_KEY and ALLOW_HTTP by name: no value is written. Needs codex on PATH,
             which checks the entry.
+  Windows   the tree is ~/.local/share/cliproxy-kit/quota-session, the link is the small file
+            ~/.local/bin/quota-session.cmd, and both start with the Python 3.9 or newer they find.
   doctor    reads only files on this machine and asks the proxy nothing.
   remove    takes out the link and the Codex entry only while they are the ones setup added,
             then the versioned tree. Your other Codex settings and files stay as they are.
@@ -49,9 +59,17 @@ ENV_VARS = ('QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP')
 VERSION = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$')
 FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
 EXECUTABLES = ('setup', 'bin/quota-session')
+# Windows runs no file by its #! line and gives symlinks to administrators alone. There a starter
+# finds Python and the version in use: this file of the archive, installed under the name of each
+# program it starts; `current` and `previous` are files that name a version's folder; and the link
+# is a file that runs the installed starter.
+STARTER = 'setup.cmd'
+LINK = ('@rem Added by quota-session setup, which takes it out: setup remove --link\n'
+        '@"%~dp0..\\share\\cliproxy-kit\\quota-session\\quota-session.cmd" %*\n')
 MARK = '# Added by quota-session setup, which takes it out: setup remove --codex'
-ENTRY = re.compile(r'(?m)^' + re.escape(MARK) + r'\n\[mcp_servers\.quota-pilot\]\ncommand = "((?:[^"\\]|\\.)*)"\n'
-                   r'args = \["statusline"\]\nenv_vars = \["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"\]\n')
+ENTRY = re.compile((r'(?m)^' + re.escape(MARK) + r'\n\[mcp_servers\.quota-pilot\]\ncommand = "((?:[^"\\]|\\.)*)"\n'
+                    r'args = \["statusline"\]\nenv_vars = \["QUOTA_POOL_URL", "QUOTA_POOL_KEY", "ALLOW_HTTP"\]\n')
+                   .replace(r'\n', r'\r?\n'))  # an editor may have given the file Windows line ends
 NO_SERVER = f"No MCP server named '{SERVER}' found."
 
 
@@ -82,24 +100,26 @@ def say(lines, file=None):
 
 
 def tilde(path, home):
-    return '~' + path[len(home):] if path == home or path.startswith(home + '/') else path
+    return '~' + path[len(home):] if path == home or path.startswith(home + os.sep) else path
 
 
 class Places:
-    """Where setup keeps its files, from HOME, XDG_DATA_HOME and CODEX_HOME."""
+    """Where setup keeps its files, from HOME, XDG_DATA_HOME and CODEX_HOME; on Windows from the
+    user's folder and CODEX_HOME."""
 
     def __init__(self, env):
-        self.home = os.path.abspath(env.get('HOME') or os.path.expanduser('~'))
-        data = env.get('XDG_DATA_HOME', '')
+        self.home = os.path.abspath(env.get('USERPROFILE' if WINDOWS else 'HOME') or os.path.expanduser('~'))
+        data = '' if WINDOWS else env.get('XDG_DATA_HOME', '')
         data = data if os.path.isabs(data) else os.path.join(self.home, '.local', 'share')
         self.root = os.path.join(data, 'cliproxy-kit', NAME)
         self.versions = os.path.join(self.root, 'versions')
         self.current = os.path.join(self.root, 'current')
         self.previous = os.path.join(self.root, 'previous')
         # The one path every link and the Codex entry name: a version switch never touches them.
-        self.exe = os.path.join(self.current, 'bin', NAME)
+        self.exe = os.path.join(self.root, NAME + '.cmd') if WINDOWS else os.path.join(self.current, 'bin', NAME)
+        self.setup = os.path.join(self.root, STARTER) if WINDOWS else os.path.join(self.current, 'setup')
         self.bin_dir = os.path.join(self.home, '.local', 'bin')
-        self.link = os.path.join(self.bin_dir, NAME)
+        self.link = os.path.join(self.bin_dir, NAME + ('.cmd' if WINDOWS else ''))
         codex_home = env.get('CODEX_HOME', '')
         self.codex_home = codex_home if os.path.isabs(codex_home) else os.path.join(self.home, '.codex')
         self.codex_config = os.path.join(self.codex_home, 'config.toml')
@@ -129,7 +149,7 @@ def read_manifest(tree):
     if (m.get('name') != NAME or not VERSION.match(str(m.get('version'))) or not isinstance(m.get('platform'), str)
             or not isinstance(files, dict) or not all(FILE.match(p) and re.match(r'^[0-9a-f]{64}$', str(h))
                                                       for p, h in files.items())
-            or not all(p in files for p in EXECUTABLES)):
+            or not all(p in files for p in EXECUTABLES + ((STARTER,) if m['platform'].startswith('windows-') else ()))):
         raise Fail(f'{tree}/manifest.json is not a quota-session manifest: download the archive again')
     return m
 
@@ -148,16 +168,18 @@ def mismatched(tree, manifest):
 
 
 def this_platform():
-    system = {'darwin': 'darwin', 'linux': 'linux'}.get(sys.platform.rstrip('0123456789'), sys.platform)
+    system = {'darwin': 'darwin', 'linux': 'linux', 'win': 'windows'}.get(sys.platform.rstrip('0123456789'), sys.platform)
     machine = platform.machine().lower()
     return f"{system}-{ {'aarch64': 'arm64', 'arm64': 'arm64', 'x86_64': 'amd64', 'amd64': 'amd64'}.get(machine, machine)}"
 
 
 def runs(exe, env):
-    """What exe --version prints, run as Codex and a shell run it: by its own #! line."""
+    """What exe --version prints, run as Codex and a shell run it: by its own #! line, or by the
+    starter; a version's own file has none on Windows, so there this Python runs it."""
+    argv = [sys.executable, exe] if WINDOWS and not exe.endswith('.cmd') else [exe]
     try:
-        out = subprocess.run([exe, '--version'], capture_output=True, text=True, timeout=30, env=env,
-                             stdin=subprocess.DEVNULL)
+        out = subprocess.run([*argv, '--version'], capture_output=True, encoding='utf-8', errors='replace', timeout=30,
+                             env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         return None, f'it did not start ({type(e).__name__}): it needs python3 3.9 or newer on PATH'
     if out.returncode != 0 or not out.stdout.startswith(NAME + ' '):
@@ -166,10 +188,36 @@ def runs(exe, env):
 
 
 def target(link):
+    """Where a link, or on Windows a file that stands for one, points."""
     try:
-        return os.readlink(link)
-    except OSError:
+        if not WINDOWS:
+            return os.readlink(link)
+        with open(link, encoding='utf-8') as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
         return None
+
+
+def linked(places):
+    """Where the link in ~/.local/bin points; on Windows only setup's own file points anywhere."""
+    have = target(places.link)
+    return have if not WINDOWS else places.exe if have == LINK else None
+
+
+def replace(new, old):
+    """os.replace, which on Windows waits for a program that has the old file open to let it go."""
+    for left in range(20 if WINDOWS else 0, -1, -1):
+        try:
+            return os.replace(new, old)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.05)
+
+
+def write_cmd(path, text, mode='w'):
+    with open(path, mode, encoding='ascii', newline='\r\n') as f:
+        f.write(text)
 
 
 def version_of(link):
@@ -182,15 +230,33 @@ def swap_link(link, to):
     tmp = f'{link}.new-{os.getpid()}'
     with contextlib.suppress(FileNotFoundError):
         os.unlink(tmp)
-    os.symlink(to, tmp)
-    os.replace(tmp, link)
+    if WINDOWS:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(to)
+    else:
+        os.symlink(to, tmp)
+    replace(tmp, link)
+
+
+def install_starters(places, tree):
+    """On Windows: the files that start the version in use, one for quota-session and one for setup."""
+    for path in (places.exe, places.setup) if WINDOWS else ():
+        tmp = f'{path}.new-{os.getpid()}'
+        shutil.copyfile(os.path.join(tree, STARTER), tmp)
+        replace(tmp, path)
 
 
 @contextlib.contextmanager
 def locked(places):
     os.makedirs(places.versions, exist_ok=True)
     with open(os.path.join(places.root, '.lock'), 'a') as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        if WINDOWS:
+            try:
+                msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)  # waits 10 s
+            except OSError:
+                raise Fail('another setup is at work: nothing was changed; try again when it is done')
+        else:
+            fcntl.flock(f, fcntl.LOCK_EX)
         yield
 
 
@@ -237,8 +303,10 @@ def copy_version(source, manifest, places):
 
 
 def localized(en, tw, cn, ru):
-    locale = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
-    lang = locale.lower().replace('_', '-')
+    spoken = os.environ.get('LC_ALL') or os.environ.get('LC_MESSAGES') or os.environ.get('LANG', '')
+    if WINDOWS and not spoken:  # no terminal names it there: the language of Windows itself
+        spoken = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), '')
+    lang = spoken.lower().replace('_', '-')
     if lang.startswith(('zh-tw', 'zh-hant')):
         return tw
     if lang.startswith('zh'):
@@ -261,6 +329,7 @@ def install(source, places, link, codex):
         ran, why = runs(os.path.join(dest, 'bin', NAME), places.env)
         if ran is None:
             raise Fail(f'{places.show(dest)}/bin/{NAME} does not run, {why}; the version in use did not change')
+        install_starters(places, dest)
         was = version_of(places.current)
         if was and was != version and os.path.isdir(os.path.join(places.versions, was)):
             swap_link(places.previous, os.path.join('versions', was))
@@ -294,7 +363,7 @@ def install(source, places, link, codex):
 
 def add_link(places):
     """Link ~/.local/bin/quota-session to the current version, unless the name is someone else's."""
-    have = target(places.link)
+    have = linked(places)
     if have == places.exe:
         return localized('Already linked', '已連結', '已链接', 'Ссылка уже есть') + f' · {places.show(places.link)}' + path_note(places), True
     if have is not None or os.path.lexists(places.link):
@@ -302,8 +371,11 @@ def add_link(places):
         return (f"{places.show(places.link)} is not setup's ({what}), so it is left as it is: rename or remove it, "
                 f'then run setup install --link again.'), False
     os.makedirs(places.bin_dir, exist_ok=True)
-    try:
-        os.symlink(places.exe, places.link)  # never replaces: a name taken meanwhile fails here
+    try:  # never replaces: a name taken meanwhile fails here
+        if WINDOWS:
+            write_cmd(places.link, LINK, 'x')
+        else:
+            os.symlink(places.exe, places.link)
     except FileExistsError:
         return f'{places.show(places.link)} appeared meanwhile and is left as it is.', False
     return localized('Linked', '已連結', '已链接', 'Ссылка создана') + f' · {places.show(places.link)}' + path_note(places), True
@@ -311,12 +383,18 @@ def add_link(places):
 
 def path_note(places):
     """Whether a shell finds the link: ~/.local/bin on PATH, and no other quota-session before it."""
-    dirs = [os.path.realpath(d) for d in places.env.get('PATH', '').split(os.pathsep) if d]
-    if os.path.realpath(places.bin_dir) not in dirs:
+    def real(path):
+        return os.path.normcase(os.path.realpath(path))
+
+    dirs = [real(d) for d in places.env.get('PATH', '').split(os.pathsep) if d]
+    if WINDOWS and real(places.bin_dir) not in dirs:
+        return (f'\n{places.show(places.bin_dir)} is not on your PATH: add it to Path in "Edit environment variables '
+                'for your account", and open a new terminal.')
+    if real(places.bin_dir) not in dirs:
         return (f'\n{places.show(places.bin_dir)} is not on your PATH: add export PATH="$HOME/.local/bin:$PATH" '
                 f'to ~/.zshrc or ~/.bashrc, and open a new terminal.')
     found = shutil.which(NAME, path=places.env.get('PATH', ''))
-    if found and os.path.realpath(found) != os.path.realpath(places.link):
+    if found and real(found) != real(places.link):
         return (f'\nAnother {NAME} comes first on your PATH: {places.show(found)}. Remove it, or put '
                 f'{places.show(places.bin_dir)} before its folder.')
     return ''
@@ -336,8 +414,8 @@ def entry_text(exe):
 def codex_get(places, codex):
     """Codex's own reading of the entry: its transport, or None when there is none."""
     try:
-        out = subprocess.run([codex, 'mcp', 'get', SERVER, '--json'], capture_output=True, text=True, timeout=60,
-                             env=places.env, cwd=places.home, stdin=subprocess.DEVNULL)
+        out = subprocess.run([codex, 'mcp', 'get', SERVER, '--json'], capture_output=True, encoding='utf-8',
+                             errors='replace', timeout=60, env=places.env, cwd=places.home, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
         raise Fail(f'codex mcp get did not run ({type(e).__name__}): nothing was changed in Codex')
     if out.returncode != 0:
@@ -362,7 +440,7 @@ def is_ours(transport, exe):
 
 def read_config(places):
     try:
-        with open(places.codex_config, encoding='utf-8') as f:
+        with open(places.codex_config, encoding='utf-8', newline='') as f:  # its line ends stay
             return f.read()
     except FileNotFoundError:
         return None
@@ -384,12 +462,12 @@ def write_config(places, text):
         mode = 0o600
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.config.toml.')
     try:
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
+        replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
@@ -474,7 +552,8 @@ def entry_command(places, text, codex):
 
 
 def runs_installed(places, command):
-    return os.path.isabs(command) and os.path.normpath(command).startswith(os.path.join(places.root, ''))
+    return os.path.isabs(command) and os.path.normcase(os.path.normpath(command)).startswith(
+        os.path.normcase(os.path.join(places.root, '')))
 
 
 def unregister(places):
@@ -511,9 +590,16 @@ def unregister(places):
             'pick another provider there.'), True
 
 
+def typed(path):
+    """A path as the command of a line to copy: into a shell, or on Windows into PowerShell."""
+    if not WINDOWS:
+        return shlex.quote(path)
+    return path if re.match(r'^[\w.:\\~-]+$', path) else "& '" + path.replace("'", "''") + "'"
+
+
 def next_steps(places, footer):
     """Only offer actions on the installation that just succeeded."""
-    setup = shlex.quote(os.path.join(places.current, 'setup'))
+    setup = typed(places.setup)
     check = localized('Check', '檢查', '检查', 'Проверить')
     steps = [check, Raw(f'{setup} doctor')]
     if footer:
@@ -526,7 +612,7 @@ def next_steps(places, footer):
                                '收到 proxy 的回覆後，請將 THREAD_ID 設為對話 ID。',
                                '收到代理回复后，请将 THREAD_ID 设为对话 ID。',
                                'После ответа прокси задайте THREAD_ID равным ID диалога.'))
-        steps.append(Raw(f'{shlex.quote(places.exe)} show --session "codex:$THREAD_ID"'))
+        steps.append(Raw(f'{typed(places.exe)} show --session "codex:{"$env:" if WINDOWS else "$"}THREAD_ID"'))
         steps.extend([localized('Remove the status line', '移除狀態列', '移除状态栏', 'Удалить строку состояния'), Raw(f'{setup} remove --codex')])
     steps.extend([localized('Remove quota-session', '移除 quota-session', '移除 quota-session', 'Удалить quota-session'), Raw(f'{setup} remove')])
     return steps
@@ -570,7 +656,7 @@ def doctor(places):
     lines.append(f"  runs     {ran or 'no: ' + why}")
     if not ran:
         problems.append(f'{places.show(places.exe)} does not run: {why}')
-    have = target(places.link)
+    have = linked(places)
     if have == places.exe:
         note = path_note(places).strip()
         lines.append(f"  link     {places.show(places.link)}{', ' + note if note else ', found first on PATH'}")
@@ -620,7 +706,7 @@ def remove(places, link, codex):
             say(lines + ['Nothing else was removed, so the entry still names an installed copy.'])
             return 1
     if both or link:
-        have = target(places.link)
+        have = linked(places)
         if have == places.exe:
             os.unlink(places.link)
             lines.append(localized('Removed link', '已移除連結', '已移除链接', 'Ссылка удалена')
@@ -630,6 +716,9 @@ def remove(places, link, codex):
     if both:
         if os.path.isdir(places.root):
             with locked(places):
+                if not WINDOWS:
+                    shutil.rmtree(places.root)
+            if WINDOWS:  # the lock's file cannot go while it is held
                 shutil.rmtree(places.root)
             lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
         with contextlib.suppress(OSError):
@@ -665,6 +754,9 @@ def main(argv, env):
 
 
 if __name__ == '__main__':
+    if WINDOWS:  # into a pipe or a file Python would write the code page of the machine there
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding='utf-8')
     try:
         sys.exit(main(sys.argv[1:], os.environ))
     except Fail as e:

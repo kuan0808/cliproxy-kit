@@ -322,7 +322,7 @@ try:
     names = {session(1): 'web-app', session(2): 'notes'}
 
     def kept():
-        want = {names[i]: {f'claude:{i}': n} for i, n in count.items()}
+        want = {names[i]: {i: n} for i, n in count.items()}
         got = proxy.ledger()
         assert got == want, (got, want)
         return True
@@ -373,7 +373,8 @@ try:
 except BaseException:
     if proxy and os.path.exists(proxy.log):
         with open(proxy.log, encoding='utf-8', errors='replace') as f:
-            print('---- the end of the proxy log\n' + ''.join(f.readlines()[-60:]), file=sys.stderr)
+            told = [line for line in f if '| GET ' not in line]  # the check asks some of them again and again
+        print('---- the end of the proxy log\n' + ''.join(told[-60:]), file=sys.stderr)
     raise
 finally:
     if proxy and proxy.process and proxy.process.poll() is None:
