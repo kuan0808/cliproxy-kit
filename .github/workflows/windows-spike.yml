@@ -96,3 +96,19 @@ jobs:
         env: { QUOTA_PILOT_LIBRARY: "${{ github.workspace }}/lib/quota-pilot.dll" }
       - run: ../tests/plugin.exe -test.timeout 240s
         if: always()
+  commands:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install pywinpty==3.0.3
+        shell: bash
+        continue-on-error: true
+      - run: python scripts/test_windows_commands.py
+      - run: python scripts/test_quota_pool.py
+        if: always()
+      - run: python scripts/test_quota_statusline.py
+        if: always()

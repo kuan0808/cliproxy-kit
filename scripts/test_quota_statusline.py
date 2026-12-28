@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, 'quota-session.py')
 HOME = tempfile.mkdtemp(prefix='quota-statusline-')
-os.environ['HOME'] = HOME  # the switch stamp lives under it
+os.environ['HOME'] = os.environ['USERPROFILE'] = HOME  # the switch stamp lives under it
 spec = importlib.util.spec_from_file_location('quota_session', SCRIPT)
 qs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qs)
@@ -32,6 +32,8 @@ KEY, OTHER = 'made-up-footer-key-' + 'F' * 8, 'made-up-other-key-' + 'G' * 8
 BASE = '/v0/resource/plugins/quota-pilot/'
 T1, T2 = '0199aaaa-0000-7000-8000-000000000001', '0199aaaa-0000-7000-8000-000000000002'
 X, Y = '0123456789abcdef', 'fedcba9876543210'
+
+MACHINE = {k: v for k, v in os.environ.items() if k.upper() in ('PATH', 'HOME', 'USERPROFILE', 'SYSTEMROOT')}
 
 seen = []  # (path, key, X-Quota-Session, X-Quota-Session-Command) of each request
 answers = {}  # path -> (status, body, or a function of (key, session))
@@ -513,7 +515,7 @@ messages = [
     {'jsonrpc': '2.0', 'id': 10, 'method': 'resources/read', 'params': {'uri': 'ui://quota-pilot/statusline'}},
 ]
 p = subprocess.run([sys.executable, SCRIPT, 'statusline'], input=''.join(json.dumps(m) + '\n' for m in messages) + 'not json\n',
-                   env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, capture_output=True, text=True, timeout=30)
+                   env={**MACHINE, **ENV}, capture_output=True, encoding='utf-8', timeout=30)
 replies = [json.loads(line) for line in p.stdout.splitlines()]
 by_id = {r['id']: r for r in replies}
 check(p.returncode == 0 and p.stderr == '' and len(replies) == 11, f'one reply a request, none to a notification: {p.returncode} {p.stderr!r} {replies}')
@@ -535,9 +537,9 @@ check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)] and no_writes(),
 
 # statusline takes nothing else, and help names it.
 for args in (['statusline', 'x'], ['statusline', '--session', f'codex:{T1}'], ['--session', f'codex:{T1}', 'statusline']):
-    p = subprocess.run([sys.executable, SCRIPT, *args], env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+    p = subprocess.run([sys.executable, SCRIPT, *args], env={**MACHINE, **ENV}, capture_output=True, encoding='utf-8', timeout=10, stdin=subprocess.DEVNULL)
     check(p.returncode == 2 and 'statusline takes no argument' in p.stderr, f'{args}: {p.returncode} {p.stderr!r}')
-p = subprocess.run([sys.executable, SCRIPT, '--help'], capture_output=True, text=True, timeout=10)
+p = subprocess.run([sys.executable, SCRIPT, '--help'], capture_output=True, encoding='utf-8', timeout=10)
 check('quota-session statusline' in p.stdout, 'help')
 
 server.shutdown()
