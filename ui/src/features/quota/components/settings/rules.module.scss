@@ -995,6 +995,15 @@
 }
 
 @include finger {
+  .step [data-grip] {
+    box-sizing: content-box;
+    margin: -14px -8px -14px -14px;
+    padding: 14px 20px 14px 14px;
+    touch-action: none;
+  }
+  .step img {
+    pointer-events: none;
+  }
   .quiet,
   .choice span,
   .size input,
