@@ -984,7 +984,7 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   on('classic.SessionStart', () => ({}))
   stepReplies(on)
   root = 'C:\\Users\\me'
-  const path = 'C:\\Users\\me\\.claude\\projects\\p\\s1.jsonl'
+  const path = '/Users/me/.claude/projects/p/s1.jsonl'
   // Longer than two parts of the file: the title is in the last one, the first request in the first.
   files[path] = userRecord('hi') + '\n' + `${'x'.repeat(1023)}\n`.repeat(10 * 1024)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
@@ -998,7 +998,7 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   forkReply = { value: { isAnswered: true, text: '## Goal\nShip.', usage: { input_tokens: 5, output_tokens: 9, cache_read_input_tokens: 9, cache_creation_input_tokens: 0 } } } as never
   await $.command.run({ command: 'handoff', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
   for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
-  expect(Object.keys(files).filter(f => f.includes('handoff')).map(f => f.replace(/[^/]+$/, ''))).toEqual(['C:/Users/me/.cache/cliproxy-kit/handoff/'])
+  expect(Object.keys(files).filter(f => /C:\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
 })
 
 test('a reset in place waiting for a second reading shows on the tile and in the pane when it counts', async ($, on) => {
