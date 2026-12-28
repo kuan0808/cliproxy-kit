@@ -203,7 +203,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 
 ## 更新與移除
 
-1. 在**插件商店**更新 Quota Pilot，proxy 不必重新啟動。
+1. 在**插件商店**更新 Quota Pilot，proxy 不必重新啟動。只有[退回後再更新](docs/maintenance.zh-TW.md#更新與移除)可能需要。
 2. 依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。
 3. 有裝 [agent](docs/clients.zh-TW.md#給-agent-用) 或[終端機](docs/clients.zh-TW.md#在終端機裡)指令的話，再裝一次。
 
