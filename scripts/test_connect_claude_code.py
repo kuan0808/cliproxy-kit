@@ -3,13 +3,15 @@ this machine and never to a proxy named in the environment: python3 scripts/test
 
 Nothing of this machine is changed and no proxy is reached: Claude Code's settings are written in a
 folder of the run's own, the key is made up, and claude on PATH is a stand-in."""
+import json
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import unix_shell
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'connect-claude-code.sh')
 KEY = 'made-up-client-key-' + 'C' * 12
@@ -41,22 +43,24 @@ port, forward_port = (s.server_address[1] for s in servers)
 tmp = tempfile.mkdtemp()
 bin_dir = os.path.join(tmp, 'bin')
 os.makedirs(bin_dir)
-with open(os.path.join(bin_dir, 'claude'), 'w') as f:
-    f.write('#!/bin/sh\n[ "$1" != --version ] || echo "2.1.330 (Claude Code)"\n')
-os.chmod(os.path.join(bin_dir, 'claude'), stat.S_IRWXU)
+unix_shell.script(os.path.join(bin_dir, 'claude'), '#!/bin/sh\n[ "$1" != --version ] || echo "2.1.330 (Claude Code)"\n')
 
 for name in ('http_proxy', 'ALL_PROXY', 'all_proxy'):
     for address in (f'http://127.0.0.1:{port}', f'http://localhost:{port}'):
         seen.clear()
         forwarded.clear()
         home = tempfile.mkdtemp(dir=tmp)
-        env = {'PATH': bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home, name: f'http://127.0.0.1:{forward_port}'}
-        p = subprocess.run(['bash', SCRIPT, address], env=env, input=(KEY + '\n').encode(), capture_output=True, timeout=60)
+        env = {'PATH': unix_shell.path(bin_dir), **unix_shell.SYSTEM, 'HOME': home, name: f'http://127.0.0.1:{forward_port}'}
+        p = subprocess.run([unix_shell.BASH, SCRIPT, address], env=env, input=(KEY + '\n').encode(), capture_output=True, timeout=60)
         out, err = p.stdout.decode(), p.stderr.decode()
         assert p.returncode == 0 and 'answers to the key' in out, (name, address, p.returncode, out, err)
         assert forwarded == [], (name, address, forwarded)
         assert [auth for _, auth in seen] == ['Bearer ' + KEY] * 2, (name, address, seen)
         assert KEY not in out and KEY not in err, (out, err)
+        with open(os.path.join(home, '.claude', 'settings.json'), encoding='utf-8') as f:
+            settings = json.load(f)
+        assert settings['env']['ANTHROPIC_BASE_URL'] == address and settings['env']['ANTHROPIC_AUTH_TOKEN'] == KEY, settings['env'].keys()
+        assert settings['extraKnownMarketplaces']['cliproxy-kit']['autoUpdate'] is True, settings['extraKnownMarketplaces']
 
 # A .curlrc that prints headers or writes a trace is not read: the key shows nowhere.
 home = tempfile.mkdtemp(dir=tmp)
@@ -64,8 +68,8 @@ trace = os.path.join(tmp, 'trace.txt')
 with open(os.path.join(home, '.curlrc'), 'w') as f:
     f.write(f'verbose\ntrace-ascii = "{trace}"\n')
 seen.clear()
-env = {'PATH': bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
-p = subprocess.run(['bash', SCRIPT, f'http://127.0.0.1:{port}'], env=env, input=(KEY + '\n').encode(), capture_output=True, timeout=60)
+env = {'PATH': unix_shell.path(bin_dir), **unix_shell.SYSTEM, 'HOME': home}
+p = subprocess.run([unix_shell.BASH, SCRIPT, f'http://127.0.0.1:{port}'], env=env, input=(KEY + '\n').encode(), capture_output=True, timeout=60)
 out, err = p.stdout.decode(), p.stderr.decode()
 assert p.returncode == 0 and 'answers to the key' in out, (p.returncode, out, err)
 assert KEY not in out and KEY not in err and 'Authorization' not in err and not os.path.exists(trace), (out, err)

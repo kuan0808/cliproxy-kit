@@ -17,6 +17,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+import unix_shell
+from unix_shell import BASH, WINDOWS
+
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quota-pool.sh')
 KEY = 'made-up-pool-key-' + 'Q' * 12
 OTHER = 'made-up-other-key-' + 'W' * 12
@@ -56,22 +59,21 @@ home = os.path.join(tmp, 'home')
 os.makedirs(home)
 # A curl that notes its arguments, one per line, then runs the real one; with CURL_STOP set it stops
 # there, as a curl that could not connect does.
-real_curl = shutil.which('curl')
+real_curl = unix_shell.spelled(shutil.which('curl'))
 bin_dir = os.path.join(tmp, 'bin')
 os.makedirs(bin_dir)
-argv_log = os.path.join(tmp, 'curl-argv')
-with open(os.path.join(bin_dir, 'curl'), 'w') as f:
-    f.write(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{argv_log}"\n[ -z "${{CURL_STOP:-}}" ] || exit 7\nexec "{real_curl}" "$@"\n')
-os.chmod(os.path.join(bin_dir, 'curl'), stat.S_IRWXU)
+argv_log = unix_shell.spelled(os.path.join(tmp, 'curl-argv'))
+unix_shell.script(os.path.join(bin_dir, 'curl'),
+                  f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{argv_log}"\n[ -z "${{CURL_STOP:-}}" ] || exit 7\nexec "{real_curl}" "$@"\n')
 
 
-def run(*args, env=None, shell=('bash',), path=None):
+def run(*args, env=None, shell=(BASH,), path=None):
     """Runs quota-pool with only the environment given (and PATH, HOME): never the caller's."""
     seen.clear()
     named.clear()
     if os.path.exists(argv_log):
         os.remove(argv_log)
-    full = {'PATH': path or bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home}
+    full = {'PATH': path or unix_shell.path(bin_dir), 'HOME': home, **unix_shell.SYSTEM}
     full.update(env or {})
     p = subprocess.run([*shell, SCRIPT, *args], env=full, capture_output=True, timeout=30)
     argv = open(argv_log).read() if os.path.exists(argv_log) else ''
@@ -102,7 +104,7 @@ trace = os.path.join(tmp, 'trace.txt')
 for folder in (curl_home, home):
     with open(os.path.join(folder, '.curlrc'), 'w') as f:
         f.write(f'verbose\ntrace-ascii = "{trace}"\nlocation\n')
-for shell, extra in ((('bash', '-x'), {}), (('bash',), {'SHELLOPTS': 'xtrace'}), (('bash',), {'CURL_HOME': curl_home})):
+for shell, extra in (((BASH, '-x'), {}), ((BASH,), {'SHELLOPTS': 'xtrace'}), ((BASH,), {'CURL_HOME': curl_home})):
     status, out, err, argv = run('--model', 'm', env={**pair, **extra}, shell=shell)
     assert status == 0 and KEY not in err and KEY.encode() not in out and KEY not in argv, (shell, extra, err)
     assert 'Authorization' not in err and not os.path.exists(trace), (shell, extra, err)
@@ -435,18 +437,30 @@ for name in ('5h', '7d', '30d', '7d@fable', 'day@pacific', '90m', '25h', '30d@un
     status, _, err, _ = run('--schema-version', '2', '--model', 'm', '--window', name, env=pair)
     assert status == 0 and parse_qs(seen[0][1]) == {'model': ['m'], 'window': [name]}, (name, err, seen)
 
-# Without python3 schema 2 refuses before it asks; schema 1 still needs only Bash and curl.
+# Without python3 schema 2 refuses before it asks; schema 1 still needs only Bash and curl. A
+# python3 that does not run, as the one that opens the Microsoft Store, is none.
 bare = os.path.join(tmp, 'bare')
 os.makedirs(bare)
-os.symlink(os.path.join(bin_dir, 'curl'), os.path.join(bare, 'curl'))
-os.symlink(shutil.which('tr'), os.path.join(bare, 'tr'))
-serve(good)
-got = run(*asked, env=pair, shell=(shutil.which('bash'),), path=bare)
-failed('POOL_V2_UNAVAILABLE', got)
-assert seen == [], seen
-serve(DOC.encode())
-status, out, err, _ = run('--model', 'm', env=pair, shell=(shutil.which('bash'),), path=bare)
-assert (status, out) == (0, DOC.encode()), (status, out, err)
+if not WINDOWS:  # where bash puts its own tools on PATH itself
+    os.symlink(os.path.join(bin_dir, 'curl'), os.path.join(bare, 'curl'))
+    os.symlink(shutil.which('tr'), os.path.join(bare, 'tr'))
+for store in (False, True) if not WINDOWS else ():
+    if store:
+        with open(os.path.join(bare, 'python3'), 'w') as f:
+            f.write('#!/bin/sh\nexit 9\n')
+        os.chmod(os.path.join(bare, 'python3'), stat.S_IRWXU)
+    serve(good)
+    got = run(*asked, env=pair, path=bare)
+    failed('POOL_V2_UNAVAILABLE', got)
+    assert seen == [], seen
+    serve(DOC.encode())
+    status, out, err, _ = run('--model', 'm', env=pair, path=bare)
+    assert (status, out) == (0, DOC.encode()), (status, out, err)
+    # python is Python where python3 is not.
+    os.symlink(shutil.which('python3'), os.path.join(bare, 'python'))
+    serve(good)
+    assert run(*asked, env=pair, path=bare)[0] == 0, store
+    os.unlink(os.path.join(bare, 'python'))
 
 # --session reads the session resource alone, names the session in a header and sends no command;
 # against a proxy without it it says so, and never reads the band instead.

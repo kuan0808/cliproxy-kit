@@ -4,6 +4,7 @@
 # when it starts; then check that the proxy runs this build. A copy installed from the plugin store
 # is moved aside into ~/.cache/cliproxy-kit, and the plugin's settings stay.
 # To use a released build instead, install quota-pilot from the plugin store (see README).
+# On Windows run it in Git Bash, with a C compiler for Go on PATH (docs/develop.md).
 #
 #   scripts/install-plugin.sh [--yes]
 #
@@ -34,26 +35,36 @@ mgmt=$url/v8/management
 case $(uname -s) in
   Darwin) ext=dylib ;;
   Linux) ext=so ;;
-  *) echo "Build on macOS or Linux, or install a released build from the plugin store." >&2; exit 1 ;;
+  MINGW* | MSYS*) ext=dll ;;
+  *) echo "Build on macOS, Linux or Windows, or install a released build from the plugin store." >&2; exit 1 ;;
 esac
+# On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
+for python in python3 python py ''; do
+  [ -n "$python" ] && "$python" -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
+done
+[ -n "$python" ] || { echo "Python 3 is needed: install it, then run this again." >&2; exit 1; }
 
 key=${CPA_MANAGEMENT_KEY:-}
 if [ -z "$key" ] && command -v security >/dev/null; then
   key=$(security find-generic-password -s cliproxyapi-management -w 2>/dev/null || true)
 fi
 if [ -z "$key" ]; then read -rsp 'Management key: ' key; echo; fi
-# -q first: curl reads no .curlrc. The key reaches curl as a header file, so no process listing
+# -q first: curl reads no .curlrc. The key reaches curl on stdin, so no process listing
 # shows it, and straight to this machine: a proxy named by http_proxy or ALL_PROXY would get it in
 # clear text.
-api() { curl -q --noproxy '*' -sf -m 10 -H @<(printf 'Authorization: Bearer %s\n' "$key") "$@"; }
+api() { printf 'Authorization: Bearer %s\n' "$key" | curl -q --noproxy '*' -sf -m 10 -H @- "$@"; }
 
 config=$(api "$mgmt/config") || { echo "No answer from $mgmt with that key." >&2; exit 1; }
-dir=${CPA_PLUGINS_DIR:-$(printf '%s' "$config" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("plugins") or {}).get("dir") or "")')}
+dir=${CPA_PLUGINS_DIR:-$(printf '%s' "$config" | "$python" -X utf8 -c 'import json,sys; print((json.load(sys.stdin).get("plugins") or {}).get("dir") or "", end="")')}
 case $dir in
   "~"*) dir=$HOME${dir#"~"} ;;
-  /*) ;;
+  /* | [A-Za-z]:[\\/]*) ;;
   *) echo "plugins.dir is '${dir:-plugins}', relative to where the proxy runs: set CPA_PLUGINS_DIR to that folder." >&2; exit 1 ;;
 esac
+
+home=$HOME
+# As C:/..., which Git Bash and Windows both read.
+if [ "$ext" = dll ]; then dir=$(cygpath -m "$dir") home=$(cygpath -m "$HOME"); fi
 
 # The page in the panel: tested, linted and built into plugin/page, which the plugin embeds.
 (cd "$kit/ui" && bun install --frozen-lockfile && bun run verify)
@@ -74,7 +85,7 @@ go build -buildmode=c-shared -ldflags "-X main.version=$stamp" -o "$build/quota-
 # that version. So for this build to load, those copies and that record go, kept in a backup folder.
 # The panel's delete is not used: it also removes the plugin's other settings (fallback_map,
 # thresholds), which stay.
-backup=$HOME/.cache/cliproxy-kit/install-backup-$(date +%Y%m%d-%H%M%S)
+backup=$home/.cache/cliproxy-kit/install-backup-$(date +%Y%m%d-%H%M%S)
 undo=
 # fail ends the install, saying how to go back to the store's copy when it was moved aside.
 fail() {
@@ -91,10 +102,10 @@ for copy in "$platform/quota-pilot.$ext" "$platform"/quota-pilot-v*."$ext" "$dir
   mv "$copy" "$kept" || fail "Could not move $copy aside."
   undo+=$(printf '\n  mv %q %q' "$kept" "$copy")
 done
-settings=$(printf '%s' "$config" | python3 -c '
+settings=$(printf '%s' "$config" | "$python" -X utf8 -c '
 import json, sys
 entry = ((json.load(sys.stdin).get("plugins") or {}).get("configs") or {}).get("quota-pilot") or {}
-print(json.dumps(entry) if "store" in entry else "")')
+print(json.dumps(entry) if "store" in entry else "", end="")')
 if [ -n "$settings" ]; then
   (umask 077 && mkdir -p "$backup" && printf '%s\n' "$settings" > "$backup/quota-pilot.json")
   undo+=$(printf "\n  curl -q --noproxy '*' -X PUT -H 'Authorization: Bearer <management key>' --data @%q %q" \
@@ -147,7 +158,7 @@ for _ in $(seq 60); do
   plugins=$(api "$mgmt/plugins") && [[ $plugins == *"\"$stamp\""* ]] && break
   sleep 0.5
 done
-printf '%s' "$plugins" | STAMP=$stamp python3 -c '
+printf '%s' "$plugins" | STAMP=$stamp "$python" -X utf8 -c '
 import json, os, sys
 try:
     found = [x for x in json.load(sys.stdin).get("plugins", []) if x.get("id") == "quota-pilot"]

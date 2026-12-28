@@ -114,9 +114,16 @@ d1, d2 = os.path.join(WORK, 'r1'), os.path.join(WORK, 'r2')
 lines = subprocess.run([sys.executable, BUILD, '0.5.0', d1], check=True, capture_output=True, text=True).stdout.split('\n')
 subprocess.run([sys.executable, BUILD, '0.5.0', d2], check=True, capture_output=True)
 names = sorted(os.listdir(d1))
-check(names == [f'quota-session_{p}.tar.gz' for p in ('darwin_amd64', 'darwin_arm64', 'linux_amd64', 'linux_arm64')], f'archives: {names}')
+check(names == [f'quota-session_{p}.tar.gz' for p in ('darwin_amd64', 'darwin_arm64', 'linux_amd64', 'linux_arm64', 'windows_amd64', 'windows_arm64')], f'archives: {names}')
 check(all(open(os.path.join(d1, n), 'rb').read() == open(os.path.join(d2, n), 'rb').read() for n in names), 'the build is not reproducible')
-check(len([ln for ln in lines if ln.strip()]) == 4 and all(ln.split()[1] in names for ln in lines if ln.strip()), f'checksum lines: {lines}')
+check(len([ln for ln in lines if ln.strip()]) == 6 and all(ln.split()[1] in names for ln in lines if ln.strip()), f'checksum lines: {lines}')
+for name in names:
+    with tarfile.open(os.path.join(d1, name)) as tar:
+        inside = {m.name.removeprefix('quota-session/') for m in tar if m.isfile()}
+        check(inside == {'bin/quota-session', 'setup', 'manifest.json'} | ({'setup.cmd'} if 'windows' in name else set()), f'{name} holds {inside}')
+        if 'windows' in name:  # cmd.exe needs its own line ends, whatever this checkout has
+            starter = tar.extractfile('quota-session/setup.cmd').read()
+            check(starter.count(b'\n') == starter.count(b'\r\n') > 10, f'line ends of setup.cmd in {name}')
 tree = archive('0.5.0')
 manifest = json.load(open(os.path.join(tree, 'manifest.json')))
 check(manifest['platform'] == PLATFORM and manifest['version'] == '0.5.0' and set(manifest['files']) == {'bin/quota-session', 'setup'}, f'manifest: {manifest}')
