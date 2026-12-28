@@ -1171,6 +1171,11 @@ button.setting:active {
   }
 }
 
+/* Russian has the longest tag, and a hidden name must stand whole beside it at every width. */
+:global(:root[lang^='ru']) .accounts {
+  --who: 182px;
+}
+
 @include mobile {
   .settings {
     gap: 16px;
@@ -1282,7 +1287,7 @@ button.setting:active {
     margin: 0;
   }
   .who {
-    padding-right: 6px;
+    padding-right: 4px;
   }
   .dots {
     margin: 0 6px 0 0;
