@@ -2090,7 +2090,9 @@ frame; only the panel's origin may frame it (`frame-ancestors 'self'`). It uses 
 key the panel saved when "remember password" was ticked, else one typed into the page and kept for
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
 follows the panel's theme, language and width. On a phone every control is at least 44 px either
-way, and fields use 16 px text, so that Safari does not zoom into one.
+way, and fields use 16 px text, so that Safari does not zoom into one. A finger on a wider screen, as
+on a tablet, gets the same in Settings, the tabs, the search, **Refresh**, and the Ledger's selectors
+and links to Settings (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)).
 
 The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
 accounts in use need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
@@ -2119,7 +2121,7 @@ it is not used, until when if a time ends it, or that it is new and waits. One t
 in says that it takes over for now. This stands before the reason the row gives. **First for new
 sessions** marks the first account in use that is ready. A model chosen changes none of this: an
 account that is off and serves that model alone still reads as off. **Choose accounts** beside the
-provider's name opens Settings; the Ledger itself changes nothing.
+provider's name opens Settings at that provider's accounts; the Ledger itself changes nothing.
 
 Only weeks with
 a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
