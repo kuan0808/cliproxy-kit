@@ -1562,6 +1562,9 @@ button.setting:active {
     opacity: 0;
     transform: translate(-50%, 16px);
   }
+  &:not(:has(button)) {
+    padding-right: 18px;
+  }
   p {
     margin: 0;
     min-width: 0;
