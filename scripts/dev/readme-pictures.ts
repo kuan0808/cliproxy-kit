@@ -27,9 +27,10 @@ const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
 /** Each view's card: its tab, the model to choose, what its heading starts with and the height of its
- *  tile. The one of Settings is higher, so that it ends under Claude's accounts and before Codex. */
+ *  tile, which ends between two lines: under the likely next account, under the forecast's dates, and under
+ *  Claude's accounts, before Codex. */
 const CARDS = [
-  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$', high: 452 },
+  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$', high: 484 },
   {
     view: 'usage',
     tab: 'claude',
@@ -37,7 +38,7 @@ const CARDS = [
     heading: '^(Projects and sessions|專案與對話)',
     high: 452,
   },
-  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$', high: 452 },
+  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$', high: 484 },
   { view: 'settings', tab: 'claude', model: '', heading: '^Claude$', high: 532 },
 ];
 /** The stand-in's accounts and policy: a file of plugin/testdata/scenes. */
