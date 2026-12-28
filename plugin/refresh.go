@@ -34,7 +34,13 @@ type quotaReads struct {
 	pool, pick, stopped  *pollBatch
 	// tried is when a pick or a stop last asked for an account's usage, whatever came of it. The two
 	// keep separate batches, and together read an account at most once a minute.
-	tried map[string]time.Time
+	tried map[string]pollTry
+}
+
+// pollTry names its batch, as two batches can begin within one tick of a coarse clock.
+type pollTry struct {
+	at time.Time
+	by *pollBatch
 }
 
 func newQuotaReads() *quotaReads {
@@ -42,7 +48,7 @@ func newQuotaReads() *quotaReads {
 		pollTurn: make(chan struct{}, 1), workers: make(chan struct{}, pollWorkers),
 		active: map[pollScope]*quotaRead{}, current: map[string]pollScope{}, refused: map[string]pollScope{},
 		polledAt: map[pollScope]time.Time{}, planReadAt: map[pollScope]time.Time{},
-		tried: map[string]time.Time{},
+		tried: map[string]pollTry{},
 	}
 	p.start()
 	return p
@@ -123,8 +129,8 @@ func (p *quotaReads) poll(ctx context.Context, fresh time.Duration, asked bool, 
 			paced: demand != nil && (demand == &p.pick || demand == &p.stopped)}
 		started = batch
 		for _, id := range stale {
-			if due(p.tried[id], batch.at, minRepoll) {
-				p.tried[id] = batch.at
+			if due(p.tried[id].at, batch.at, minRepoll) {
+				p.tried[id] = pollTry{batch.at, batch}
 			}
 		}
 		scheduleCtx := ctx
@@ -362,7 +368,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		// we were identifying a second sign-in to the same account.
 		usage, plan := p.due(id, key, now, fresh, asked, batchInfo)
 		if usage && batchInfo.paced {
-			p.tried[id] = batchInfo.at
+			p.tried[id] = pollTry{batchInfo.at, batchInfo}
 		}
 		r := pending[key]
 		if r == nil {
@@ -420,7 +426,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 		}
 	}
 	for id, last := range p.tried {
-		if due(last, now, minRepoll) {
+		if due(last.at, now, minRepoll) {
 			delete(p.tried, id)
 		}
 	}
@@ -432,7 +438,7 @@ func (p *quotaReads) schedule(ctx context.Context, fresh time.Duration, asked bo
 func (p *quotaReads) missed(ids []string, now time.Time) bool {
 	return slices.ContainsFunc(ids, func(id string) bool {
 		key, known := p.current[id]
-		return known && due(p.polledAt[key], now, minRepoll) && due(p.tried[id], now, minRepoll)
+		return known && due(p.polledAt[key], now, minRepoll) && due(p.tried[id].at, now, minRepoll)
 	})
 }
 
@@ -456,7 +462,7 @@ func recordPoll(times map[pollScope]time.Time, key pollScope, at time.Time) {
 func (p *quotaReads) due(id string, key pollScope, now time.Time, fresh time.Duration, asked bool, batch *pollBatch) (bool, bool) {
 	last, profile := p.polledAt[key], p.planReadAt[key]
 	usage := due(last, now, fresh) || state.ResetPassed(id) && due(last, now, minRepoll)
-	if tried, ok := p.tried[id]; ok && batch.paced && p.active[key] == nil && !tried.Equal(batch.at) && batch.at.Sub(tried) < minRepoll {
+	if tried, ok := p.tried[id]; ok && batch.paced && p.active[key] == nil && tried.by != batch && batch.at.Sub(tried.at) < minRepoll {
 		usage = false
 	}
 	plan := key.provider == "claude" && planDue(profile, state.StartedOver(id), now, asked && due(profile, now, fresh))

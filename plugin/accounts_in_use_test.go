@@ -308,8 +308,8 @@ func (c *choiceRun) passes(d time.Duration) {
 	for key, at := range p.polledAt {
 		p.polledAt[key] = at.Add(-d)
 	}
-	for id, at := range p.tried {
-		p.tried[id] = at.Add(-d)
+	for id, try := range p.tried {
+		p.tried[id] = pollTry{try.at.Add(-d), try.by}
 	}
 	for _, batch := range []*pollBatch{p.pick, p.stopped} {
 		if batch != nil {

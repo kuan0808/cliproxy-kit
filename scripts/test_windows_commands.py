@@ -161,7 +161,7 @@ for shell in (powershell, cmd, lambda line, **more: run([bash, '-lc', 'PATH=$HOM
     # The stub's answer is of schema 1: Python was found and read it.
     code, said, err = shell('quota-pool --schema-version 2 --model m --window 7d')
     assert code == 3 and json.loads(said)['code'] == 'POOL_SCHEMA_UNSUPPORTED', (code, said, err)
-none = {'PATH': SYSTEM32, 'ProgramFiles': WORK, 'LocalAppData': WORK, 'CLAUDE_CODE_GIT_BASH_PATH': ''}
+none = {'PATH': SYSTEM32, 'PROGRAMFILES': WORK, 'LOCALAPPDATA': WORK, 'CLAUDE_CODE_GIT_BASH_PATH': ''}
 code, said, err = run([os.path.join(tools, 'quota-pool.cmd')], env=none)
 assert code == 3 and json.loads(said)['code'] == 'NO_GIT_BASH', (code, said, err)
 code, said, err = run([command, '--version'], env=none)

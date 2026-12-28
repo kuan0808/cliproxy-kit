@@ -25,9 +25,11 @@ POOL = '/v0/resource/plugins/quota-pilot/pool'
 POOL_V2 = POOL + '-v2'
 SESSION = '/v0/resource/plugins/quota-pilot/session'
 
-# On Windows the script runs in the bash of Git for Windows; a plain bash can be WSL's there.
+# On Windows the script runs in the bash of Git for Windows; a plain bash can be WSL's there. The one
+# in usr\\bin leaves PATH as it is, with the curl below first.
 WINDOWS = os.name == 'nt'
-BASH = os.path.join(os.path.dirname(shutil.which('git')), '..', 'bin', 'bash.exe') if WINDOWS else shutil.which('bash')
+GIT_TOOLS = os.path.join(os.path.dirname(os.path.dirname(shutil.which('git'))), 'usr', 'bin') if WINDOWS else ''
+BASH = os.path.join(GIT_TOOLS, 'bash.exe') if WINDOWS else shutil.which('bash')
 SYSTEM = {k: os.environ[k] for k in ('SYSTEMROOT', 'TEMP', 'PATHEXT') if WINDOWS and k in os.environ}
 
 seen = []  # (path, raw query, Authorization) of each request the stub got
@@ -76,7 +78,7 @@ def run(*args, env=None, shell=(BASH,), path=None):
     named.clear()
     if os.path.exists(argv_log):
         os.remove(argv_log)
-    full = {'PATH': path or bin_dir + os.pathsep + os.environ['PATH'], 'HOME': home, **SYSTEM}
+    full = {'PATH': path or os.pathsep.join(filter(None, (bin_dir, GIT_TOOLS, os.environ['PATH']))), 'HOME': home, **SYSTEM}
     full.update(env or {})
     p = subprocess.run([*shell, SCRIPT, *args], env=full, capture_output=True, timeout=30)
     argv = open(argv_log).read() if os.path.exists(argv_log) else ''

@@ -490,7 +490,11 @@ seen.clear()
 dead = qs.Statusline({'QUOTA_POOL_URL': 'http://127.0.0.1:9', 'QUOTA_POOL_KEY': KEY}, Clock())
 started = time.time()
 tree = dead.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot error Connection failed', f'no proxy: {flat(tree)!r}')
+answered = time.time() - started
+while os.name == 'nt' and 'Reading' in flat(tree) and time.time() - started < 10:
+    time.sleep(0.2)  # Windows takes 2 s to say that nothing listens there; the footer reads on meanwhile
+    tree = dead.tree(snapshot())
+check(answered < 3 and flat(tree) == 'Quota Pilot error Connection failed', f'no proxy: {flat(tree)!r}')
 tree = qs.Statusline({}, Clock()).tree(snapshot())
 check(flat(tree).startswith('Quota Pilot error Check proxy address'), f'no address: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree({'thread': {}})
