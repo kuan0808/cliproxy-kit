@@ -23,8 +23,8 @@
 
 ## 更新與移除
 
-- **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy。更新額度列要依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。少了第一個指令，第二個可能會說舊版已經是最新版。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
-- **退回 0.4.1 以前（含）的版本：** 目前的面板裡，已安裝的外掛在插件商店不能改選舊版，要直接請 proxy 安裝。只有 CLIProxyAPI 8.1.5 以下的版本，更新後如果還沒重新啟動過 proxy，請先重新啟動，進行中的請求都會中斷。沒有先重新啟動的話，舊版會從你更新的那一刻接著執行，忘掉之後各對話換過的帳號和標題。接著把管理金鑰放進 `KEY`，執行：
+- **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy（退回舊版後再次更新，請看下一項）。更新額度列要依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。少了第一個指令，第二個可能會說舊版已經是最新版。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
+- **退回 0.4.1 以前（含）的版本：** 目前的面板裡，已安裝的外掛在插件商店不能改選舊版，要直接請 proxy 安裝。在 CLIProxyAPI 8.1.5 以下的版本，不論是退回還是再次更新，只要目前這個 proxy 程序執行過要安裝的版本，就請先重新啟動 proxy：進行中的請求都會中斷，但沒有重新啟動的話，那個版本會從它被換掉的那一刻接著執行，忘掉之後各對話換過的帳號和標題，還可能覆寫這些紀錄。接著把管理金鑰放進 `KEY`，執行：
 
   ```sh
   printf 'X-Management-Key: %s\n' "$KEY" | curl -q --noproxy '*' -X POST -H @- "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"

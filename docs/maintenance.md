@@ -24,9 +24,9 @@
 ## Update and uninstall
 
 - **Update:** the panel's Plugin Store offers new versions of quota-pilot, and the proxy runs the
-  new one as soon as the store has installed it, with no restart. A library copied over the old one
-  by hand, under the same name, runs only once the proxy restarts, interrupting every request in
-  flight through it. The band updates with
+  new one as soon as the store has installed it, with no restart (updating again after going back: see
+  the next item). A library copied over the old one by hand, under the same name, runs only once the
+  proxy restarts, interrupting every request in flight through it. The band updates with
   `claude plugin marketplace update cliproxy-kit`, which fetches the list of versions, and then
   `claude plugin update quota-band@cliproxy-kit`. Without the first, the second can say the old
   version is the latest. The band updates by itself once auto-update is on for the
@@ -34,10 +34,11 @@
   `quota-pool` and its skill update when you run their two install lines again, and
   `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
 - **Going back to 0.4.1 or older:** the Plugin Store of a current panel offers no older release of an
-  installed plugin, so you ask the proxy for it. Only on CLIProxyAPI 8.1.5 or older, if the proxy has
-  not restarted since the update, restart it first, which interrupts every request in flight. Without
-  that restart the older release goes on there from the moment you updated and forgets the accounts and
-  titles sessions got since. Then run this, with your management key in `KEY`:
+  installed plugin, so you ask the proxy for it. On CLIProxyAPI 8.1.5 or older, restart the proxy before
+  installing a version that this same proxy process has already run, whether going back or updating
+  again: the restart interrupts every request in flight, but without it that version goes on from when
+  it was replaced and forgets, and can overwrite, the accounts and titles sessions got since. Then run
+  this, with your management key in `KEY`:
 
   ```sh
   printf 'X-Management-Key: %s\n' "$KEY" | curl -q --noproxy '*' -X POST -H @- "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"
