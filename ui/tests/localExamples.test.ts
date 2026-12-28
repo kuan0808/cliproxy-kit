@@ -7,11 +7,8 @@ import {
   BAND_SETTINGS,
   cacheTtlFragment,
   POOL_ASK,
-  POOL_INSTALL,
-  poolKeys,
-  SESSION_CODEX,
-  SESSION_INSTALL,
-  SESSION_REMOVE,
+  POWERSHELL,
+  SHELL,
 } from '@/features/quota/localExamples';
 import en from '@/i18n/locales/en.json';
 import ru from '@/i18n/locales/ru.json';
@@ -64,7 +61,8 @@ test('the cache lifetime is one env key in a JSON fragment to merge', () => {
 });
 
 describe('the agents’ quota query', () => {
-  test('a clean shell can run the release asset after installation in a spaced path', () => {
+  // On Windows scripts/test_windows_commands.py runs what stands here for it.
+  test.skipIf(process.platform === 'win32')('a clean shell can run the release asset after installation in a spaced path', () => {
     const home = mkdtempSync(join(process.cwd(), 'pool home '));
     try {
       const shell = [
@@ -72,7 +70,7 @@ describe('the agents’ quota query', () => {
         '  [ "$1" = -fsSL ] && [ "$2" = "$ASSET" ] && [ "$3" = -o ] &&',
         '  [ "$4" = "$HOME/.local/bin/quota-pool" ] && cat "$Q" > "$4"',
         '}',
-        POOL_INSTALL,
+        SHELL.poolInstall,
         'command -v quota-pool && quota-pool',
       ].join('\n');
       const run = spawnSync('bash', ['-c', shell], {
@@ -100,16 +98,20 @@ describe('the commands Help shows', () => {
   const lines = guide.replace(/^ +/gm, '');
 
   test('quota-session: as docs/clients.md has them', () => {
-    expect(guide).toContain(`\n\`\`\`sh\n${SESSION_INSTALL}\n\`\`\`\n`);
-    expect(lines).toContain(`\n${SESSION_CODEX}\n`);
+    expect(guide).toContain(`\n\`\`\`sh\n${SHELL.sessionInstall}\n\`\`\`\n`);
+    expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.sessionInstall}\n\`\`\`\n`);
+    expect(guide).toContain(`\n\`\`\`powershell\n${POWERSHELL.poolInstall}\n\`\`\`\n`);
+    for (const { sessionCodex } of [SHELL, POWERSHELL]) expect(lines).toContain(`\n${sessionCodex}\n`);
     // The guide shortens the path of this one, which ends the same.
     expect(guide).toContain('run `setup remove --codex`');
-    expect(SESSION_REMOVE).toBe(SESSION_CODEX.replace('install', 'remove'));
+    for (const { sessionCodex, sessionRemove } of [SHELL, POWERSHELL])
+      expect(sessionRemove).toBe(sessionCodex.replace('install', 'remove'));
   });
 
   test('each is one the shell can read, and starts nothing by itself', () => {
+    const { sessionInstall, sessionCodex, sessionRemove, poolKeys } = SHELL;
     const keys = poolKeys('https://proxy.example', 'your key');
-    for (const command of [SESSION_INSTALL, SESSION_CODEX, SESSION_REMOVE, POOL_ASK, keys]) {
+    for (const command of [sessionInstall, sessionCodex, sessionRemove, POOL_ASK, keys]) {
       const run = spawnSync('bash', ['-n'], { input: command, encoding: 'utf8' });
       expect([command, run.status, run.stderr]).toEqual([command, 0, '']);
     }

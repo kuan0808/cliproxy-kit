@@ -10,11 +10,8 @@ import {
   cacheTtlFragment,
   geminiEnv,
   POOL_ASK,
-  POOL_INSTALL,
-  poolKeys,
-  SESSION_CODEX,
-  SESSION_INSTALL,
-  SESSION_REMOVE,
+  POWERSHELL,
+  SHELL,
 } from '../../localExamples';
 import { sentences } from '../../settingsFields';
 import { Layer } from '../Layer';
@@ -79,7 +76,10 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
     sentences(i18n.resolvedLanguage, [say(key), typing ? keysHere(say(`${key}_keys`)) : '']);
   /** The gray column, where the page has room to draw it. */
   const zone = !!document.querySelector('[data-zone]')?.getClientRects().length;
-  const keys = poolKeys(say('fill_url'), say('fill_key'));
+  /** Its commands are for the computer that shows the page. */
+  const windows = /^Win/.test(navigator.platform);
+  const commands = windows ? POWERSHELL : SHELL;
+  const keys = commands.poolKeys(say('fill_url'), say('fill_key'));
   return (
     <Layer
       kind="sheet"
@@ -155,8 +155,8 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
             <Tool name={say('t_pool')}>
               <ol>
                 <li>
-                  {say('t_install')}
-                  <Copy text={POOL_INSTALL} />
+                  {say(windows ? 't_install_windows' : 't_install')}
+                  <Copy text={commands.poolInstall} />
                 </li>
                 <li>
                   {say('t_keys')}
@@ -171,8 +171,8 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
             <Tool name={say('local_codex')}>
               <ol>
                 <li>
-                  {say('local_codex_1')}
-                  <Copy text={SESSION_INSTALL} />
+                  {say(windows ? 'local_codex_1_windows' : 'local_codex_1')}
+                  <Copy text={commands.sessionInstall} />
                 </li>
                 <li>
                   {say('t_keys')}
@@ -180,12 +180,12 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
                 </li>
                 <li>
                   {say('local_codex_3')}
-                  <Copy text={SESSION_CODEX} />
+                  <Copy text={commands.sessionCodex} />
                 </li>
                 <li>{say('local_codex_4')}</li>
               </ol>
               <p>{say('local_codex_undo')}</p>
-              <Copy text={SESSION_REMOVE} />
+              <Copy text={commands.sessionRemove} />
             </Tool>
             <Tool name={say('t_gemini')}>
               <ol>

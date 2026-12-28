@@ -109,10 +109,15 @@ func silentThen504(after time.Duration) upstreamReply {
 	}
 }
 
+// firstByte is how long an upstream takes to begin: more than one step of a coarse clock (Windows),
+// on which a sooner first byte would be of no time at all.
+const firstByte = 20 * time.Millisecond
+
 // brokenStream opens the stream with `events` at once, text from `text`, and drops it at `drop`.
 func brokenStream(start string, text time.Duration, more string, drop time.Duration) upstreamReply {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		begun := time.Now()
+		time.Sleep(firstByte)
 		streamHeaders(w)
 		if start != "" {
 			sse(w, start)
@@ -130,6 +135,7 @@ func heldUntilGone(start string, reached chan<- struct{}) upstreamReply {
 	return func(w http.ResponseWriter, r *http.Request) {
 		close(reached)
 		if start != "" {
+			time.Sleep(firstByte)
 			streamHeaders(w)
 			sse(w, start)
 		}

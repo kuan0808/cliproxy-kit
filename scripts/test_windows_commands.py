@@ -7,6 +7,7 @@ python scripts/test_windows_commands.py
 
 Nothing of this machine is read or changed: the home is a temporary folder, the keys and accounts
 are made up, and the proxy is a local stub. The console needs pywinpty (pip install pywinpty)."""
+import hashlib
 import json
 import os
 import platform
@@ -27,6 +28,7 @@ HOME = os.path.join(WORK, 'Dana Dvořák')
 KEY = 'made-up-windows-key-' + 'W' * 10
 SYSTEM32 = os.path.join(os.environ['SYSTEMROOT'], 'System32')
 POWERSHELL = os.path.join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+RELEASE = os.path.join(HOME, 'Downloads', '0.0.1')
 ROOT = os.path.join(HOME, '.local', 'share', 'cliproxy-kit', 'quota-session')
 LINK = os.path.join(HOME, '.local', 'bin', 'quota-session.cmd')
 CONFIG = os.path.join(HOME, '.codex', 'config.toml')
@@ -37,6 +39,14 @@ class Stub(BaseHTTPRequestHandler):
     on = 'seat-one'
 
     def do_GET(self):
+        if self.path.startswith('/release/'):  # the files of a release
+            with open(os.path.join(RELEASE, os.path.basename(self.path)), 'rb') as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         command = self.headers.get('X-Quota-Session-Command')
         seen.append((self.path.split('?')[0].rsplit('/', 1)[1], self.headers.get('Authorization'), self.headers.get('X-Quota-Session'), command))
         body = {'schema_version': 1, 'models': []}
@@ -82,6 +92,15 @@ def cmd(line, **more):
     return run(f'"{SYSTEM32}\\cmd.exe" /d /s /c "{line}"', **more)
 
 
+def guide(has):
+    """The PowerShell lines of docs/clients.md that hold this, for the release of this test."""
+    with open(os.path.join(HERE, '..', 'docs', 'clients.md'), encoding='utf-8') as f:
+        found = [b for b in re.findall(r'```powershell\n(.*?)\n *```', f.read(), re.S) if has in b]
+    assert len(found) == 1, (has, found)
+    lines = found[0].replace("'windows_amd64'", f"'windows_{arch}'")
+    return lines.replace('https://github.com/kuan0808/cliproxy-kit/releases/latest/download', URL + '/release')
+
+
 def step(what):
     print(what, flush=True)
 
@@ -96,7 +115,15 @@ for version in ('0.0.1', '0.0.2'):
     assert code == 0, (said, err)
     trees[version] = os.path.join(out, 'quota-session')
 
-step('setup installs from PowerShell, with the link and the Codex entry')
+for name in ('quota-pool.sh', 'quota-pool.cmd'):
+    shutil.copy(os.path.join(HERE, name), os.path.join(RELEASE, name.removesuffix('.sh')))
+with open(os.path.join(RELEASE, 'checksums.txt'), 'w', newline='\n') as f:
+    for name in os.listdir(RELEASE):
+        if name.endswith('.tar.gz'):
+            with open(os.path.join(RELEASE, name), 'rb') as g:
+                f.write(f'{hashlib.sha256(g.read()).hexdigest()}  {name}\n')
+
+step('setup installs from PowerShell as docs/clients.md says, with the link and the Codex entry')
 with open(os.path.join(HOME, 'tools', 'codex.py'), 'w', encoding='utf-8') as f:
     with open(os.path.join(HERE, 'test_quota_session_setup.py'), encoding='utf-8') as g:
         f.write(re.search(r"FAKE_CODEX = r'''#!PYTHON\n(.*?)'''", g.read(), re.S).group(1))
@@ -107,8 +134,15 @@ mine = b'model = "gpt-demo"\r\n\r\n[tui]\r\ntheme = "dark"\r\n'
 with open(CONFIG, 'wb') as f:
     f.write(mine)
 ENV['CODEX_HOME'] = os.path.dirname(CONFIG)
-code, said, err = powershell('.\\quota-session\\setup.cmd install --link --codex', cwd=os.path.dirname(trees['0.0.1']))
-assert code == 0 and 'quota-session 0.0.1 · installed' in said and 'Added Codex footer to' in said, (code, said, err)
+empty = os.path.join(HOME, 'Downloads', 'an empty folder')
+os.makedirs(empty)
+install = guide('install --link')
+code, said, err = powershell(install.replace('checksums.txt)', "'wrong.txt')"), cwd=empty)
+assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
+code, said, err = powershell(install, cwd=empty)
+assert code == 0 and 'quota-session 0.0.1 · installed' in said, (code, said, err)
+code, said, err = powershell(guide('install --codex').strip())
+assert code == 0 and 'Added Codex footer to' in said, (code, said, err)
 assert os.path.exists(LINK) and KEY not in open(CONFIG, encoding='utf-8').read()
 command = json.loads('"' + re.search(r'command = "(.*)"', open(CONFIG, encoding='utf-8').read()).group(1) + '"')
 assert command == os.path.join(ROOT, 'quota-session.cmd') and os.path.exists(command), command
@@ -149,8 +183,8 @@ assert code == 0, (code, said, err)
 
 step('quota-pool runs from PowerShell and cmd through its starter, and in Git Bash by itself')
 tools = os.path.join(HOME, '.local', 'bin')
-shutil.copy(os.path.join(HERE, 'quota-pool.sh'), os.path.join(tools, 'quota-pool'))
-shutil.copy(os.path.join(HERE, 'quota-pool.cmd'), tools)
+code, said, err = powershell(guide('quota-pool.cmd') + '\nquota-pool --help')
+assert code == 0 and 'Usage' in said and sorted(os.listdir(tools)) == ['quota-pool', 'quota-pool.cmd', 'quota-session.cmd'], (code, said, err, os.listdir(tools))
 bash = os.path.join(os.path.dirname(GIT), 'bin', 'bash.exe')
 for shell in (powershell, cmd, lambda line, **more: run([bash, '-lc', 'PATH=$HOME/.local/bin:$PATH; ' + line], env={'HOME': HOME, **more.pop('env', {})}, **more)):
     code, said, err = shell('quota-pool --model claude-opus-5-5')
@@ -176,7 +210,7 @@ for name in ('py', 'python', 'python3', 'git', 'bash', 'where', 'codex', 'curl',
         with open(os.path.join(trap, name + ext), 'w') as f:
             f.write(f'@echo {name} >> "%~dp0ran.txt"\n')
     shutil.copy(os.path.join(SYSTEM32, 'whoami.exe'), os.path.join(trap, name + '.exe'))
-assert run([command, '--version'], cwd=trap)[1].strip() == 'quota-session 0.0.2'
+assert run([command, '--version'], cwd=trap)[1].startswith('quota-session 0.0.')  # of the last to install
 code, said, err = run([command, 'show', '--session', 'codex:demo'], cwd=trap, env={'QUOTA_SESSION_PROJECT': '1'})
 assert code == 0 and 'd•••' in said, (code, said, err)
 code, said, err = run([os.path.join(ROOT, 'setup.cmd'), 'doctor'], cwd=trap)

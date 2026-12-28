@@ -102,9 +102,10 @@ func usageResetting(provider, credits string, weekly time.Duration) func() (int,
 // cleared; it puts all back after.
 func withPoolHost(t *testing.T, f func(t *testing.T, h *poolHost)) {
 	tempHome(t)
-	savedState, savedHost, savedReads := state, callHost, quotaPolls
+	savedState, savedHost, savedReads, zone := state, callHost, quotaPolls, time.Local
+	time.Local = time.UTC // the clock starts with 2000, which west of it is still 1999
 	defer func() {
-		state, callHost, quotaPolls = savedState, savedHost, savedReads
+		state, callHost, quotaPolls, time.Local = savedState, savedHost, savedReads, zone
 	}()
 	synctest.Test(t, func(t *testing.T) {
 		state = core.New("pool-test", nil)

@@ -125,8 +125,10 @@ let duringClear: (() => Promise<unknown>) | undefined
 let takesPrompt = true
 let duringSubmit: (() => Promise<unknown>) | undefined
 let refused: string[] = []
-/** The files the band wrote, the prompts it sent or put in the box. */
+/** The files the band wrote, by `named` path, and the prompts it sent or put in the box. */
 let files: Record<string, string> = {}
+/** A path as these tests write it: Claude Code on Windows hands its hooks D:\Users\me for /Users/me. */
+const named = (path: string) => path.replaceAll('\\', '/').replace(/^[A-Z]:(?=\/)/, '')
 let submitted: string[] = []
 /** What the band registered with Claude Code: each command and its description. */
 let registered: Record<string, string> = {}
@@ -206,11 +208,11 @@ function stubSession(
     return forkReply
   })
   on('fs.write', (_$, e) => {
-    files[e.path] = e.text
+    files[named(e.path)] = e.text
     return { value: undefined }
   })
-  on('fs.read', (_$, e) => ({ value: (files[e.path] ?? '').slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? Infinity)) }))
-  on('fs.stat', (_$, e) => ({ value: { size: files[e.path]?.length ?? 0 } as never }))
+  on('fs.read', (_$, e) => ({ value: (files[named(e.path)] ?? '').slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? Infinity)) }))
+  on('fs.stat', (_$, e) => ({ value: { size: files[named(e.path)]?.length ?? 0 } as never }))
   on('command.run', async (_$, e) => {
     if (e.command === 'clear') {
       currentId = 's2'
@@ -998,7 +1000,7 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   forkReply = { value: { isAnswered: true, text: '## Goal\nShip.', usage: { input_tokens: 5, output_tokens: 9, cache_read_input_tokens: 9, cache_creation_input_tokens: 0 } } } as never
   await $.command.run({ command: 'handoff', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
   for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
-  expect(Object.keys(files).filter(f => /C:\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
+  expect(Object.keys(files).filter(f => /^\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
 })
 
 test('a reset in place waiting for a second reading shows on the tile and in the pane when it counts', async ($, on) => {

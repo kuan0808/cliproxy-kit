@@ -74,6 +74,8 @@ def iso(seconds):
 
 
 def cred(id_, label, observed=None):
+    if observed is not None:
+        observed -= 1  # past the full minute, on a coarse clock too
     windows = [] if observed is None else [{'kind': '7d', 'remaining': .5, 'observed_at': iso(observed)},
                                            {'kind': '30d', 'remaining': .2, 'observed_at': iso(observed - 600)}]
     return {'id': id_, 'auth_index': '', 'label': label, 'order': 1, 'tier': 1, 'reason': 'ready', 'sessions': 0, 'windows': windows, 'limiting_window': '30d'}

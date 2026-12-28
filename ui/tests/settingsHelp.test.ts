@@ -5,10 +5,8 @@ import { act, createElement } from 'react';
 import { Help } from '@/features/quota/components/settings/Help';
 import {
   POOL_ASK,
-  POOL_INSTALL,
-  SESSION_CODEX,
-  SESSION_INSTALL,
-  SESSION_REMOVE,
+  POWERSHELL,
+  SHELL,
 } from '@/features/quota/localExamples';
 import i18n from '@/i18n';
 
@@ -46,13 +44,19 @@ const open = async () => {
 const all = () => document.querySelector('dialog')!.textContent!;
 const codes = () => [...document.querySelectorAll('code')].map((el) => el.textContent!);
 
-test('every command is one of localExamples, and none holds a key or an address', async () => {
+test.each([
+  ['MacIntel', SHELL, 'On an Intel Mac'],
+  ['Linux x86_64', SHELL, 'On Linux'],
+  ['Win32', POWERSHELL, 'in PowerShell'],
+])('on %s every command is one of localExamples, and none holds a key or an address', async (platform, here, says) => {
+  Object.defineProperty(navigator, 'platform', { configurable: true, value: platform });
   await open();
   const shown = codes();
-  for (const command of [POOL_INSTALL, POOL_ASK, SESSION_INSTALL, SESSION_CODEX, SESSION_REMOVE])
-    expect(shown).toContain(command);
   const [url, key] = ['fill_url', 'fill_key'].map((word) => i18n.t(`quota_help.${word}`));
-  expect(shown).toContain(`export QUOTA_POOL_URL='${url}'\nexport QUOTA_POOL_KEY='${key}'`);
+  for (const command of Object.values(here))
+    expect(shown).toContain(typeof command === 'string' ? command : command(url, key));
+  expect(shown).toContain(POOL_ASK);
+  expect(all()).toContain(says);
   const gemini = shown.find((code) => /gemini/i.test(code))!;
   expect([gemini.includes(url), gemini.includes(key)]).toEqual([true, true]);
   expect(gemini).not.toMatch(/proxy address|client key/);

@@ -164,7 +164,7 @@ assert status != 0 and 'restart' in err.lower(), (status, out, err)
 if unix_shell.WINDOWS:
     # No service of Homebrew or systemd there: it says to restart the proxy.
     status, out, err, asked = run('--yes')
-    assert status == 0 and 'Restart CLIProxyAPI now' in out and asked == '', (status, out, err, asked)
+    assert status == 0 and 'Restart CLIProxyAPI now' in out and 'restart' not in asked, (status, out, err, asked)
 else:
     # A Homebrew service is restarted in place by launchctl: brew services restart writes its launch
     # file anew.

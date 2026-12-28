@@ -204,7 +204,9 @@ func TestNoKindOfClaudeRequestReachesAnAccountThatIsNotInUse(t *testing.T) {
 				!limited && (status != 200 || got != "B") {
 				t.Errorf("thread: %d on %q: %s", status, got, body)
 			}
-			for name, refusal := range refusals {
+			// The 401 last: the account it signs out stays so until it is read again, at most once a minute.
+			for _, name := range []string{"429", "529", "401"} {
+				refusal := refusals[name]
 				first := map[bool]string{false: "B", true: "A"}[limited]
 				c.mu.Lock()
 				c.refusal[first] = refusal
