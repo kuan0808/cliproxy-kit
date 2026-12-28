@@ -250,7 +250,6 @@ export function withSettingsPage() {
     // The page runs by itself here, as in a browser: its reads and timers go on between two looks.
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
     const { prototype } = HTMLElement;
-    const { getBoundingClientRect, animate, scrollIntoView } = prototype;
     const own = Object.getOwnPropertyDescriptors(prototype);
     const { matchMedia, getComputedStyle, setTimeout: later, fetch } = globalThis;
     const { confirm, open } = window;
@@ -290,10 +289,13 @@ export function withSettingsPage() {
     };
     globalThis.fetch = answer as typeof fetch;
     undo.push(() => {
-      Object.assign(prototype, { getBoundingClientRect, animate, scrollIntoView });
       const sizes = ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight'] as const;
-      for (const name of ['offsetTop', 'offsetLeft', ...sizes] as const)
-        Object.defineProperty(prototype, name, own[name]);
+      const calls = ['getBoundingClientRect', 'animate', 'scrollIntoView'] as const;
+      for (const name of ['offsetTop', 'offsetLeft', ...sizes, ...calls] as const) {
+        // What was inherited is so again: left here, it would hide what a later file replaces.
+        if (own[name]) Object.defineProperty(prototype, name, own[name]);
+        else Reflect.deleteProperty(prototype, name);
+      }
       Object.assign(globalThis, { matchMedia, getComputedStyle, setTimeout: later, fetch });
       Object.assign(window, { confirm, open });
     });
