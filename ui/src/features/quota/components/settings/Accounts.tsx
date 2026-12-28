@@ -272,7 +272,7 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
   /** The row in the hand covers the words around it, so it says itself what pulling on would do. */
   const handText = (i: number, account: AccountFacts) => {
     if (over === 'only') return say('hand_only');
-    if (over === 'off' && isOn(account)) {
+    if (over === 'off' && s.using.includes(account)) {
       const { sessions } = account;
       const after = serving(world, proposed, provider, now);
       const moves = sessions > 0 && takersOf(after).length > 0 && !after.using.includes(account);

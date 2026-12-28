@@ -795,18 +795,22 @@ describe('a row in the hand', () => {
     await point('pointercancel', window, 0);
   });
 
+  const signedOut = { read_failure: 'refused', read_status: 401 };
+  const spent = { windows: [windowOf('7d', 54, '28T09:00'), windowOf('5h', 0, '23T22:30')] };
+  const lentBoth = lend(worldWith([a, b, c]), without('bc'), ['acc_b', 'acc_c'], TONIGHT, NOW);
   test.each([
-    ['nobody that is left can serve', PLAIN, ['c', 'b'], 'Let go: not for now'],
-    ['one that is left can serve', PLAIN, ['b'], 'Let go: 1 session moves'],
-    ['it takes over itself', PLAIN_OTHERS, ['c', 'b'], 'Let go: not for now'],
-  ])('below the last while %s', async (_, policy, signedOut, says) => {
-    proxy.more = Object.fromEntries(
-      signedOut.map((name) => [name, { read_failure: 'refused', read_status: 401 }])
-    );
+    ['nobody that is left can serve', PLAIN, 'a', { b: signedOut, c: signedOut }, 'not for now'],
+    ['one that is left can serve', PLAIN, 'a', { b: signedOut }, '1 session moves'],
+    ['it takes over itself', PLAIN_OTHERS, 'a', { b: signedOut, c: signedOut }, 'not for now'],
+    ['it is lent beside another', lentBoth, 'b', { a: spent }, '1 session moves'],
+    ['it fills in beside another', without('bc', 'others'), 'b', { a: spent }, '1 session moves'],
+  ])('below the last while %s', async (_, policy, name, more, says) => {
+    proxy.more = more;
     elsewhere(policy);
     await openSettings();
-    await take('a', 3);
-    expect([layout().split('|')[1].includes('a'), plain(status('a'))]).toEqual([true, says]);
+    await take(name, 3);
+    expect(layout().split('|')[1]).toContain(name);
+    expect(plain(status(name))).toBe(`Let go: ${says}`);
     await point('pointercancel', window, 0);
   });
 
