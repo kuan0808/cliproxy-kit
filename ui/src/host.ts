@@ -168,6 +168,24 @@ function panelWindow(): Window | null {
   }
 }
 
+/** Lower than this is a browser's bar on its way, higher is a keyboard. */
+const KEYBOARD_MIN = 120;
+
+/** The window that sees the on-screen keyboard: a frame is told nothing of it. */
+export const keyboardView = () => (panelWindow() ?? window).visualViewport;
+
+/**
+ * How much of the page's lower end the on-screen keyboard covers. Safari leaves the page as high as
+ * it was and a fixed field where it was. A page that is zoomed in shows less without a keyboard.
+ */
+export function keyboardCover(): number {
+  const seen = keyboardView();
+  if (!seen || seen.scale > 1.05) return 0;
+  const top = panelWindow() ? (window.frameElement?.getBoundingClientRect().top ?? 0) : 0;
+  const by = Math.round(top + innerHeight - seen.offsetTop - seen.height);
+  return by >= KEYBOARD_MIN ? by : 0;
+}
+
 // The panel's page padding (src/styles/layout.scss in the panel): `.main-content` leaves room
 // for the floating header on top, and narrows below 768 px, where the panel turns mobile.
 const MOBILE_MAX = 768;

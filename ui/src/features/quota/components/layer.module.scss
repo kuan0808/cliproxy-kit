@@ -324,12 +324,13 @@
 @include mobile {
   .layer[data-kind] {
     // Over the place a menu was given before the window became a phone's.
-    inset: auto 0 0 !important;
+    // The keyboard covers the lower end of the page: it stands on that.
+    inset: auto 0 var(--covered, 0px) !important;
     width: 100%;
     max-width: none;
     height: auto;
-    max-height: calc(100vh - var(--head) - env(safe-area-inset-top));
-    max-height: calc(100dvh - var(--head) - env(safe-area-inset-top));
+    max-height: calc(100vh - var(--head) - env(safe-area-inset-top) - var(--covered, 0px));
+    max-height: calc(100dvh - var(--head) - env(safe-area-inset-top) - var(--covered, 0px));
     margin: 0;
     border-width: 1px 0 0;
     border-radius: 20px 20px 0 0;

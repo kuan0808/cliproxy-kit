@@ -510,6 +510,58 @@ test('on a phone the layer goes down with the finger that pulls its head', async
   expect([layer().open, layer().style.transform]).toEqual([true, '']);
 });
 
+/** The part of the page that can be seen, as the browser tells it when the keyboard comes. */
+function seen(height: number, more: { offsetTop?: number; scale?: number } = {}) {
+  const view = Object.assign(new EventTarget(), { height, offsetTop: 0, scale: 1, ...more });
+  const own = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+  Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
+  const change = (type: string, next: object) =>
+    page.run(() => void Object.assign(view, next).dispatchEvent(new Event(type)));
+  const restore = () => {
+    if (own) Object.defineProperty(window, 'visualViewport', own);
+    else Reflect.deleteProperty(window, 'visualViewport');
+  };
+  return { change, restore };
+}
+const covered = () => layer().style.getPropertyValue('--covered') || '0px';
+
+test('on a phone the layer stands on the keyboard, and goes back down with it', async () => {
+  document.documentElement.setAttribute('data-mobile', '');
+  const view = seen(innerHeight);
+  try {
+    await open('sheet');
+    await view.change('resize', { height: innerHeight - 300 });
+    expect(covered()).toBe('300px');
+    // Chrome moves what is seen to the lower end by itself: nothing is covered then.
+    await view.change('scroll', { offsetTop: 300 });
+    expect(covered()).toBe('0px');
+    await view.change('scroll', { offsetTop: 0 });
+    // The focus alone does not move it: the finger may still be on another of its buttons.
+    await page.run(() => (document.activeElement as HTMLElement).blur());
+    expect(covered()).toBe('300px');
+    await view.change('resize', { height: innerHeight });
+    expect(covered()).toBe('0px');
+  } finally {
+    view.restore();
+  }
+});
+
+test('a browser bar, a page that is zoomed in and a wide window do not lift the layer', async () => {
+  const view = seen(innerHeight);
+  try {
+    await open('sheet');
+    await view.change('resize', { height: innerHeight - 300 });
+    expect(covered()).toBe('0px');
+    document.documentElement.setAttribute('data-mobile', '');
+    await view.change('resize', { height: innerHeight - 80 });
+    expect(covered()).toBe('0px');
+    await view.change('resize', { height: innerHeight / 2, scale: 2 });
+    expect(covered()).toBe('0px');
+  } finally {
+    view.restore();
+  }
+});
+
 test('on a phone a layer that is let go comes back and never rises above its place', async () => {
   document.documentElement.setAttribute('data-mobile', '');
   [less, height] = [false, 800];

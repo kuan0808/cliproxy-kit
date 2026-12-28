@@ -13,6 +13,7 @@ import {
   type ReactNode,
 } from 'react';
 import { IconX } from '@/components/ui/icons';
+import { keyboardCover, keyboardView } from '@/host';
 import { settle, shown, speedOf, still, THROW, type Sample, type Settling } from '../motion';
 import styles from './layer.module.scss';
 
@@ -173,6 +174,18 @@ export function Layer(props: LayerProps) {
       if (event.movementX || event.movementY) el.removeAttribute('data-fresh');
     };
     window.addEventListener('pointermove', moved, { signal });
+    // On a phone it stands on the keyboard. Only the keyboard moves it, not the focus: a press on
+    // another button takes the focus away while the finger is still on it.
+    const keyboard = () => {
+      const by = phone() ? keyboardCover() : 0;
+      if (by === (parseFloat(el.style.getPropertyValue('--covered')) || 0)) return;
+      el.style.setProperty('--covered', `${by}px`);
+      if (by && el.contains(document.activeElement)) {
+        document.activeElement!.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    keyboardView()?.addEventListener('resize', keyboard, { signal });
+    keyboardView()?.addEventListener('scroll', keyboard, { signal });
     // A menu beside something does not outlive the place it belongs to. A scroll does not bubble.
     const width = innerWidth;
     const height = innerHeight;
