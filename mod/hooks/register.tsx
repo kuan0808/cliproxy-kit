@@ -8,8 +8,7 @@ import { TITLE_FIELD, windowsTranscript } from './windowsTranscript'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
-import { lengthBar } from './desktop'
-import { desktopGlance } from './band-desktop'
+import { desktopBand, lengthBar } from './desktop'
 import { translate, type Translate } from './copy'
 import { clientLocale, sendingText } from './extra'
 import {
@@ -31,8 +30,8 @@ import {
   type Settings,
 } from './logic'
 import { quotaPane } from './quota-pane'
-import { remainingBar, terminalGlance } from './band-terminal'
-import { firstControl, glance } from './glance'
+import { cellBar, terminalBand } from './terminal'
+import { firstControl } from './glance'
 import { bandFacts, type BandInput, type Do, type Handoff } from './view'
 import { W } from './wording'
 
@@ -840,9 +839,9 @@ function actsOf($: $T): Do {
     ui: async patch => {
       if (!current()) return
       await setUi($, patch)
-      if (patch.confirm === undefined || !bandSite) return
+      if ((!('confirm' in patch) && !('switchStep' in patch)) || !bandSite) return
       const input = await bandInput($, working)
-      const key = firstControl(glance(input, bandFacts(input, act), act))
+      const key = firstControl(bandFacts(input, act))
       if (key) await $.ui.focus({ requestId: bandSite, key }).catch(() => undefined)
     },
     send: move => current() && sendCommand($, move),
@@ -1061,7 +1060,7 @@ export const register: Register = (on, options) => {
     // engine's own drawing comes back as `{ type: 'engine' }`. From 2.1.323 each plugin draws a
     // row of its own and `next(e)` is always the engine's: `othersDraw` says whether another
     // plugin has one. No row can shrink another's `maxRows`, so while another is drawn the band
-    // keeps to its one line, as while Claude works; `more` opens the cards.
+    // starts folded. More opens the cards even when a second plugin is present.
     const below = await next(e)
     const beneath = below.type !== 'engine' || othersDraw
     working = e.props.isWorking
@@ -1071,14 +1070,8 @@ export const register: Register = (on, options) => {
     const f = bandFacts(input, act)
     const els = $.ui.resolve(e)
     const site = { bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows, working, beneath }
-    const g = glance(input, f, act)
-    // What lies beneath goes outside the band's own column, so its gap never sets the band off centre.
-    return (
-      <els.Box flexDirection="column">
-        {e.surface === 'desktop' && 'Svg' in els ? desktopGlance(els, g, site.bodyColumns) : terminalGlance(els, g, site.bodyColumns)}
-        {below}
-      </els.Box>
-    )
+    if (e.surface === 'desktop' && 'Svg' in els) return desktopBand(els, input, f, act, site, below)
+    return terminalBand(els, input, f, act, site, below)
   })
 
   // The band's arrangement, once every plugin's row has settled (Claude Code 2.1.323 and later;
@@ -1103,6 +1096,6 @@ export const register: Register = (on, options) => {
     const desk = e.surface === 'desktop' && 'Svg' in els
     // Desktop measures the pane in narrower cells than its proportional type.
     const columns = desk ? Math.floor(e.props.bodyColumns * 0.89) : e.props.bodyColumns
-    return quotaPane(els, desk ? DESK : C, input, f, glance(input, f, act), columns, desk ? lengthBar(els) : remainingBar(els))
+    return quotaPane(els, desk ? DESK : C, input, f, columns, desk ? lengthBar(els) : cellBar(els))
   })
 }

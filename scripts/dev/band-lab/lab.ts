@@ -1,5 +1,5 @@
 // Draws the band's scenes with any copy of the mod and photographs them:
-//   bun scripts/dev/band-lab/lab.ts <mod folder> <out folder> <jobs.json> [chat|bare] [line|gauges]
+//   bun scripts/dev/band-lab/lab.ts <mod folder> <out folder> <jobs.json> [chat|bare]
 // The mod is copied to a scratch folder and runs in `claude plugin test` with a configuration folder of its own.
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -8,8 +8,8 @@ import { desktopPage, terminalPage, textOf } from './paint.ts'
 
 export type Job = { id: string; scene: string; lang: string; surface: 'terminal' | 'desktop'; cols: number; rows?: number; press?: string[]; themes?: Theme[]; colors?: 256 }
 
-const [from, out, list, setting = 'bare', look] = process.argv.slice(2)
-if (!from || !out || !list) throw new Error('usage: lab.ts <mod folder> <out folder> <jobs.json> [chat|bare] [line|gauges]')
+const [from, out, list, setting = 'bare'] = process.argv.slice(2)
+if (!from || !out || !list) throw new Error('usage: lab.ts <mod folder> <out folder> <jobs.json> [chat|bare]')
 const jobs = JSON.parse(readFileSync(list, 'utf8')) as Job[]
 let failed = false
 const tmp = realpathSync(mkdtempSync(`${tmpdir()}/band-lab-`))
@@ -23,8 +23,6 @@ try {
   const old = scenes.replace(/fallback_map: \{.*\},\n/, "fallback_map: { claude: 'codex:gpt-6.3-astra' } as any,\n").replace(/ *fallback: \{.*'accepted' \},\n/, '')
   await Bun.write(`${mod}/tests/scenes.ts`, /^0\.[0-5]\./.test(version) ? old : scenes)
   cpSync(`${import.meta.dir}/draw.test.ts`, `${mod}/tests/draw.test.ts`)
-  // While two directions are compared, the copy is told which one to draw.
-  if (look) await Bun.write(`${mod}/hooks/look.ts`, `export const LOOK: 'line' | 'gauges' = '${look}'\n`)
   await Bun.write(`${mod}/tests/jobs.ts`, `export const jobs: any[] = ${JSON.stringify(jobs)}\n`)
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC|CLAUDE|CODEX|QUOTA)_/.test(name)))
   mkdirSync(`${tmp}/home/.claude`, { recursive: true })

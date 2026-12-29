@@ -1,13 +1,13 @@
 // The band in the installed Claude Code itself: a session of its own in a tmux server of its own, against a
 // made-up proxy in this process, with an empty home. It may reach this machine only, and never a proxy's usual port.
-//   bun scripts/dev/band-lab/real.ts <mod folder> <out folder> <scene> <lang> <cols> [line|gauges] [step...]
+//   bun scripts/dev/band-lab/real.ts <mod folder> <out folder> <scene> <lang> <cols> [step...]
 // A step is a tmux key (`C-x`, `Tab`, `Enter`), `say:words`, `type:words`, `wait:ms` or `shot:name`, which keeps the screen.
 import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 process.env.BAND_LAB_NOW = String(Date.now())
 const { scenes, MODELS } = await import('./scenes.ts')
-const [from, out, name, lang, cols, look, ...steps] = process.argv.slice(2)
+const [from, out, name, lang, cols, ...steps] = process.argv.slice(2)
 const scene = scenes[name!]!
 const folder = realpathSync(mkdtempSync(`${tmpdir()}/band-real-`))
 const seen: string[] = []
@@ -16,7 +16,7 @@ const answer = () => {
   const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
   const usage = { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 178_000, cache_creation_input_tokens: 6_000 }
   return [
-    event('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [], stop_reason: null, stop_sequence: null, usage } }),
+    event('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], stop_reason: null, stop_sequence: null, usage } }),
     event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
     event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Rate limiting is in, with tests.' } }),
     event('content_block_stop', { index: 0 }),
@@ -49,11 +49,10 @@ const server = Bun.serve({
 
 for (const part of ['home', 'config', 'project']) mkdirSync(`${folder}/${part}`)
 cpSync(from!, `${folder}/mod`, { recursive: true })
-if (look) writeFileSync(`${folder}/mod/hooks/look.ts`, `export const LOOK: 'line' | 'gauges' = '${look}'\n`)
 const project = `${folder}/project`
 writeFileSync(`${folder}/config/.claude.json`, JSON.stringify({ hasCompletedOnboarding: true, lastOnboardingVersion: '9.9.9', theme: process.env.BAND_LAB_THEME ?? 'dark', projects: { [project]: { hasTrustDialogAccepted: true, projectOnboardingSeenCount: 9 } } }))
-writeFileSync(`${folder}/config/settings.json`, JSON.stringify({ theme: process.env.BAND_LAB_THEME ?? 'dark', model: 'claude-opus-5-5[1m]' }))
-const only = '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))(allow network-outbound (remote unix-socket))(deny network-outbound (remote ip "localhost:8317"))'
+writeFileSync(`${folder}/config/settings.json`, JSON.stringify({ theme: process.env.BAND_LAB_THEME ?? 'dark', model: 'claude-opus-5-6[1m]' }))
+const only = `(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:${server.port}"))(allow network-outbound (remote unix-socket))`
 const locale = { en: 'en_US.UTF-8', 'zh-TW': 'zh_TW.UTF-8', 'zh-CN': 'zh_CN.UTF-8', ru: 'ru_RU.UTF-8' }[lang!]!
 const start = ['env', '-i', `PATH=${process.env.PATH}`, `HOME=${folder}/home`, `CLAUDE_CONFIG_DIR=${folder}/config`, `LANG=${locale}`, `LC_ALL=${locale}`, 'TERM=tmux-256color', 'COLORTERM=truecolor',
   ...(scene.direct ? [] : [`ANTHROPIC_BASE_URL=http://127.0.0.1:${server.port}`, 'ANTHROPIC_AUTH_TOKEN=made-up']), 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1', 'DISABLE_AUTOUPDATER=1',
@@ -74,6 +73,12 @@ try {
   tmux('new-session', '-d', '-x', cols!, '-y', '40', '-s', 'c', '-c', project, start.map(w => Bun.$.escape(w)).join(' '))
   tmux('set', '-g', 'status', 'off')
   await until('the prompt', () => screen().includes('❯'))
+  // When TMPDIR is inside this repo, Claude may offer to import the checkout's parent rules.
+  if (screen().includes('❯ No, disable external imports')) {
+    await Bun.sleep(900)
+    tmux('send-keys', '-t', 'c', 'Escape')
+    await until('the quota band', () => screen().includes('[-]'))
+  }
   await Bun.sleep(2_500)
   for (const step of steps) {
     const [verb, rest] = step.includes(':') ? [step.slice(0, step.indexOf(':')), step.slice(step.indexOf(':') + 1)] : ['key', step]
@@ -88,6 +93,7 @@ try {
       if (verb === 'say') { tmux('send-keys', '-t', 'c', 'Enter'); await Bun.sleep(3_000) }
     } else { tmux('send-keys', '-t', 'c', rest); await Bun.sleep(500) }
   }
+  await Bun.write(`${out}/commands.json`, JSON.stringify(seen))
   if (seen.length) console.log('commands the proxy got:', seen.join('\n'))
 } catch (error) {
   console.error(error instanceof Error ? error.message : error)

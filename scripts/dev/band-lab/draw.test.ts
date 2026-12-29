@@ -48,7 +48,7 @@ for (const [scene, lang] of [...new Set(jobs.map(j => `${j.scene} ${j.lang}`))].
     await $.session.start({ cwd: '/fixture', surface: 'terminal', isInteractive: true } as never)
     const turn = async (turnId: string) => {
       await $.turn.start({ text: 'go on', turnId } as never)
-      for await (const chunk of $.turn.step({ turnId, index: 0, model: 'claude-opus-5-5', effort: 'high' } as never)) void chunk
+      for await (const chunk of $.turn.step({ turnId, index: 0, model: s.model ?? 'claude-opus-5-6', effort: 'high' } as never)) void chunk
       await $.turn.complete({ turnId, answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
     }
     if (!s.fresh) await turn('t1')
@@ -69,7 +69,7 @@ for (const [scene, lang] of [...new Set(jobs.map(j => `${j.scene} ${j.lang}`))].
       for (const key of open) await ui.press({ key }).catch((e: unknown) => console.log(`no control ${key} in ${job.id}: ${e}`))
       console.log(`drawn ${job.id} ${JSON.stringify(await ui.drawn())}`)
       // The next job starts from the folded band again.
-      if (open.length) await ui.press({ key: 'no' }).catch(() => undefined)
+      if (open.length) await ui.press({ key: scene === 'fold' ? 'view-cards' : 'no' }).catch(() => undefined)
       await ui.unmount()
     }
     release()

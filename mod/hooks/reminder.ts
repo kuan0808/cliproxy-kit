@@ -18,6 +18,6 @@ export function reminderWords(r: NonNullable<SnapSession['reminder']>, sess: Ses
   const window = windowName(r.window, locale)
   const age = minutes ? t('{0} ago', duration(`${minutes}m`, locale)) : t('just now')
   const title = t('Low quota')
-  const short = `${locale === 'en' ? 'Low' : title} · ${window} ${left} · ${age}`
+  const short = `${locale === 'en' ? 'Low' : title} · ${window} ${t('{0} left', left)} · ${age}`
   return { title, detail: `${window} · ${t('{0} left', left)} · ${age}`, short, ok: t('ok') }
 }

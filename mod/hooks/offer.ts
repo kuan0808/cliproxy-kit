@@ -1,3 +1,4 @@
+import { modelTitle, phrases } from './phrases'
 import type { Move, SessionInfo, SnapSession } from '../types'
 import type { BandInput, Do, Row } from './view'
 
@@ -107,10 +108,10 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
   const key = episode + ':' + q.status
   if (ui.dismissedSwitch.includes(key)) return null
   const close = { key: 'alert-ok', label: w.ok, run: () => act.ui({ dismissedSwitch: [...ui.dismissedSwitch.slice(-7), key] }) }
-  if (q.status === 'suspended') return { ...base, tone: 'warn', title: w.suspended + ' · Codex ' + q.model, detail: w.off }
+  if (q.status === 'suspended') return { ...base, tone: 'warn', title: w.suspended + ' · Codex ' + q.model, detail: w.off.replace(w.back, phrases(locale)('back', modelTitle(source))) }
   if (q.status === 'accepted') {
     if (session.route_note) return null
-    return { ...base, title: w.accepted + ' · ' + q.model, close }
+    return { ...base, title: w.accepted, close }
   }
   if (q.status === 'ended' || q.status === 'expired' || q.status === 'refused') {
     const detail = q.reason && q.reason !== 'user' && q.reason !== 'replaced' && q.reason !== 'expired' ? outcomeText(locale, q.reason) : ''
@@ -126,8 +127,11 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
     }
     return { key: action === 'use' ? 'route' : 'keep', label, main: true, run: () => act.send(move) }
   }
+  const say = phrases(locale)
+  const name = modelTitle(source)
   return {
-    ...base, tone: 'ask', title: w.ask, detail: w.risk,
-    acts: [choice('use', w.use + ' ' + q.model), choice('keep', w.keep)],
+    ...base, tone: 'ask', title: [say('usedUp', name), say('resend')].join(locale.startsWith('zh') ? '' : ' '),
+    detail: say('askRisk', say('back', name)),
+    acts: [choice('keep', say('keep', name)), { ...choice('use', say('useIt', q.model)), main: false }],
   }
 }

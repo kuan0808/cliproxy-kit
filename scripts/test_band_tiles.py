@@ -1,0 +1,97 @@
+"""Exercise the actual AbovePrompt and Pane trees with synthetic quota and turns."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+LAB = ROOT / 'scripts/dev/band-lab'
+
+
+def draw(source, jobs):
+    """Use just the drawing harness, with no user settings, service or keys."""
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp) / 'home'
+        config = home / '.claude'
+        config.mkdir(parents=True)
+        mod = Path(tmp) / 'mod'
+        shutil.copytree(source, mod, ignore=shutil.ignore_patterns('tests', 'node_modules'))
+        tests = mod / 'tests'
+        tests.mkdir()
+        scenes = (LAB / 'scenes.ts').read_text()
+        if json.loads((mod / '.claude-plugin/plugin.json').read_text())['version'] == '0.4.1':
+            scenes = '\n'.join(
+                "    fallback_map: { claude: 'codex:gpt-6.3-astra' }," if 'fallback_map:' in line else line
+                for line in scenes.splitlines() if 'fallback: {' not in line
+            )
+        (tests / 'scenes.ts').write_text(scenes)
+        (tests / 'jobs.ts').write_text('export const jobs: any[] = ' + json.dumps(jobs))
+        shutil.copyfile(LAB / 'draw.test.ts', tests / 'draw.test.ts')
+        env = dict(PATH=os.environ['PATH'], HOME=str(home), TMPDIR=tmp, TZ='Asia/Taipei',
+                   CLAUDE_CONFIG_DIR=str(config), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
+                   DISABLE_AUTOUPDATER='1', LANG='en_US.UTF-8')
+        child = subprocess.run(['claude', 'plugin', 'test', '.'], cwd=mod, env=env,
+                               capture_output=True, text=True, timeout=180)
+        lines = (child.stdout + '\n' + child.stderr).splitlines()
+        failures = [line for line in lines if not line.startswith('drawn ')]
+        if child.returncode or any(x.startswith('no control') for x in failures):
+            raise RuntimeError('\n'.join(failures)[:3000])
+        trees = {key: json.loads(data) for _, key, data in
+                 (line.split(' ', 2) for line in lines if line.startswith('drawn '))}
+        missing = {job['id'] for job in jobs} - trees.keys()
+        if missing:
+            raise RuntimeError(f'No drawings for {missing}: {failures[:5]}')
+        return trees
+
+
+def words(tree):
+    if isinstance(tree, str):
+        return tree
+    if not isinstance(tree, dict):
+        return ''
+    if tree['type'] == 'Button' and tree['props'].get('label'):
+        return '[' + tree['props']['label'] + ']'
+    return ''.join(words(child) for child in tree.get('children', []))
+
+
+if __name__ == '__main__':
+    views = [('terminal', n) for n in [60, 80, 120, 140, 200]] + [('desktop', 60), ('desktop', 100)]
+    checks = {
+        'glance': ['k•••', 'Max 5x', '剩 25%', '剩 64%', '已用 18%', 'high', '快取',
+                   '剩 90% / 400%', 'p0•••', '恢復', '收合', '34 分鐘後重設'],
+        'working': ['Max 5x', '剩 25%', '剩 64%', '已用 18%', '快取', '剩 90% / 400%'],
+        'next': ['剩 8%', '剩 62%', 'p0••• 可接手'],
+        'priced': ['184k', 'API 估價 $1.47', '交接'],
+        'menu': ['換到 p0•••', 'Pro', '剩 80%', '剩 26%', 'Codex', '取消'],
+        'used-up-ask': ['沿用 Opus 5.6', '改用 gpt-6.3-astra', '重送', '換回 Opus 5.6'],
+        'manual-short': ['取消', '改用 gpt-6.3-astra', '換回 Opus 5.6'],
+        'replaced': ['換回 Opus 5.6', 'gpt-6.3-astra', '快取命中率'],
+        'fraction': ['剩 <1%', '剩 64%'],
+        'duplicate': ['剩 90% / 400%'],
+        'unknown': ['讀數不完整'],
+        'stale': ['資料過時', '45 分鐘前'],
+        'fable': ['每週', 'Fable', '剩 76%'],
+        'extended': ['30 天', '剩 11%'],
+        'fold': ['剩 25%', '剩 64%', 'p0•••', '恢復'],
+        'collapse': ['收合', '剩 25%', '每週', '剩 64%', '快取', '剩 90% / 400%'],
+        'paid': ['可能產生額外費用', '優先使用 k•••'],
+        'pane': ['剩 25%', '剩 26%', '剩 0%', '剩 79%', '184k / 1M', '59 分鐘', '建議交接'],
+    }
+    jobs = [dict(id=f'{scene}-{surface}-{width}', scene=scene, lang='zh-TW', surface=surface,
+                 cols=48 if scene == 'pane' and surface == 'terminal' else width)
+            for scene in checks for surface, width in views]
+    trees = draw(ROOT / 'mod', jobs)
+    for job in jobs:
+        name, scene = job['id'], job['scene']
+        text = words(trees[name]).replace('\u00a0', ' ')
+        for expected in checks[scene]:
+            assert expected.replace(' ', '') in text.replace(' ', ''), (name, expected, text)
+        if scene in ('used-up-ask', 'manual-short'):
+            for required in ('OpenAI', '後續訊息', '完整對話', '工具資料', '背景請求', '快取'):
+                assert required in text, (name, required, text)
+            assert text.index(checks[scene][0]) < text.index('改用 gpt-6.3-astra'), (name, text)
+        if scene == 'glance':
+            assert '可接手' not in text and '已用 75%' not in text, (name, text)
+    print(f'Verified {len(jobs)} synthetic band views.')

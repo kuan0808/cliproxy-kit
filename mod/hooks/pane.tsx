@@ -4,8 +4,10 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
 import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
-import { choiceText, fmtDuration, fmtPercent, inUse, missingText, planLabel, restingNow, sevIn, standingText, type Palette, type SessionAccount } from './logic'
-import { meterCaption, meterOf, usedPercent, type SettingRow } from './view'
+import { choiceText, fmtDuration, fmtPercent, inUse, missingText, planLabel, restingNow, standingText, type Palette, type SessionAccount } from './logic'
+import { quotaTone, resetCaption } from './glance'
+import { leftFigure, phrases } from './phrases'
+import { meterOf, type SettingRow } from './view'
 
 /** What both surfaces' tables have, which is all the pane draws with. */
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -57,10 +59,10 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
     const accounts = view.credentials.map(c => ({
       c,
-      meters: kinds.map(kind => {
+      meters: kinds.filter(kind => !c.absent?.includes(kind)).map(kind => {
         const w = c.windows.find(x => x.kind === kind)
         const m = w && meterOf(w, c, now, locale, failed)
-        return { kind, w, m, label: windowName(kind, locale), caption: m ? meterCaption(m, locale) : t(missingText(c, kind)) }
+        return { kind, w, m, label: windowName(kind, locale), caption: m ? resetCaption(m, now, { locale, t }) : t(missingText(c, kind)) }
       }),
     }))
     return { provider, view, accounts }
@@ -68,10 +70,10 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
   // Label, percent, bar, caption. Every bar is as wide as the longest caption that fits beside one
   // leaves it. A longer caption goes under its meter, and all of those start in one column: the
   // bar's where every one fits there, else the left edge.
-  const PCT = 5
+  const PCT = cells(t('{0} left', '100%')) + 1
   const MIN_BAR = 6
   const all = providers.flatMap(p => p.accounts.flatMap(a => a.meters))
-  const LABEL = Math.min(cols - PCT - 2 - MIN_BAR, Math.max(14, ...all.map(m => cells(m.label) + 1)))
+  const LABEL = Math.min(cols - PCT - 2 - MIN_BAR, Math.max(8, ...all.map(m => cells(m.label) + 1)))
   const room = cols - LABEL - PCT - 2
   const beside = all.map(m => cells(m.caption)).filter(width => width <= room - MIN_BAR)
   const barCells = Math.min(24, room - Math.max(0, ...beside))
@@ -104,6 +106,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     if (chosen && !beside) rows.push(<Box key={`n-${provider}`} width={cols}><Text color={P.dim}>{chosen}</Text></Box>)
     for (const { c, meters } of accounts) {
       const mine = acct?.session.auth_id === c.id
+      const first = snap.expected?.[provider] === c.id && view.credentials.length > 1
       const blocked = c.tier === 3 || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
@@ -112,23 +115,24 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       const out = !c.disabled && !inUse(c)
       const status = [
         c.disabled ? '' : standingText(view, c, now, locale), planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '',
-        ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, !blocked && !rest && c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
+        ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
+        ...(c.absent?.includes('5h') ? [t('No 5-hour limit')] : []),
       ].filter(Boolean)
       rows.push(
         <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
-          <Text bold color={mine ? P.accent : P.fg}>{c.label}</Text>
-          {mine ? <Text color={P.accent}>{t('this session')}</Text> : null}
+          <Text bold color={P.fg}>{c.label}</Text>
+          {mine || first ? <Text color={first ? P.green : P.fg}>{[mine && t('this session'), first && phrases(locale)('startsHere')].filter(Boolean).join(' · ')}</Text> : null}
         </Box>,
         <Box key={`s-${c.id}`} flexDirection="column">
-          {linesOf(status.length ? status : [' '], cols).map((line, n) => <Text key={`status-${n}`} color={!out && (blocked || rest) ? P.orange : P.dim}>{line}</Text>)}
+          {linesOf(status.length ? status : [' '], cols).map((line, n) => <Text key={`status-${n}`} color={P.dim}>{line}</Text>)}
         </Box>,
       )
       for (const { kind, w, m, label, caption } of meters) {
-        const tone = !m || m.stale ? P.dim : sevIn(P, m.remaining)
+        const tone = m ? P[quotaTone(m.remaining, first, m.stale || m.incomplete || m.confirming || out)] : P.dim
         const meter = [
           <Box key="label" width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>,
-          <Box key="used" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone}>{m ? `${usedPercent(m.remaining)}%${m.stale ? '~' : ''}` : '—'}</Text></Box>,
-          <Box key="bar" width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w ? 1 - w.remaining : 0, barCells, tone)}</Box>,
+          <Box key="left" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={P.track === 'subtle' && tone === P.green ? P.fg : tone}>{m ? t('{0} left', leftFigure(m.remaining)) : '—'}</Text></Box>,
+          <Box key="bar" width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w?.remaining ?? 0, barCells, tone)}</Box>,
         ]
         if (cells(caption) <= room - barCells) {
           rows.push(<Box key={`w-${c.id}-${kind}`} width={cols} alignItems="center">{meter}<Text color={P.dim}>{caption}</Text></Box>)
@@ -158,7 +162,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       const how = after ? ` · ${t('stops after step {0}', after)}` : offer === 'offered' ? ` · ${t('your choice in the band')}` : offer === 'used_up' ? ` · ${t('used up')}` : stop ? ` · ${reason[stop] ?? t('unavailable')}` : ''
       return [i === 0 ? usedUp(from) : '', `${i + 1}. ${model} (${title(provider)})${how}`]
     })),
-    [t('New sessions avoid'), t('accounts that have used over {0}% of their 5-hour quota', fmtPercent(100 - snap.config.min_five_hour_left_percent, locale))],
+    [t('New sessions avoid'), t('less than {0}% left over 5 hours', fmtPercent(snap.config.min_five_hour_left_percent, locale))],
   ]
   return { rows, items: items.map(([label, value]) => ({ label, value })) }
 }

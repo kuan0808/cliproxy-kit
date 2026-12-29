@@ -1,332 +1,164 @@
-// What the band shows, whichever surface draws it: whose quota this session runs on, how much of it
-// is left and, in the place of those figures, the one thing that matters more right now.
-import type { SnapCred, SnapWindow } from '../types'
-import { answeredSince, coldConfirmed, inUse, isFable, latestModels, moveWaits, otherAccounts, planLabel, providerOfModel, providerTitle, sameModel, switchTargets, windowOf } from './logic'
-import { fmtWait } from './wording'
-import { duration, type Locale } from './copy'
-import { clockTime, phrases, when, type Phrase, type Say } from './phrases'
-import type { Act, BandInput, Do, Facts } from './view'
+// A tile has the same reading and meaning on the terminal, in a desktop ring and when folded.
+import type { SnapCred } from '../types'
+import { duration } from './copy'
+import {
+  fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
+  restingNow,
+} from './logic'
+import { clockTime, leftFigure, modelTitle, phrases, usedFigure, when } from './phrases'
+import type { Act, BandInput, Do, Facts, Meter, Row } from './view'
 
-/** ok: go on. near: nearly gone, or something is in the way. stop: nothing goes on by itself. none: not known yet. */
-export type Level = 'ok' | 'near' | 'stop' | 'none'
-
-/** One quota (or the conversation's room): what is left of it, and when it is full again. */
-export type Gauge = { key: string; name: string; left: number; until: string; level: 'ok' | 'near' | 'gone'; room?: boolean }
-
-/** What takes the place of the figures: a sentence, what follows from it, and what can be done. */
-export type Message = { level: Level | 'ask'; title: string; detail?: string; acts: Act[]; busy?: boolean }
-
-/** A row of the list of accounts: pressed, the session moves there. */
-export type Choice = { key: string; name: string; plan: string; gauges: Gauge[]; state: string; run?: () => unknown }
-
-export type Glance = {
-  say: Say
-  locale: Locale
-  level: Level
-  /** The account's name; '' while none is known. */
-  who: string
-  /** Under it: what changed or what comes next, else the model. */
-  note: { text: string; short?: string; tone: 'plain' | 'near' | 'swap' }
-  /** The note is only the model Claude Code itself was told to run. */
-  usual: boolean
-  gauges: Gauge[]
-  message: Message | null
-  list: { title: string; choices: Choice[]; models: { provider: string; acts: Act[] }[] } | null
-  controls: Act[]
-  /** What the moment offers beside the controls: back to the model asked for, or a fresh conversation. */
-  offer: Act | null
+export type Tone = 'green' | 'yellow' | 'red' | 'dim' | 'fg'
+export type Part = { fill: number | null; tone: Tone }
+export type Tile = {
+  key: string
+  label: string
+  short?: string
+  value: string
+  tone: Tone
+  parts: Part[]
+  caption: string
+  compact?: string
 }
 
-const MIN = 60_000
-/** Below this much left, a quota is nearly gone. */
-export const NEAR = 30
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
-
-/** "Opus 5.5" for `claude-opus-5-5`; any other model by its id. */
-export function modelTitle(model: string): string {
-  const id = model.replace(/\[[^\]]*\]$/, '')
-  const m = /^(?:claude-)?(opus|sonnet|haiku|fable)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{8})?$/i.exec(id)
-  return m ? `${cap(m[1]!.toLowerCase())}${m[2] ? ` ${m[2]}${m[3] ? `.${m[3]}` : ''}` : ''}` : id
+export function quotaTone(left: number, priority: boolean, uncertain = false): Tone {
+  return uncertain || left <= 0 ? 'dim' : left < 30 ? 'yellow' : priority ? 'green' : 'fg'
 }
 
-/** An account's plan as its maker writes it: "Pro", "Max 5x". */
-export const planTitle = (provider: string, plan?: string) => cap(planLabel(provider, plan))
-
-/** What stays when room runs short: the quotas, and the conversation's gauge only once it warns. */
-export const kept = (gauges: Gauge[]): Gauge[] => gauges.filter(x => !x.room || x.level === 'near')
-
-/** Show a positive fraction below one percent as "<1%". */
-export const leftFigure = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.max(0, Math.min(100, Math.floor(left + 1e-7)))}%`)
-
-function nameOf(kind: string, say: Say): string {
-  const [span = kind, ...rest] = kind.split('#')[0]!.split(/[_@]/)
-  if (rest.length) return rest.map(cap).join(' ')
-  const days = /^(\d+)d$/.exec(span)
-  return span === '5h' ? say('five') : span === '7d' ? say('week') : days ? say('days', days[1]!) : span
+export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale'>) {
+  const { t, locale } = f
+  const at = Date.parse(m.resetAt ?? '')
+  const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
+  const reset = at > now ? phrases(locale)('resets', when(at, now, locale))
+    : m.resetUnknown ? t('reset unknown') : ''
+  return [m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '', m.incomplete ? t('incomplete') : '', pending, reset].filter(Boolean).join(' · ')
 }
 
-const gaugeOf = (kind: string, left: number, resetAt: string | undefined, now: number, locale: Locale): Gauge => {
-  const at = Date.parse(resetAt ?? '')
-  return {
-    key: kind, name: nameOf(kind, phrases(locale)), left, until: at > now ? when(at, now, locale) : '',
-    level: left <= 0 ? 'gone' : left < NEAR ? 'near' : 'ok',
-  }
+/** An account recovering is not a routing decision. Require a time for every spent applicable limit. */
+export function recoveryAt(c: SnapCred, model: string, now: number) {
+  if (c.disabled || !inUse(c) || c.incomplete || c.stale_coverage) return 0
+  const family = model.match(/opus|sonnet|fable/i)?.[0]?.toLowerCase()
+  const stops = c.windows.filter(w => w.remaining <= 0 && (
+    w.kind === '5h' || w.kind === '7d' || w.kind === c.limiting_window ||
+    !!family && (w.kind === '7d_' + family || w.kind === '7d@' + family)
+  ))
+  if (stops.some(w => w.stale || w.confirming || (w.coverage && w.coverage !== 'measured') || !(Date.parse(w.reset_at ?? '') > now))) return 0
+  const reset = Math.max(Date.parse(c.back_at ?? '') || 0, ...stops.map(w => Date.parse(w.reset_at!)))
+  if (c.unavailable && !reset) return 0
+  const time = Math.max(reset, Date.parse(c.rest?.until ?? '') || 0)
+  return time > now ? time : 0
 }
 
-/** The quotas of an account that can stop `model`: the 5-hour, the week, a week of the model's own, and any other that is the tightest. */
-function windowsFor(c: SnapCred, model: string): SnapWindow[] {
-  const own = /opus/i.test(model) ? '7d_opus' : /sonnet/i.test(model) ? '7d_sonnet' : isFable(model) ? '7d_fable' : ''
-  const plain = ['5h', '7d']
-  const kinds = [...plain, ...(own ? [own] : [])]
-  const tight = c.limiting_window && !c.limiting_window.includes('_') && !c.limiting_window.includes('@') && !kinds.includes(c.limiting_window) ? [c.limiting_window] : []
-  return [...tight, ...kinds].map(k => windowOf(c, k)).filter((w): w is SnapWindow => Boolean(w))
-}
-
-/** Every quota of an account, the 5-hour and the week first, for a list with room for all of them. */
-export function gaugesOf(c: SnapCred, now: number, locale: Locale): Gauge[] {
-  const rank = (kind: string) => (kind === '5h' ? 0 : kind === '7d' ? 1 : 2)
-  return [...c.windows].sort((a, b) => rank(a.kind) - rank(b.kind)).map(w => gaugeOf(w.kind, w.remaining * 100, w.reset_at, now, locale))
-}
-
-/** When an account that cannot work now can again; 0 for not known. */
-export function backAt(c: SnapCred, model: string, now: number): number {
-  const spent = windowsFor(c, model).filter(w => w.remaining <= 0).map(w => Date.parse(w.reset_at ?? '') || 0)
-  const at = Math.max(Date.parse(c.back_at ?? '') || 0, Date.parse(c.rest?.until ?? '') || 0, Date.parse(c.use_until ?? '') || 0, ...spent)
-  return at > now ? at : 0
-}
-
-/** The one word for an account that cannot take the session, and when it is back. */
-export function stateOf(c: SnapCred, model: string, now: number, locale: Locale): string {
-  const say = phrases(locale)
-  const at = backAt(c, model, now)
-  const back = (withTime: Phrase, without: Phrase) => (at ? say(withTime, clockTime(at, now, locale)) : say(without))
-  if (c.use === 'new') return say('stNew')
-  if (c.disabled || !inUse(c)) return back('offBack', 'stOff')
-  if (c.rest && Date.parse(c.rest.until) > now) return back('pausedBack', 'stPaused')
-  return back('usedUpBack', 'stUsedUp')
-}
-
-export function glance(i: BandInput, f: Facts, act: Do): Glance {
-  const { snap, now, sess, ui, settings, working, bandError } = i
-  const locale: Locale = sess.clientLocale ?? 'en'
-  const say = phrases(locale)
-  const { acct } = f
-  const session = acct?.session
-  const expected = snap?.expected?.[acct?.provider ?? providerOfModel(sess.model)]
-  const view = acct?.view ?? snap?.providers[providerOfModel(sess.model)]
-  const cred = acct?.cred ?? view?.credentials.find(c => c.id === expected)
-  const model = f.model || sess.model
-  const plain = cred ? windowsFor(cred, model) : []
-
-  // -- the figures --
-  const gauges: Gauge[] = cred
-    ? plain.map(w => gaugeOf(w.kind, w.remaining * 100, w.reset_at, now, locale))
-    : sess.proxied ? [] : sess.rateLimits.flatMap(r => {
-      const kind = r.kind === 'five_hour' ? '5h' : r.kind === 'seven_day' ? '7d' : ''
-      return kind ? [gaugeOf(kind, 100 - r.percentUsed, r.resetsAt, now, locale)] : []
-    })
-  // A window on its own can read as time left. Name the unit on the band,
-  // including accounts that have only a weekly limit.
-  for (const gauge of gauges) {
-    if (gauge.key === '5h' || gauge.key === '7d') gauge.name = say(gauge.key === '5h' ? 'fiveQuota' : 'weekQuota')
-  }
-  const near = gauges.filter(g => g.level === 'near')
-  // Before the first reply the conversation is empty, which keeps the gauge's place from the start.
-  if (f.ctx || gauges.length) {
-    const free = f.ctx?.left ?? 100
-    const full = settings.handoffAt > 0 && 100 - free >= settings.handoffAt
-    gauges.push({ key: 'context', name: say('context'), left: free, until: '', level: full ? 'near' : 'ok', room: true })
-  }
-
-  // -- the message in their place --
-  const cancel: Act = { key: 'no', label: say('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null }) }
-  const message = messageOf(i, f, act, say, locale, cred, cancel)
-
-  // -- the list --
-  const list = ui.confirm === 'switch' && acct && !bandError ? listOf(i, f, act, say, locale) : null
-
-  // -- under the name --
-  const label = (id: string | undefined) => view?.credentials.find(c => c.id === id)?.label
-  let note: Glance['note'] = { text: modelTitle(model), tone: 'plain' }
-  let usual = true
-  const put = (text: string, tone: Glance['note']['tone'] = 'plain') => { note = { text, tone }; usual = false }
-  const sw = session?.last_switch
-  const read = Math.max(0, ...(cred?.windows ?? []).map(w => Date.parse(w.observed_at) || 0))
-  if (f.route) put(f.route, 'swap')
-  else if (session?.switch_imminent && label(session.next_auth_id)) put(say('goesTo', label(session.next_auth_id)!))
-  // The proxy ranks takeover candidates. A manual switch target or an earlier reset
-  // alone says nothing about which account or provider would answer.
-  else if (near.length && session?.takeover && label(session.takeover)) {
-    const next = label(session.takeover)!
-    put(say('nextIs', next))
-    note.short = say('takeover', next)
-  } else if (sw && sw.kind !== 'user' && now - Date.parse(sw.at) < 15 * MIN) {
-    put(say(CAME[sw.kind ?? ''] ?? 'cameFailed', label(sw.from) ?? sw.from))
-  } else if (read && now - read > 15 * MIN) put(say('oldData', duration(fmtWait(Math.floor((now - read) / MIN) * MIN), locale)))
-
-  // -- the controls --
-  const closing = Boolean(list)
-  // A question stands alone: its answers are the only controls.
-  const asked = Boolean(message?.acts.length)
-  const controls: Act[] = asked ? [] : closing ? [{ key: 'no', label: say('close'), run: cancel.run }] : [
-    f.controls.switch?.key === 'switch' ? { key: 'switch', label: say('switch'), run: f.controls.switch.run } : null,
-    f.controls.quota ? { key: 'quota', label: say('quota'), run: act.quota } : null,
-  ].filter((a): a is Act & { run: () => unknown } => Boolean(a))
-  const from = session?.route?.from || session?.requested_model || ''
-  const full = gauges.some(g => g.room && g.level === 'near')
-  const offer: Act | null = closing || message ? null
-    : f.controls.unroute ? { key: 'unroute', label: say('back', modelTitle(from) || providerTitle('claude')), run: f.controls.unroute.run }
-    : full && !working && !ui.busy ? { key: 'fresh', label: say('fresh'), run: () => act.ui({ confirm: 'handoff' }) } : null
-
-  const who = cred?.label ?? (sess.proxied ? '' : 'claude.ai')
-  const level: Level = message && message.level !== 'ask' && message.level !== 'ok' ? message.level
-    : message?.level === 'ask' && session?.fallback?.status === 'pending' && !ui.confirm ? 'stop'
-    : near.length || full ? 'near' : who ? 'ok' : 'none'
-  return { say, locale, level, who, note, usual, gauges, message: list ? null : message, list, controls, offer }
-}
-
-/** The control the keyboard lands on when the band changes: the likeliest answer, never one that clears the conversation. */
-export function firstControl(g: Glance): string {
-  if (g.list) return g.list.choices.find(c => c.run)?.key ?? g.list.models.flatMap(m => m.acts).find(a => a.run)?.key ?? 'no'
-  const acts = g.message?.acts ?? []
-  if (acts.some(a => a.key === 'keep')) return 'keep'
-  if (acts.some(a => a.key === 'yes-handoff' || a.key === 'yes-move')) return 'no'
-  return acts.find(a => a.main)?.key ?? acts.at(-1)?.key ?? g.controls[0]?.key ?? ''
-}
-
-/** Why the session came to its account, by the kind of its move. */
-const CAME: Record<string, Phrase> = {
-  quota: 'cameUsedUp', idle: 'cameIdle', choice: 'cameOff', gone: 'cameGone', 'sign-in': 'cameSignedOut', model: 'cameModel', '': 'came',
-}
-
-const FAILURE: Record<string, Phrase> = { connection: 'lost', timeout: 'slow', hang: 'slow', overloaded: 'busy', rate: 'refused' }
-
-/** The one thing to know or decide now, the most urgent first; null while the figures say it all. */
-function messageOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale, cred: SnapCred | undefined, cancel: Act): Message | null {
-  const { snap, now, sess, ui, live, working, bandError, cache } = i
-  const { acct } = f
-  const session = acct?.session
-  const wait = (ms: number) => duration(fmtWait(ms), locale)
-  const label = (id: string | undefined) => acct?.view.credentials.find(c => c.id === id)?.label
-  const fresh: Act = { key: 'fresh', label: say('fresh'), run: () => act.ui({ confirm: 'handoff' }) }
-
-  const original = modelTitle(session?.route?.from || session?.requested_model || f.model)
-  const disclosure = say('askRisk', say('back', original))
-
-  // What the reader opened.
-  if (ui.confirm === 'handoff') return { level: 'ask', title: say('freshAsk'), detail: say('freshHow'), acts: [{ key: 'yes-handoff', label: say('freshDo'), main: true, run: () => act.handoff({}) }, cancel] }
-  if (ui.confirm === 'move' && ui.move && acct && !bandError) {
-    const move = ui.move
-    const to = move.action === 'switch' ? label(move.fields.auth_id) ?? '' : modelTitle(move.fields.model ?? session?.route?.from ?? session?.requested_model ?? '')
-    if (move.action === 'route' && move.fields.provider === 'codex') {
-      const handoff: Act = { key: 'handoff-move', label: say('fresh'), run: () => act.handoff({ move }) }
-      return { level: 'ask', title: say('moveAsk', to), detail: disclosure, acts: [
-        cancel, { key: 'yes-move', label: say('useIt', to), run: () => act.send(move) },
-        ...(f.confirmCold ? [handoff] : []),
-      ] }
-    }
-    return { level: 'ask', title: say('moveAsk', to), detail: say('moveCost'), acts: [
-      { key: 'yes-move', label: say('moveDo'), main: true, run: () => act.send(move) },
-      { key: 'handoff-move', label: say('fresh'), run: () => act.handoff({ move }) }, cancel] }
-  }
-  // What it did.
-  if (ui.notice && (ui.busy || ui.pending.length)) return { level: 'ok', title: ui.notice, acts: [], busy: true }
-  if (ui.notice && ui.noticeIsError) return { level: 'near', title: ui.notice, acts: [{ key: 'dismiss', label: say('ok'), run: () => act.ui({ notice: '' }) }] }
-
-  if (bandError) {
-    const status = bandError.kind === 'status' ? bandError.status : 0
-    if (status === 404) return { level: 'stop', title: say('missing'), detail: say('missingDo'), acts: [] }
-    if (status === 401 || status === 403) return bandError.hadData
-      ? { level: 'stop', title: say('keyRefused'), detail: say('keyDo'), acts: [] } : { level: 'none', title: say('unread'), acts: [] }
-    return bandError.kind === 'body' ? { level: 'none', title: say('reading'), acts: [] } : { level: 'stop', title: say('offline'), detail: say('offlineDo'), acts: [] }
-  }
-
-  // The running step has a problem.
-  const step = live.step
-  if (step && acct && session) {
-    const r = session.retry
-    const next = label(session.takeover)
-    if (r?.try_started_at && !answeredSince(step, r.first_failure_at, live.skew)) {
-      const free = switchTargets(acct.view, r.account, session.blocked).length
-      return { level: 'near', title: say('retrying', label(r.account) ?? '', say(FAILURE[r.cause.kind ?? ''] ?? 'failed'), wait(now - Date.parse(r.try_started_at) - live.skew)),
-        detail: next ? say('thenNext', next) : free ? undefined : say('thenNone'), acts: [] }
-    }
-    if (!r && step.contentAt === 0 && now - step.startedAt >= 30_000) return { level: 'near', title: say('silent', wait(now - step.startedAt)), detail: say('silentThen'), acts: [] }
-  }
-
-  // Nothing left to run on.
-  const stop = snap?.stop && sameModel(snap.stop.model, f.model) ? snap.stop : undefined
-  const at = Date.parse(stop?.retry_at ?? '')
-  const time = at > now ? clockTime(at, now, locale) : ''
-  const name = modelTitle(f.model)
-  const q = session?.fallback
-  if (q?.status === 'pending' && f.offerActs) {
-    const [use, keep] = f.offerActs
-    const stopped = time ? say('usedUpUntil', name, time) : say('usedUp', name)
-    return {
-      level: 'ask',
-      title: [stopped, say('resend')].join(locale.startsWith('zh') ? '' : ' '),
-      detail: disclosure,
-      acts: [
-        { ...keep!, label: say('keep', name), main: true },
-        { ...use!, label: say('useIt', q.model), main: false },
-      ],
-    }
-  }
-  if (stop) {
-    const view = snap!.providers[stop.provider ?? '']
-    const who = view?.credentials.find(c => c.id === stop.account)?.label ?? ''
-    const until = (withTime: Phrase, without: Phrase) => (time ? say(withTime, time) : say(without))
-    const off = view?.credentials.filter(c => !inUse(c) && !c.disabled).length ?? 0
-    const chosen = stop.qualified && off > 0
-    switch (stop.code) {
-      case 'used_up': case 'retry_unknown': return chosen
-        ? { level: 'stop', title: until('chosenUsedUpUntil', 'chosenUsedUp'), detail: say('othersOff', off), acts: [] }
-        : { level: 'stop', title: time ? say('usedUpUntil', name, time) : say('usedUp', name), detail: say('sendThen'), acts: [] }
-      case 'all_resting': case 'cooling': return { level: 'stop', title: until('paused', 'noneReady'), detail: say('sendThen'), acts: [] }
-      case 'rate_limited': return { level: 'stop', title: until('limited', 'noneReady'), detail: say('sendThen'), acts: [] }
-      case 'signed_out': return { level: 'stop', title: say('signedOut', who || providerTitle(stop.provider ?? '')), detail: say('signIn'), acts: [] }
-      case 'accounts_off': return { level: 'stop', title: say('allOff'), detail: say('turnOn'), acts: [] }
-      case 'unserved': return { level: 'stop', title: say('noModel', name), detail: say('pickModel'), acts: [] }
-      default: return { level: 'stop', title: until('noneReadyUntil', 'noneReady'), detail: say('sendThen'), acts: [] }
-    }
-  }
-
-  // The next message costs more than it looks.
-  const cold = f.cache.cold
-  if (cold && (!working || moveWaits(cold, acct, live)) && cold.tokens >= 20_000 && !coldConfirmed(cold, ui.coldDismissed)) {
-    const title = cold.reason === 'expired' ? say('coldIdle', cache.ttlMs >= 60 * MIN ? say('hour') : say('minutes', Math.round(cache.ttlMs / MIN)))
-      : say(cold.reason === 'model' ? 'coldModel' : 'coldMoved')
-    return { level: 'ok', title, acts: working || ui.busy ? [] : [fresh, { key: 'cold-ok', label: say('ok'), run: () => act.ui({ coldDismissed: cold.key }) }] }
-  }
-  if (!cred && sess.proxied) return { level: 'none', title: say('unread'), acts: [] }
-  return null
-}
-
-/** The accounts and models this session can move to, with what stops the others. */
-function listOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale): Glance['list'] {
-  const { now, models } = i
-  const acct = f.acct!
-  const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(c => c.id))
-  const choices = otherAccounts(acct.view, acct.session.auth_id).filter(c => !c.disabled).map((c): Choice => {
-    const can = ready.has(c.id)
-    return {
-      key: `to-${c.id}`, name: c.label, plan: planTitle(acct.provider, c.plan),
-      gauges: can ? windowsFor(c, f.model).map(w => gaugeOf(w.kind, w.remaining * 100, w.reset_at, now, locale)) : [],
-      state: can ? (c.windows.length ? '' : say('noReading')) : stateOf(c, f.model, now, locale),
-      run: can ? () => f.pick({ action: 'switch', fields: { auth_id: c.id }, text: say('moveAsk', c.label).replace(/[?？]$/, '') }) : undefined,
-    }
-  }).sort((a, b) => Number(Boolean(b.run)) - Number(Boolean(a.run)))
-  const others = f.providers.map(provider => ({
-    provider: providerTitle(provider),
-    acts: latestModels(models, provider).map((m): Act => f.route === m
-      ? { key: `model-${m}`, label: `${m} (${say('runningNow')})` }
-      : { key: `model-${m}`, label: m, run: () => f.pick({ action: 'route', fields: { provider, model: m }, text: say('moveAsk', m).replace(/[?？]$/, '') }) }),
+/** Count points of independent weekly limits. Neither an average nor a claim of interchangeable tokens. */
+function poolTile(i: BandInput, f: Facts): Tile {
+  const { t, locale, acct, pool } = f
+  const s = acct?.session
+  const provider = acct?.provider ?? providerOfModel(i.sess.model)
+  const view = acct?.view ?? i.snap?.providers[provider]
+  const first = i.snap?.expected?.[provider]
+  const current = s?.auth_id || first || ''
+  const seats = view ? otherAccounts(view, '').filter(c => !c.disabled && inUse(c)) : []
+  const weekly = seats.filter(c => !c.absent?.includes('7d'))
+  const parts: Part[] = (pool?.parts ?? []).map((left, n) => ({
+    fill: left === null ? null : left / 100,
+    tone: quotaTone(left ?? 0, weekly[n]?.id === first, pool?.stale),
   }))
-  if (f.controls.unroute) {
-    const from = acct.session.route?.from || acct.session.requested_model || ''
-    others.unshift({ provider: providerTitle(providerOfModel(from)), acts: [{ key: 'unroute', label: modelTitle(from), run: f.controls.unroute.run }] })
+  const known = parts.length > 0 && parts.every(p => p.fill !== null) && !weekly.some(c => c.incomplete)
+  const sum = (pool?.parts ?? []).reduce<number>((n, left) => n + (left ?? 0), 0)
+  const total = sum > 0 && sum < 1 ? '<1%' : Math.floor(sum + 1e-7) + '%'
+  const value = known ? phrases(locale)('left', total + ' / ' + parts.length * 100 + '%')
+    : parts.length ? t('incomplete') : t('No reading yet')
+  const others = view ? otherAccounts(view, current).filter(c => !c.disabled && inUse(c)) : []
+  const id = s?.switch_imminent ? s.next_auth_id : s?.takeover
+  const next = view?.credentials.find(c => c.id === id)
+  const back = others.map(c => ({ c, at: recoveryAt(c, f.model, i.now) }))
+    .filter(x => x.at).sort((a, b) => a.at - b.at)[0]
+  const caption = i.bandError ? t('stale')
+    : next ? t('{0} can take over', next.label)
+    : pool?.stale ? t('stale')
+    : pool?.limited ? pool.caption
+    : !others.length ? t('Single account')
+    : back && others.every(c => c.unavailable || c.tier >= 3 || restingNow(c, i.now) || s?.blocked?.includes(c.id))
+      ? t('{0} back {1}', back.c.label, clockTime(back.at, i.now, locale))
+      : t('No confirmed successor')
+  return {
+    key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts, caption,
+    tone: known && !pool?.stale ? 'fg' : 'dim',
   }
-  return { title: choices.length ? say('accounts', providerTitle(acct.provider)) : say('listAsk'), choices, models: others }
+}
+
+export function modelLine(f: Facts, short = false) {
+  const name = modelTitle(f.model)
+  const long = !short && f.modelName.endsWith(' 1M') ? ' 1M' : ''
+  return [name + long, f.effort].filter(Boolean).join(' · ')
+}
+
+export function tiles(i: BandInput, f: Facts): Tile[] {
+  const { locale, t, ctx, cache: c } = f
+  const say = phrases(locale)
+  const provider = f.acct?.provider ?? providerOfModel(i.sess.model)
+  const priority = !f.proxied || (!!i.snap?.expected?.[provider] && (!f.acct?.cred || f.acct.cred.id === i.snap.expected[provider]))
+  const result = f.quota.map((q): Tile => {
+    const m = q.meter
+    const tone = m ? quotaTone(m.remaining, priority, m.stale || m.incomplete || m.confirming) : 'dim'
+    return {
+      key: q.key, label: m?.label ?? q.label, value: m ? say('left', leftFigure(m.remaining)) : '—',
+      tone, parts: [{ fill: m ? m.remaining / 100 : null, tone }],
+      caption: m ? resetCaption(m, i.now, f) : q.missing,
+      compact: m && !m.stale && !m.incomplete && !m.confirming && m.reset && locale === 'en'
+        ? t('resets in {0}', m.reset) : undefined,
+    }
+  })
+  const contextTone: Tone = !ctx ? 'dim' : ctx.left <= 0 ? 'red' : ctx.left < 30 ? 'yellow' : 'green'
+  result.push({
+    key: 'ctx', label: t('Context'), value: ctx ? usedFigure(ctx.left, t) : '—',
+    tone: contextTone, parts: [{ fill: ctx ? 1 - ctx.left / 100 : null, tone: contextTone }],
+    caption: modelLine(f), compact: modelLine(f, true),
+  })
+  const hit = f.isCodex && !c.cold
+  const cold = c.state === 'cold'
+  const tone: Tone = hit ? c.rate == null ? 'dim' : 'fg'
+    : cold ? 'red' : c.state === 'expiring' ? 'yellow' : c.state === 'warm' ? 'green' : 'dim'
+  const ttl = duration(fmtDuration(c.leftMs), locale)
+  result.push({
+    key: 'cache', label: t(hit ? 'Cache hit' : 'Cache'),
+    value: hit ? c.rate == null ? t('waiting') : Math.round(c.rate * 100) + '%'
+      : cold ? c.cost ? t('rewrites {0}', fmtTokens(c.tokens, locale)) : t('cold') : t(c.state === 'unknown' ? 'waiting' : c.state),
+    tone, parts: [{ fill: hit ? c.rate : c.state === 'unknown' ? null : c.frac, tone }],
+    compact: !hit && cold && c.cost ? t('API estimate {0}', fmtUsd(c.cost.cold, locale)).replace(' $', '$') : undefined,
+    caption: hit ? t('last request') : cold
+      ? c.cost ? t('API estimate {0}', fmtUsd(c.cost.cold, locale)) : t('{0} tokens', fmtTokens(c.tokens, locale))
+      : c.state === 'unknown' ? t('after the first reply') : t('expires in {0}', ttl),
+  })
+  if (f.proxied && f.pool) result.push(poolTile(i, f))
+  return result
+}
+
+export function controls(i: BandInput, f: Facts, act: Do, folded: boolean, desktop: boolean, short = false): Act[] {
+  const { ui } = i
+  const { t, locale } = f
+  const say = phrases(locale)
+  const toggle: Act = {
+    key: folded ? 'view-cards' : 'view-line',
+    label: t(desktop ? folded ? 'expand' : 'collapse' : folded ? 'more' : 'less'),
+    run: () => act.ui({ viewOverride: folded ? 'cards' : 'line', viewPhase: i.working ? 'working' : 'idle', viewTurn: ui.turns }),
+  }
+  const { unroute, switch: swap, quota } = f.controls
+  const actions: Act[] = []
+  if (unroute && !i.ui.confirm) actions.push(unroute)
+  if (swap && !i.ui.confirm) {
+    const label = swap.label === t('change model') ? swap.label : short ? t('Switch') : say('switch')
+    actions.push(swap.key === 'switch' ? { ...swap, label } : swap)
+  }
+  if (quota) actions.push(quota.key === 'quota' ? { ...quota, label: short ? t('quota') : say('quota') } : quota)
+  if (!f.empty) actions.push(toggle)
+  return actions
+}
+
+export function firstControl(f: Facts) {
+  const rows = [f.top, f.under].filter((r): r is Row => !!r)
+  const question = rows.find(r => r.tone === 'ask')
+  if (question) return question.acts.find(a => a.run && (a.key === 'keep' || a.key === 'no'))?.key
+    ?? question.acts.find(a => a.run && a.key.startsWith('to-'))?.key ?? question.close?.key ?? question.acts.find(a => a.run)?.key
+  return f.controls.switch?.key ?? f.controls.quota?.key
 }
