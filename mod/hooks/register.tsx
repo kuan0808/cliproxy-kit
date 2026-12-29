@@ -8,7 +8,8 @@ import { TITLE_FIELD, windowsTranscript } from './windowsTranscript'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
-import { desktopBand, lengthBar } from './desktop'
+import { lengthBar } from './desktop'
+import { desktopGlance } from './band-desktop'
 import { translate, type Translate } from './copy'
 import { clientLocale, sendingText } from './extra'
 import {
@@ -18,23 +19,23 @@ import {
   bandErrorText,
   cacheTtlMs,
   isAnthropicHost,
-  lacksFiveHour,
   movedKey,
   parseModels,
   readBand,
   repoOf,
   routeFor,
-  sessionAccount,
   settingsOf,
   settlePending,
   stepAfter,
   stepClock,
   type Settings,
 } from './logic'
-import { accountsPart, quotaPane } from './pane'
-import { cellBar, terminalBand } from './terminal'
-import { bandFacts, settingsRows, type BandInput, type Do, type Handoff, type SettingRow } from './view'
-import { awaitsFirstRequest, W } from './wording'
+import { quotaPane } from './quota-pane'
+import { cellBar } from './terminal'
+import { terminalGlance } from './band-terminal'
+import { firstControl, glance } from './glance'
+import { bandFacts, type BandInput, type Do, type Handoff } from './view'
+import { W } from './wording'
 
 const PANE = 'quota'
 
@@ -828,16 +829,29 @@ async function giveBack($: $T, held: string | undefined): Promise<void> {
 
 // ---- hooks ----
 
+/** The band's own site, by which its focus ring is moved; '' until it is first drawn. */
+let bandSite = ''
+
 /** What the band's controls do. */
 function actsOf($: $T): Do {
   const current = currentConversation()
-  return {
-    ui: patch => current() && setUi($, patch),
+  const act: Do = {
+    // What a control opens takes the ring of whoever has the keyboard in the band: left alone it
+    // would stand on whatever comes to lie in the pressed control's place.
+    ui: async patch => {
+      if (!current()) return
+      await setUi($, patch)
+      if (patch.confirm === undefined || !bandSite) return
+      const input = await bandInput($, working)
+      const key = firstControl(glance(input, bandFacts(input, act), act))
+      if (key) await $.ui.focus({ requestId: bandSite, key }).catch(() => undefined)
+    },
     send: move => current() && sendCommand($, move),
     handoff: then => current() && handoffNow($, then),
     quota: () => current() && $.ui.open({ id: PANE, title: translate(seen.sess.clientLocale)('Accounts and quota') }),
     settings: () => current() && $.ui.open({ id: PANE, title: translate(seen.sess.clientLocale)('quota-band settings') }),
   }
+  return act
 }
 
 const CONFIRMS: readonly UiState['confirm'][] = ['handoff', 'switch', 'move']
@@ -1052,13 +1066,20 @@ export const register: Register = (on, options) => {
     const below = await next(e)
     const beneath = below.type !== 'engine' || othersDraw
     working = e.props.isWorking
+    bandSite = e.requestId
     const act = actsOf($)
     const input = await bandInput($, working)
     const f = bandFacts(input, act)
     const els = $.ui.resolve(e)
     const site = { bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows, working, beneath }
-    if (e.surface === 'desktop' && 'Svg' in els) return desktopBand(els, input, f, act, site, below)
-    return terminalBand(els, input, f, act, site, below)
+    const g = glance(input, f, act)
+    // What lies beneath goes outside the band's own column, so its gap never sets the band off centre.
+    return (
+      <els.Box flexDirection="column">
+        {e.surface === 'desktop' && 'Svg' in els ? desktopGlance(els, g, site.bodyColumns) : terminalGlance(els, g, site.bodyColumns)}
+        {below}
+      </els.Box>
+    )
   })
 
   // The band's arrangement, once every plugin's row has settled (Claude Code 2.1.323 and later;
@@ -1077,23 +1098,10 @@ export const register: Register = (on, options) => {
   // set to, the band's own settings always.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const els = $.ui.resolve(e)
-    const P = e.surface === 'desktop' ? DESK : C
-    const { Text } = els
-    const [snap, bandError, now0, sess] = await Promise.all([read($, snapA), read($, bandErrorA), read($, nowA), read($, sessA)])
-    const now = now0 || Date.now()
-    const bar = e.surface === 'desktop' && 'Svg' in els ? lengthBar(els) : cellBar(els)
-    const t = translate(sess.clientLocale)
-    const band = settingsRows(settings, sess.clientLocale)
-    if (!sess.proxied || !snap) {
-      const why = !sess.proxied
-        ? <Text key="why" color={P.dim}>{[t('direct login'), lacksFiveHour(sess.rateLimits) ? t('No 5-hour limit') : ''].filter(Boolean).join(' · ')}</Text>
-        : bandError
-          ? <Text key="why" color={awaitsFirstRequest(bandError) ? P.dim : P.orange}>{bandErrorText(bandError, t)}</Text>
-          : <Text key="why" color={P.dim}>{t('Waiting for a fresh reading')}</Text>
-      return quotaPane(els, P, [why], band, e.props.bodyColumns, bar)
-    }
-    const accounts = accountsPart(els, P, snap, sessionAccount(snap, sess.id), now, e.props.bodyColumns, bar, sess.clientLocale, !!bandError)
-    const items: SettingRow[] = [...accounts.items, ...band]
-    return quotaPane(els, P, accounts.rows, items, e.props.bodyColumns, bar)
+    const act = actsOf($)
+    const input = await bandInput($, working)
+    const f = bandFacts(input, act)
+    const desk = e.surface === 'desktop' && 'Svg' in els
+    return quotaPane(els, desk ? DESK : C, input, f, glance(input, f, act), e.props.bodyColumns, desk ? lengthBar(els) : cellBar(els))
   })
 }

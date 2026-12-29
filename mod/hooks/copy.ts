@@ -206,6 +206,25 @@ export function linesOf(parts: string[], room: number): string[] {
 /** `text` on one line of `room` cells, else broken after its Chinese commas: Chinese would wrap inside a word. */
 export const clausesOf = (text: string, room: number) => cells(text) <= room ? [text] : text.split(/(?<=，)/)
 
+/** `text` in lines of `room` cells: broken after a clause where one fits, else between words or Chinese characters, never before a closing mark. */
+export function wrapped(text: string, room: number): string[] {
+  const lines: string[] = []
+  let line = ''
+  const put = (piece: string) => {
+    if (cells((line + piece).trimEnd()) <= room) line += piece
+    else {
+      if (line.trim()) lines.push(line.trimEnd())
+      line = piece.trimStart()
+    }
+  }
+  for (const clause of text.split(/(?<=[，。？：；])|(?<=[.?!:;,] )/)) {
+    if (cells(clause.trimEnd()) <= room) put(clause)
+    else for (const word of clause.split(/(?<= )|(?<=[\u3040-\u9fff])(?=[\u3040-\u9fff])|(?<=[\u3040-\u9fff])(?=[A-Za-z0-9])/)) put(word)
+  }
+  if (line.trim()) lines.push(line.trimEnd())
+  return lines
+}
+
 /** A time as a language writes it. Each number keeps its unit on its line, except in a name, which every surface writes alike. */
 export function duration(value: string, locale: Locale = 'en', gap = '\u00a0') {
   if (locale === 'en') return value

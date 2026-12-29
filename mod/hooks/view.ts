@@ -171,6 +171,12 @@ export type Facts = {
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
   extra?: Row | null
+  /** Sends a move, or asks first where it would make the next message re-read a long conversation. */
+  pick: (move: Move) => void
+  /** The other providers this session can be routed to. */
+  providers: string[]
+  /** Use or keep, while a replacement is on offer. */
+  offerActs?: Act[]
   /** The rows above the band: the one thing to know first, and under it what the reader has under way. */
   top: Row | null
   under: Row | null
@@ -386,11 +392,15 @@ export function bandFacts(i: BandInput, act: Do): Facts {
       quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
     extra: extraRow(i, act, acct, model),
+    pick,
+    providers: switchProviders,
+    offerActs: undefined,
     top: null,
     under: null,
   }
   const [top = null, under = null] = rowsAbove(i, facts, act, notice, { pick, unroute, switchProviders, original })
-  return { ...facts, top, under }
+  const offer = !bandError && acct ? offerRow(i, act, acct.session, model) : null
+  return { ...facts, top, under, offerActs: offer?.tone === 'ask' ? offer.acts : undefined }
 }
 
 type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; original: string }
