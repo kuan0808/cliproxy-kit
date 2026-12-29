@@ -14,26 +14,31 @@ type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
 export const SIGN: Record<Level | 'ask', string> = { ok: '●', near: '▲', stop: '■', none: '○', ask: '?' }
 const signColor = (level: Level | 'ask') => level === 'near' ? C.yellow : level === 'stop' ? C.red : level === 'none' ? C.dim : level === 'ask' ? C.aqua : C.fg
 
-/** "25% left"; the bare figure where there is no room for the word at each. */
-const figure = (g: Gauge, g0: Glance, said: boolean) => (said ? g0.say('left', leftFigure(g.left)) : leftFigure(g.left))
-const widthOf = (parts: string[]) => parts.reduce((n, p) => n + cells(p), 0)
+const figure = (x: Gauge, g: Glance) => g.say('left', leftFigure(x.left))
+
+/** Eighth-cell resolution. Empty cells are outlines, never a second solid colour. */
+export function remainingBar(els: Els) {
+  const { Text } = els
+  return (fraction: number, width: number, color: string) => {
+    const eighths = Math.round(Math.min(1, Math.max(0, fraction)) * width * 8)
+    const fill = '█'.repeat(Math.floor(eighths / 8)) + ' ▏▎▍▌▋▊▉'[eighths % 8]!.trim()
+    return <Text key="bar"><Text color={color}>{fill}</Text><Text color={C.track}>{'┈'.repeat(width - fill.length)}</Text></Text>
+  }
+}
 
 export function terminalGlance(els: Els, g: Glance, columns: number): RenderElement {
   // One column of air before the engine's own [-] at the top right.
   const width = Math.max(20, columns - 1)
-  return LOOK === 'gauges' && width >= 62 ? gaugesBand(els, g, width) : lineBand(els, g, width)
+  return LOOK === 'gauges' ? gaugesBand(els, g, width) : lineBand(els, g, width)
 }
 
 function kit(els: Els, g: Glance) {
   const { Box, Text, Button } = els
   const dim = (text: string, key?: string) => <Text key={key} color={C.dim}>{text}</Text>
   const fill = (x: Gauge) => (x.level === 'near' ? C.yellow : x.level === 'gone' ? C.dim : x.room ? C.dim : C.fg)
-  /** What is left of it, long and visible; what is gone is track. */
-  const bar = (x: Gauge, n: number) => {
-    const full = x.left <= 0 ? 0 : Math.max(1, Math.min(n, Math.round((x.left / 100) * n)))
-    return <Text key="bar"><Text color={fill(x)}>{'━'.repeat(full)}</Text><Text color={C.track}>{'━'.repeat(n - full)}</Text></Text>
-  }
-  const value = (x: Gauge, first: boolean) => <Text key="value" bold color={x.level === 'near' ? C.yellow : x.level === 'gone' ? C.dim : C.fg}>{figure(x, g, first)}</Text>
+  const meter = remainingBar(els)
+  const bar = (x: Gauge, n: number) => meter(x.left / 100, n, fill(x))
+  const value = (x: Gauge) => <Text key="value" bold color={x.level === 'near' ? C.yellow : x.level === 'gone' ? C.dim : C.fg} backgroundColor={x.level === 'near' && g.list ? C.row : undefined}>{figure(x, g)}</Text>
   /** A quiet way elsewhere: a word, dim until the pointer or the focus is on it. */
   const quiet = (a: Act) => <Button key={a.key} label={a.label} plain dimColor onPress={a.run!} />
   /** A decision: a button that looks like one. */
@@ -48,13 +53,13 @@ const noteColor = (g: Glance) => (g.note.tone === 'swap' ? C.aqua : g.note.tone 
 
 /** The list of accounts and models, one to a line, in columns. `room` cells wide. */
 function listRows(els: Els, g: Glance, room: number): RenderChildren[] {
-  const { Box, Text, Button, dim, quiet, value } = kit(els, g)
+  const { Box, Text, Button, dim, value } = kit(els, g)
   const { title, choices, models } = g.list!
-  const name = Math.max(...choices.map(c => cells(c.name)), ...models.map(m => cells(m.provider)), 5) + 2
+  const name = cells(g.say('choose', '')) + 4 + Math.max(...choices.map(c => cells(c.name)), ...models.map(m => cells(m.provider)), 5) + 2
   let plan = Math.max(0, ...choices.map(c => cells(c.plan))) + 2
   // Written out where there is room: "Weekly 26% left, resets Fri 14:00"; else without the word at the time, then without the time.
   const until = (x: Gauge, detail: number) => (!x.until || !detail ? '' : detail > 1 ? g.say('resets', x.until) : x.until)
-  const told = (c: Choice, detail: number) => c.gauges.map(x => [x.name, figure(x, g, true), until(x, detail)].filter(Boolean).join(' '))
+  const told = (c: Choice, detail: number) => c.gauges.map(x => [x.name, figure(x, g), until(x, detail)].filter(Boolean).join(' '))
   const pad = (text: string, n: number) => text + ' '.repeat(Math.max(0, n - cells(text)))
   // The columns of the figures line up between accounts, as far as there is room for them.
   const rows = choices.filter(c => c.run)
@@ -64,19 +69,21 @@ function listRows(els: Els, g: Glance, room: number): RenderChildren[] {
   while (detail > 0 && span() > room) detail--
   if (span() > room) plan = 0
   const cols = columnsOf()
+  const stack = span() > room
   return [
     <Text key="title" color={C.fg}>{title}</Text>,
     ...choices.map(c => c.run
       ? (
-        <Box key={`row-${c.key}`}>
+        <Box key={`row-${c.key}`} flexDirection={stack ? 'column' : 'row'}>
           <Button key={c.key} plain onPress={c.run}>
-            <Text bold color={C.fg}>{pad(c.name, name)}</Text>
+            <Text bold color={C.fg}>{pad(`[ ${g.say('choose', c.name)} ]`, name)}</Text>
             {plan ? <Text color={C.dim}>{pad(c.plan, plan)}</Text> : null}
-            {c.state ? <Text color={C.dim}>{c.state}</Text> : c.gauges.map((x, n) => {
+            {c.state ? <Text color={C.dim}>{c.state}</Text> : stack ? null : c.gauges.map((x, n) => {
               const then = until(x, detail)
-              return <Text key={x.key}><Text color={C.dim}>{`${x.name} `}</Text>{value(x, true)}<Text color={C.dim}>{pad(then && ` ${then}`, (cols[n] ?? 0) - cells(`${x.name} ${figure(x, g, true)}`))}</Text></Text>
+              return <Text key={x.key}><Text color={C.dim}>{`${x.name} `}</Text>{value(x)}<Text color={C.dim}>{pad(then && ` ${then}`, (cols[n] ?? 0) - cells(`${x.name} ${figure(x, g)}`))}</Text></Text>
             })}
           </Button>
+          {stack ? <Box columnGap={2} flexWrap="wrap">{c.gauges.map(x => <Text key={x.key}>{x.name} {value(x)}</Text>)}</Box> : null}
         </Box>
       )
       : <Text key={c.key} color={C.dim}>{pad(c.name, name) + (plan ? pad(c.plan, plan) : '') + c.state}</Text>),
@@ -86,73 +93,140 @@ function listRows(els: Els, g: Glance, room: number): RenderChildren[] {
         <Box columnGap={3} flexWrap="wrap">{m.acts.map(a => a.run ? <Button key={a.key} label={a.label} plain onPress={a.run} /> : dim(a.label, a.key))}</Box>
       </Box>
     )),
-    ...(choices.length || models.length ? [] : [quiet({ key: 'none', label: g.say('nextNone') })]),
+    ...(choices.length || models.length ? [] : [dim(g.say('nextNone'), 'none')]),
   ]
 }
 
 // -- two lines ---------------------------------------------------------------------------------
 
-/** Two lines at all times: a gauge for each quota, as long as its place, with the time it is full again at its end. */
+const span = (list: Act[]) => list.reduce((n, a) => n + cells(a.label) + 2, -2)
+
+/** Two rows, with the same scale under every remaining figure. Stack the controls
+ * before giving up either reset. Short terminals put the note on a line of its own. */
 function gaugesBand(els: Els, g: Glance, width: number): RenderElement {
   const { Box, Text, dim, bar, value, quiet } = kit(els, g)
-  const PAD = width >= 100 ? 2 : 1
-  // Beside the list the note makes room where there is little.
-  const note = g.list && width < 110 ? '' : g.note.text
-  const whoText = Math.max(cells(g.who) + 2, cells(note) + 2)
-  const controlsText = Math.max(g.controls.reduce((n, a) => n + cells(a.label) + 2, -2), g.offer ? cells(g.offer.label) : 0)
-  // Where there is room the name keeps one width, so a note under it moves nothing beside it.
-  const who = g.who ? (width >= 110 ? (g.locale.startsWith('zh') ? 27 : 28) : Math.min(whoText, 24) + 2 * PAD) : 0
-  const right = g.controls.length || g.offer ? controlsText + 2 * PAD : 0
+  const pad = width >= 124 ? 2 : 1
+  const stacked = width < 86 && !g.offer
+  const note = g.list ? '' : g.note.text
+  const account = g.say('account', g.who)
+  const who = g.who && !g.list ? Math.max(cells(account) + 2, cells(note), width >= 70 ? 17 : 0) + 2 * pad : 0
+  const actions = stacked ? Math.max(0, ...g.controls.map(a => cells(a.label))) : span(g.controls)
+  const right = g.controls.length || g.offer ? Math.max(actions, cells(g.offer?.label ?? '')) + 2 * pad : 0
   const middle = width - (who ? who + 1 : 0) - (right ? right + 1 : 0)
-  const tile = (key: string, w: number, children: RenderChildren) => (
-    <Box key={key} width={w} flexShrink={0} paddingX={PAD} flexDirection="column" backgroundColor={C.tile}>{children}</Box>
+  // The lighter theme surface keeps warning text above 4.5:1 in a 256-colour terminal.
+  const tile = (key: string, w: number, children: RenderChildren, warning = false) => (
+    <Box key={key} width={w} flexShrink={0} paddingX={pad} flexDirection="column" backgroundColor={warning ? C.row : C.tile}>{children}</Box>
   )
 
+  if ((g.list || g.message) && width < 84) return lineBand(els, g, width)
   let centre: RenderChildren[]
-  if (g.list) centre = [tile('list', middle, listRows(els, g, middle - 2 * PAD))]
-  else if (g.message) centre = [tile('message', middle, messageRows(els, g, g.message, middle - 2 * PAD, !who))]
+  if (g.list) centre = [tile('list', middle, listRows(els, g, middle - 2 * pad))]
+  else if (g.message) centre = [tile('message', middle, messageRows(els, g, g.message, middle - 2 * pad, !who), g.message.level === 'near')]
   else {
-    // Each gauge needs its name and figure on one line. The conversation's goes first where they do not all fit.
-    const least = (x: Gauge) => Math.max(cells(x.name) + 1 + cells(figure(x, g, true)) + (x.level === 'near' ? 2 : 0), cells(x.until) + 6) + 2 * PAD
-    let shown = [...g.gauges]
-    const need = () => shown.reduce((n, x) => n + least(x), 0) + shown.length - 1
-    while (shown.length > 1 && need() > middle) shown = kept(shown).length < shown.length ? kept(shown) : shown.filter(x => !x.room).length < shown.length ? shown.filter(x => !x.room) : shown.slice(0, -1)
-    // Both quotas come before the offer, and before the bars.
-    if (shown.length < g.gauges.filter(x => !x.room).length) return g.offer ? gaugesBand(els, { ...g, offer: null }, width) : lineBand(els, g, width)
-    // Alike where that gives each what it needs, else what each needs and an even share of the rest.
-    const free = middle - (shown.length - 1)
-    const needs = shown.map(least)
-    const alike = Math.floor(free / shown.length) >= Math.max(...needs)
-    const base = alike ? shown.map(() => Math.floor(free / shown.length)) : needs.map(n => n + Math.floor(Math.max(0, free - needs.reduce((x, y) => x + y, 0)) / shown.length))
-    const extra = free - base.reduce((x, y) => x + y, 0)
+    const least = (x: Gauge) => Math.max(cells(x.name) + 1 + cells(figure(x, g)), cells(x.until)) + 2 * pad
+    let shown = g.gauges
+    const space = () => Math.floor((middle - (shown.length - 1)) / shown.length)
+    if (shown.some(x => least(x) > space())) shown = kept(shown)
+    if (!shown.length || shown.some(x => least(x) > space())) return compactBand(els, g, width, true)
+    const w = space()
+    const inside = w - 2 * pad
+    const reset = (x: Gauge) => x.until && g.say('resets', x.until)
+    const available = (label: (x: Gauge) => string) => inside - Math.max(...shown.map(x => label(x) ? cells(label(x)) + 1 : 0))
+    const time = available(reset) >= 4 ? reset : (x: Gauge) => x.until
+    const track = Math.min(26, available(time))
+    if (track < 4) return compactBand(els, g, width, true)
     centre = shown.map((x, n) => {
-      const w = base[n]! + (n < extra ? 1 : 0)
-      const inside = w - 2 * PAD
-      // The first time says what it is, if its bar stays long enough to read.
-      const whole = n === 0 && x.until ? g.say('resets', x.until) : ''
-      const then = whole && inside - cells(whole) - 1 >= 6 ? whole : x.until
-      const until = then ? cells(then) + 1 : 0
-      return tile(x.key, w, [
+      const warn = x.level === 'near'
+      const then = time(x)
+      return tile(x.key, w + (n < middle - shown.length * (w + 1) + 1 ? 1 : 0), [
         <Box key="top" justifyContent="space-between">
-          <Text>{x.level === 'near' ? <Text color={C.yellow}>{`${SIGN.near} `}</Text> : null}<Text color={C.dim}>{x.name}</Text></Text>
-          {value(x, true)}
+          <Text color={warn ? C.fg : C.dim}>{x.name}</Text>
+          {value(x)}
         </Box>,
-        <Box key="bottom" gap={1}>{bar(x, Math.max(1, inside - until))}{then ? dim(then) : null}</Box>,
-      ])
+        <Box key="bottom" justifyContent="space-between">{bar(x, track)}{then ? (warn ? <Text color={C.fg}>{then}</Text> : dim(then)) : null}</Box>,
+      ], warn)
     })
   }
   return (
-    <Box key="band" flexDirection="column">
-      <Box key="tiles" gap={1} width={width}>
-        {who ? tile('who', who, [
-          <Text key="name"><Text color={signColor(g.level)}>{SIGN[g.level]} </Text><Text bold color={C.fg}>{g.who}</Text></Text>,
-          <Text key="note" color={noteColor(g)} wrap="truncate-end">{`  ${note}`}</Text>,
-        ]) : null}
-        {centre}
-        {right ? tile('controls', right, [
-          <Box key="ways" gap={2} justifyContent="flex-end">{g.controls.map(quiet)}</Box>,
-          <Box key="offer" justifyContent="flex-end">{g.offer ? <els.Button key={g.offer.key} label={g.offer.label} plain onPress={g.offer.run!} /> : <Text> </Text>}</Box>,
-        ]) : null}
+    <Box key="band" gap={1} width={width}>
+      {who ? tile('who', who, [
+        <Text key="name"><Text color={signColor(g.level)}>{SIGN[g.level]} </Text><Text bold color={C.fg}>{account}</Text></Text>,
+        <Text key="note" color={g.level === 'near' && g.note.tone === 'plain' ? C.fg : noteColor(g)}>{note}</Text>,
+      ], g.level === 'near') : null}
+      {centre}
+      {right ? tile('controls', right, [
+        <Box key="ways" columnGap={2} flexDirection={stacked ? 'column' : 'row'} justifyContent="flex-end">{g.controls.map(quiet)}</Box>,
+        g.offer ? <Box key="offer" justifyContent="flex-end"><els.Button key={g.offer.key} label={g.offer.label} plain onPress={g.offer.run!} /></Box> : null,
+      ]) : null}
+    </Box>
+  )
+}
+
+/** Full width for both limits. Never drop the takeover, answering model or way back. */
+function compactBand(els: Els, g: Glance, width: number, gauges: boolean): RenderElement {
+  const { Box, Text, dim, bar, value, quiet } = kit(els, g)
+  const must = kept(g.gauges)
+  // At phone widths put the time on the very same row as its quota. Size both
+  // meters from the longest label, number and reset, never from the amount left.
+  if (gauges && !g.offer && must.length === 2 && !must.some(x => x.room) && g.controls.length === 2) {
+    const account = g.say('account', g.who)
+    const note = g.note.short ?? g.note.text
+    const left = Math.max(cells(account) + 1, cells(note))
+    const right = Math.max(...g.controls.map(a => cells(a.label)))
+    const name = Math.max(...must.map(x => cells(x.name)))
+    const number = Math.max(...must.map(x => cells(figure(x, g))))
+    const reset = must.map(x => x.until ? g.say('resets', x.until).replace(/(?<=[日一二三四五六天]) (?=\d+:)|(?<=\d) (?=重[設置])/g, '') : '')
+    const time = Math.max(...reset.map(cells))
+    const size = Math.min(12, width - left - name - number - right - time - 5)
+    if (size >= 4) return (
+      <Box key="band" width={width} flexDirection="column">
+        {must.map((x, n) => (
+          <Box key={x.key} columnGap={1}>
+            <Box width={left} flexShrink={0}>{n ? <Text color={noteColor(g)}>{note}</Text> :
+              <Text><Text color={signColor(g.level)}>{SIGN[g.level]}</Text><Text bold color={C.fg}>{account}</Text></Text>}</Box>
+            <Box width={name} flexShrink={0}>{dim(x.name)}</Box>
+            <Box width={number} flexShrink={0} justifyContent="flex-end">{value(x)}</Box>
+            {bar(x, size)}
+            <Box width={time} flexShrink={0}>{dim(reset[n]!)}</Box>
+            {quiet(g.controls[n]!)}
+          </Box>
+        ))}
+      </Box>
+    )
+  }
+  // Long translations can put a context warning beside the actions instead.
+  const total = must.reduce((n, x) => n + cells(x.name) + 1 + cells(figure(x, g)) + 2, -2)
+  const context = total >= width ? must.find(x => x.room) : undefined
+  const rows = must.filter(x => x !== context)
+  const length = rows.reduce((n, x) => n + cells(x.name) + 1 + cells(figure(x, g)) + 2, -2)
+  const named = g.say('account', g.who)
+  const label = length + cells(named) + 4 <= width && !g.usual ? named : g.who
+  const includeName = length + cells(label) + 4 <= width
+  const free = width - length - (includeName ? cells(label) + 4 : 0)
+  const track = gauges ? Math.min(12, Math.floor(free / rows.length) - 1) : 0
+  const who = <Text key="who"><Text color={signColor(g.level)}>{SIGN[g.level]} </Text><Text bold color={C.fg}>{label}</Text></Text>
+  const offer = g.offer ? <els.Button key={g.offer.key} label={g.offer.label} plain onPress={g.offer.run!} /> : null
+  const until = rows.find(x => !x.room && x.until)
+  const reset = until ? g.say('resets', until.until) : ''
+  const room = width - span(g.controls) - (g.offer ? cells(g.offer.label) + 2 : 0) - 2
+  const note = !g.usual || (!context && cells(g.note.text) + (includeName ? 0 : cells(g.who) + 4) <= room) ? g.note.text : ''
+  const hasTime = !context && includeName && reset && cells(reset) + cells(note) + 3 <= room
+  const later = rows[1]?.until ?? ''
+  const both = hasTime && later && cells(reset) + cells(later) + cells(note) + 5 <= room
+  const weekly = both && cells(reset) + cells(g.say('resets', later)) + 5 <= room && g.usual
+  return (
+    <Box key="band" width={width} flexDirection="column">
+      <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
+        {includeName ? who : null}
+        {rows.map(x => <Box key={x.key} gap={1} flexShrink={0}>{dim(x.name)}{value(x)}{track >= 4 ? bar(x, track) : null}</Box>)}
+      </Box>
+      <Box columnGap={2} flexWrap="wrap" justifyContent="space-between">
+        {!includeName ? who : null}
+        {context ? <Text>{context.name} {value(context)}</Text> : null}
+        {note && !weekly ? <Text color={noteColor(g)}>{note}</Text> : null}
+        {hasTime ? dim(reset) : null}
+        {both ? dim(weekly ? g.say('resets', later) : later) : null}
+        <Box columnGap={2} flexWrap="wrap">{g.controls.map(quiet)}{offer}</Box>
       </Box>
     </Box>
   )
@@ -172,16 +246,13 @@ function messageRows(els: Els, g: Glance, m: Message, room: number, signed: bool
 
 // -- one line ----------------------------------------------------------------------------------
 
-/** One line at all times, set on the column the prompt's own text starts in; a message that needs an answer adds a second. */
+/** The text alternative. Give an important note its own line before dropping a limit. */
 function lineBand(els: Els, g: Glance, width: number): RenderElement {
-  const { Box, Text, dim, bar, value, quiet, acts, pushWidth } = kit(els, g)
+  const { Box, Text, dim, value, quiet, acts, pushWidth } = kit(els, g)
   const GAP = width < 90 ? 2 : 3
   const note = g.usual ? '' : g.note.text
-  const lead = g.who ? 2 + cells(g.who) : 0
-  const span = (list: Act[]) => list.reduce((n, a) => n + cells(a.label) + 2, -2)
-  // The figures of the quotas come before the offer: without room for both, the offer waits for a wider terminal.
-  const figures = g.gauges.filter(x => !x.room).reduce((n, x, k) => n + cells(x.name) + 1 + cells(figure(x, g, k === 0)) + GAP, 0)
-  const offer = g.offer && lead + GAP + figures + span([...g.controls, g.offer]) <= width ? g.offer : null
+  const lead = g.who && !g.list ? 2 + cells(g.who) : 0
+  const offer = g.offer
   const controls = offer ? [...g.controls, offer] : g.controls
   const right = span(controls)
   const room = width - lead - (lead ? GAP : 0) - (right > 0 ? right + GAP : 0)
@@ -193,7 +264,7 @@ function lineBand(els: Els, g: Glance, width: number): RenderElement {
   if (g.list) {
     return (
       <Box key="band" width={width} justifyContent="space-between">
-        <Box gap={GAP}>{name(false)}<Box flexDirection="column">{listRows(els, g, room)}</Box></Box>
+        <Box flexDirection="column" width={room}>{listRows(els, g, room)}</Box>
         {ways}
       </Box>
     )
@@ -224,31 +295,21 @@ function lineBand(els: Els, g: Glance, width: number): RenderElement {
     )
   }
 
-  // The richest line that fits: bars with the times, then without bars, then without the later
-  // times, then without the conversation, then without what is loosest.
-  const part = (x: Gauge, n: number, bars: number, times: boolean, words: boolean) => {
-    const until = times && x.until ? x.until : ''
-    if (x.room) bars = 0
+  const part = (x: Gauge, times: boolean, short = false) => {
+    const label = short && x.key === '7d' ? g.say('week') : short && x.key === '5h' && !g.locale.startsWith('zh') ? g.say('five') : x.name
+    const until = times && x.until ? g.say('resets', x.until) : ''
     return {
-      width: widthOf([x.name, figure(x, g, words || n === 0)]) + 1 + (bars ? bars + 1 : 0) + (until ? cells(until) + 1 : 0),
-      node: <Box key={x.key} gap={1}>{dim(x.name)}{value(x, words || n === 0)}{bars ? bar(x, bars) : null}{until ? dim(until) : null}</Box>,
+      width: cells(label) + cells(figure(x, g)) + 1 + (until ? cells(until) + 1 : 0),
+      node: <Box key={x.key} gap={1}>{dim(label)}{value(x)}{until ? dim(until) : null}</Box>,
     }
   }
-  const tries: { bars: number; times: number; rows: Gauge[]; bare?: boolean }[] = []
-  const [must, quotas] = [kept(g.gauges), g.gauges.filter(x => !x.room)]
-  for (const bars of [14, 10, 8, 6]) tries.push({ bars, times: 9, rows: g.gauges })
-  tries.push({ bars: 0, times: 9, rows: g.gauges }, { bars: 0, times: 9, rows: must }, { bars: 0, times: 1, rows: must }, { bars: 0, times: 0, rows: must }, { bars: 0, times: 0, rows: must, bare: true }, { bars: 0, times: 0, rows: quotas, bare: true }, { bars: 0, times: 0, rows: quotas.slice(0, 1) })
-  const reach = (t: (typeof tries)[number]) => t.rows.reduce((n, x, k) => n + part(x, k, t.bars, k < t.times, !t.bare).width, 0) + GAP * (t.rows.length - 1)
-  const noted = note ? cells(note) + 2 : 0
-  // Bars only where one fits beside any note, so that they do not come and go with it.
-  // The note, too, comes after both quotas.
-  const best = tries.slice(0, -1).find(t => reach(t) + (t.bars ? Math.max(noted, 24) : noted) <= room) ?? tries.find(t => reach(t) <= room) ?? tries.at(-1)!
+  const must = kept(g.gauges)
+  const layouts = [g.gauges.map(x => part(x, true)), must.map(x => part(x, true)), must.map(x => part(x, false)), must.map(x => part(x, false, true))]
+  const best = layouts.find(rows => rows.reduce((sum, x) => sum + x.width + GAP, -GAP) + (note ? cells(note) + 2 : 0) <= room)
+  if (!best) return compactBand(els, g, width, false)
   return (
     <Box key="band" width={width} justifyContent="space-between">
-      <Box gap={GAP}>
-        {name(reach(best) + noted <= room)}
-        {best.rows.map((x, k) => part(x, k, best.bars, k < best.times, !best.bare).node)}
-      </Box>
+      <Box gap={GAP}>{name(true)}{best.map(x => x.node)}</Box>
       {ways}
     </Box>
   )

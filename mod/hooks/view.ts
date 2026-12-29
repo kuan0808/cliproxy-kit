@@ -175,6 +175,8 @@ export type Facts = {
   pick: (move: Move) => void
   /** The other providers this session can be routed to. */
   providers: string[]
+  /** The warm prompt meets the confirmation threshold for a move. */
+  confirmCold: boolean
   /** Use or keep, while a replacement is on offer. */
   offerActs?: Act[]
   /** The rows above the band: the one thing to know first, and under it what the reader has under way. */
@@ -349,7 +351,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   // what it costs first.
   const asks = cache.prompt >= settings.confirmAbove && !cold && cs.state !== 'unknown'
   const pick = (move: Move) => {
-    if (asks) act.ui({ confirm: 'move', move, switchStep: '' })
+    // A manual provider change needs disclosure even with a cold or short conversation.
+    if (asks || (move.action === 'route' && move.fields.provider === 'codex')) act.ui({ confirm: 'move', move, switchStep: '' })
     else act.send(move)
   }
   // Back from a model's fallback goes to that model; from another provider, to the session's own.
@@ -394,6 +397,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     extra: extraRow(i, act, acct, model),
     pick,
     providers: switchProviders,
+    confirmCold: asks,
     offerActs: undefined,
     top: null,
     under: null,

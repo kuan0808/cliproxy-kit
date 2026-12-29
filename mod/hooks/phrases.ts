@@ -3,22 +3,22 @@
 import type { Locale } from './copy'
 
 const en = {
-  left: '{0} left',
+  accounts: '{0} accounts', takeover: '{0} next', account: 'Account {0}', choose: 'Use {0}', left: '{0} left', fiveQuota: '5-hour quota', weekQuota: 'Weekly quota',
   five: '5-hour', week: 'Weekly', fable: 'Fable', days: '{0}-day', context: 'Context',
   resets: 'resets {0}',
   inMinutes: 'in {0} min', tomorrow: 'tomorrow {0}',
   switch: 'Switch', quota: 'Quota', close: 'Close', ok: 'OK', cancel: 'Cancel',
   // Under the account's name: what changed, or what comes next.
-  nextIs: 'if gone: {0}', nextOf: 'if gone: {0} more', nextWait: 'if gone: back {0}', nextNone: 'no other account ready',
+  nextIs: '{0} can take over', nextNone: 'no other account ready',
   goesTo: 'next message: {0}',
   cameUsedUp: 'switched: {0} ran out', cameFailed: 'switched: {0} failed', cameOff: 'switched: {0} is off', cameGone: 'switched: {0} is gone',
   cameSignedOut: '{0} needs sign-in', cameModel: 'switched: not on {0}', cameIdle: 'switched from {0}', came: 'switched from {0}',
   oldData: 'read {0} ago',
-  back: 'Back to {0}', fresh: 'Start fresh with a summary',
+  back: 'Back to {0}', fresh: 'Start with summary',
   // Used up.
-  usedUpUntil: '{0} is used up until {1}.', usedUp: '{0} is used up.', askInstead: 'Go on with {0}?',
-  askRisk: 'The whole conversation, tool output included, goes to OpenAI. You can go back anytime.',
-  useIt: 'Use {0}', waitUntil: 'Wait until {0}', wait: 'Wait',
+  usedUpUntil: '{0} is used up until {1}.', usedUp: '{0} is used up.', resend: 'Resend any interrupted message after choosing.',
+  askRisk: 'With Codex, OpenAI gets future messages, full history, tool data and side requests, with a possible cache rebuild, until you switch back with “{0}”.',
+  useIt: 'Use {0}', keep: 'Keep {0}',
   sendThen: 'Send your message again then.',
   chosenUsedUpUntil: 'The account you use is used up until {0}.', chosenUsedUp: 'The account you use is used up.',
   othersOff: '{0} more are switched off. Turn one on in Quota Pilot, Settings.',
@@ -45,26 +45,26 @@ const en = {
   listAsk: 'Move this session to', usedUpBack: 'Used up, back {0}', offBack: 'Off, back {0}', pausedBack: 'Paused, back {0}', stUsedUp: 'Used up', stOff: 'Off', stPaused: 'Paused', stSignedOut: 'Sign in again', stNew: 'New, not in use yet', noReading: 'not read yet',
   runningNow: 'running now',
   // The pane.
-  thisSession: 'This session', startsHere: 'New sessions first', cacheUntil: 'Cached until {0}. A message after that re-reads the whole conversation.', cacheGone: 'Cache expired. Your next message re-reads the whole conversation.',
-  whenUsedUp: 'When {0} is used up', asks: 'asks, then {0}', takes: 'goes on with {0}', nothing: 'waits',
+  thisSession: 'This session', startsHere: 'New sessions start here', cacheUntil: 'Cache expires in {0} min at {1}', cacheGone: 'Cache expired. Your next message re-reads the whole conversation.',
+  whenUsedUp: 'When {0} is used up', asks: 'asks before using {0}', takes: 'goes on with {0}', nothing: 'waits',
 }
 export type Phrase = keyof typeof en
 
 const zhTW: Record<Phrase, string> = {
-  left: '剩 {0}',
-  five: '5 小時', week: '每週', fable: 'Fable', days: '{0} 天', context: '上下文',
+  accounts: '{0} 帳號', takeover: '{0} 接手', account: '帳號 {0}', choose: '換到 {0}', left: '剩 {0}', fiveQuota: '5 小時額度', weekQuota: '每週額度',
+  five: '5 小時', week: '每週', fable: 'Fable', days: '{0} 天', context: '上下文空間',
   resets: '{0} 重設',
   inMinutes: '{0} 分鐘後', tomorrow: '明天 {0}',
   switch: '換帳號', quota: '看額度', close: '關閉', ok: '知道了', cancel: '取消',
-  nextIs: '用完後換 {0}', nextOf: '用完後還有 {0} 個可接', nextWait: '用完後等到 {0}', nextNone: '沒有別的帳號可接',
+  nextIs: '用完後可換 {0}', nextNone: '沒有別的帳號可接',
   goesTo: '下一則訊息換 {0}',
   cameUsedUp: '{0} 用完，換成這個', cameFailed: '{0} 出錯，換成這個', cameOff: '{0} 先不用，換成這個', cameGone: '{0} 已移除，換成這個',
   cameSignedOut: '{0} 已登出，換成這個', cameModel: '{0} 跑不了這個模型', cameIdle: '閒置時從 {0} 換來', came: '從 {0} 換來',
   oldData: '{0}前的資料',
   back: '換回 {0}', fresh: '帶摘要開新對話',
-  usedUpUntil: '{0} 額度用完，{1} 恢復。', usedUp: '{0} 額度用完。', askInstead: '先改用 {0} 嗎？',
-  askRisk: '整段對話和工具讀到的內容都會送給 OpenAI，隨時能換回來。',
-  useIt: '改用 {0}', waitUntil: '等到 {0}', wait: '先等',
+  usedUpUntil: '{0} 額度用完，{1} 恢復。', usedUp: '{0} 額度用完。', resend: '如果訊息中斷，選好後請重送。',
+  askRisk: '改用 Codex 後，OpenAI 會收到後續訊息、完整對話、工具資料和背景請求，快取可能要重建，按「{0}」可切回。',
+  useIt: '改用 {0}', keep: '沿用 {0}',
   sendThen: '到時再送出一次訊息就好。',
   chosenUsedUpUntil: '你選的帳號用完了，{0} 恢復。', chosenUsedUp: '你選的帳號用完了。',
   othersOff: '另外 {0} 個帳號你設成先不用。要用就到 Quota Pilot 的「設定」打開。',
@@ -86,11 +86,31 @@ const zhTW: Record<Phrase, string> = {
   offline: '連不上你的 proxy。', offlineDo: '連上後額度會自動回來。', reading: '正在等第一次讀數。',
   listAsk: '把這段對話換到', usedUpBack: '用完，{0} 恢復', offBack: '先不用，{0} 恢復', pausedBack: '暫停，{0} 恢復', stUsedUp: '用完', stOff: '先不用', stPaused: '暫停', stSignedOut: '需要重新登入', stNew: '新帳號，還沒使用', noReading: '還沒有讀數',
   runningNow: '目前使用',
-  thisSession: '這段對話', startsHere: '新對話優先', cacheUntil: '快取到 {0}，之後的訊息會重讀整段對話', cacheGone: '快取已過期，下一則訊息會重讀整段對話',
-  whenUsedUp: '{0} 用完時', asks: '先問你，再改用 {0}', takes: '改用 {0}', nothing: '等它恢復',
+  thisSession: '這段對話', startsHere: '新對話優先', cacheUntil: '快取還剩 {0} 分鐘，{1} 到期', cacheGone: '快取已過期，下一則訊息會重讀整段對話',
+  whenUsedUp: '{0} 用完時', asks: '先問你要不要改用 {0}', takes: '改用 {0}', nothing: '等它恢復',
 }
 
-const TABLES: Partial<Record<Locale, Record<Phrase, string>>> = { en, 'zh-TW': zhTW }
+const zhCN: Record<Phrase, string> = {
+  ...en, accounts: '{0} 账号', takeover: '{0} 接手', account: '账号 {0}', choose: '换到 {0}', left: '剩 {0}', fiveQuota: '5 小时额度', weekQuota: '每周额度', five: '5 小时', week: '每周', days: '{0} 天', context: '上下文空间',
+  resets: '{0} 重置', inMinutes: '{0} 分钟后', tomorrow: '明天 {0}',
+  switch: '换账号', quota: '看额度', close: '关闭', cancel: '取消', ok: '知道了',
+  nextIs: '用完后可换 {0}', goesTo: '下一条消息换 {0}', back: '换回 {0}', fresh: '带摘要开新对话',
+  usedUpUntil: '{0} 额度用完，{1} 恢复。', usedUp: '{0} 额度用完。', resend: '如果消息中断，选好后请重发。',
+  keep: '沿用 {0}', useIt: '改用 {0}', moveAsk: '换到 {0}？', moveDo: '切换',
+  askRisk: '改用 Codex 后，OpenAI 会收到后续消息、完整对话、工具数据和后台请求，缓存可能需要重建，按“{0}”可切回。',
+  cacheUntil: '缓存还剩 {0} 分钟，{1} 到期', cacheGone: '缓存已过期，下一条消息会重读整段对话',
+}
+const ru: Record<Phrase, string> = {
+  ...en, accounts: 'Аккаунты {0}', takeover: 'Далее {0}', account: 'Аккаунт {0}', choose: 'На {0}', left: 'осталось {0}', fiveQuota: '5 ч', weekQuota: 'Неделя', five: '5 ч', week: 'Неделя', days: '{0} дн.', context: 'Контекст',
+  resets: 'сброс {0}', inMinutes: 'через {0} мин', tomorrow: 'завтра {0}',
+  switch: 'Сменить', quota: 'Квота', close: 'Закрыть', cancel: 'Отмена', ok: 'ОК',
+  nextIs: '{0} может заменить', goesTo: 'Далее {0}', back: 'Вернуть {0}', fresh: 'Чат с резюме',
+  usedUpUntil: 'Квота {0} исчерпана до {1}.', usedUp: 'Квота {0} исчерпана.', resend: 'После выбора повторите прерванный запрос.',
+  keep: 'Оставить {0}', useIt: 'Выбрать {0}', moveAsk: 'Перейти на {0}?', moveDo: 'Перейти',
+  askRisk: 'При выборе Codex OpenAI получит следующие сообщения, всю историю, данные инструментов и фоновые запросы, кэш может обновиться, для отмены нажмите «{0}».',
+  cacheUntil: 'Кэш действует ещё {0} мин, до {1}', cacheGone: 'Кэш устарел. Следующий запрос перечитает диалог.',
+}
+const TABLES: Record<Locale, Record<Phrase, string>> = { en, 'zh-TW': zhTW, 'zh-CN': zhCN, ru }
 
 export type Say = (key: Phrase, ...values: (string | number)[]) => string
 export const phrases = (locale: Locale = 'en'): Say => {

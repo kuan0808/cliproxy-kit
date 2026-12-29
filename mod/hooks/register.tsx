@@ -31,8 +31,7 @@ import {
   type Settings,
 } from './logic'
 import { quotaPane } from './quota-pane'
-import { cellBar } from './terminal'
-import { terminalGlance } from './band-terminal'
+import { remainingBar, terminalGlance } from './band-terminal'
 import { firstControl, glance } from './glance'
 import { bandFacts, type BandInput, type Do, type Handoff } from './view'
 import { W } from './wording'
@@ -1102,6 +1101,8 @@ export const register: Register = (on, options) => {
     const input = await bandInput($, working)
     const f = bandFacts(input, act)
     const desk = e.surface === 'desktop' && 'Svg' in els
-    return quotaPane(els, desk ? DESK : C, input, f, glance(input, f, act), e.props.bodyColumns, desk ? lengthBar(els) : cellBar(els))
+    // Desktop measures the pane in narrower cells than its proportional type.
+    const columns = desk ? Math.floor(e.props.bodyColumns * 0.89) : e.props.bodyColumns
+    return quotaPane(els, desk ? DESK : C, input, f, glance(input, f, act), columns, desk ? lengthBar(els) : remainingBar(els))
   })
 }

@@ -106,7 +106,7 @@ export const scenes: Record<string, Scene> = {
     }),
   },
   // The same, with another account ready to take over.
-  next: { snap: snap({ providers: accounts(92, 38, 20) }, { blocked: ['d', 'pp'] }) },
+  next: { snap: snap({ providers: accounts(92, 38, 20) }, { takeover: 'p0', blocked: ['d', 'pp'] }) },
   // Used up in the middle of a task.
   'used-up-ask': {
     snap: snap({ providers: allUp, stop: { code: 'used_up', reason: '', provider: 'claude', model: 'claude-opus-5-5', retry_at: iso(35 * MIN), account: 'k', qualified: false } }, {
@@ -126,6 +126,8 @@ export const scenes: Record<string, Scene> = {
   menu: { snap: snap({ providers: accounts(75, 36, 20) }, { blocked: ['d', 'pp'] }), press: ['switch'] },
   'menu-models': { snap: snap({ providers: accounts(75, 36, 20) }, { blocked: ['d', 'pp'] }), press: ['switch', 'prov-codex'] },
   confirm: { snap: snap({ providers: accounts(75, 36, 20) }, { blocked: ['d', 'pp'] }), press: ['switch', 'to-p0'] },
+  manual: { snap: snap(), press: ['switch', 'model-gpt-6.3-astra'] },
+  'manual-short': { snap: snap(), tokens: 8_000, press: ['switch', 'model-gpt-6.3-astra'] },
   // Why did the account or the model change?
   moved: {
     snap: snap({ providers: accounts(12, 36) }, { last_switch: { from: 'd', to: 'k', at: iso(-3 * MIN), ...usedUp } }),

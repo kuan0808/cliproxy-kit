@@ -26,7 +26,7 @@ export type Glance = {
   /** The account's name; '' while none is known. */
   who: string
   /** Under it: what changed or what comes next, else the model. */
-  note: { text: string; tone: 'plain' | 'near' | 'swap' }
+  note: { text: string; short?: string; tone: 'plain' | 'near' | 'swap' }
   /** The note is only the model Claude Code itself was told to run. */
   usual: boolean
   gauges: Gauge[]
@@ -53,10 +53,10 @@ export function modelTitle(model: string): string {
 /** An account's plan as its maker writes it: "Pro", "Max 5x". */
 export const planTitle = (provider: string, plan?: string) => cap(planLabel(provider, plan))
 
-/** What is left as a whole percentage; "<1%" for less than one that is not nothing. */
 /** What stays when room runs short: the quotas, and the conversation's gauge only once it warns. */
 export const kept = (gauges: Gauge[]): Gauge[] => gauges.filter(x => !x.room || x.level === 'near')
 
+/** Show a positive fraction below one percent as "<1%". */
 export const leftFigure = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.max(0, Math.min(100, Math.floor(left + 1e-7)))}%`)
 
 function nameOf(kind: string, say: Say): string {
@@ -126,6 +126,11 @@ export function glance(i: BandInput, f: Facts, act: Do): Glance {
       const kind = r.kind === 'five_hour' ? '5h' : r.kind === 'seven_day' ? '7d' : ''
       return kind ? [gaugeOf(kind, 100 - r.percentUsed, r.resetsAt, now, locale)] : []
     })
+  // A window on its own can read as time left. Name the unit on the band,
+  // including accounts that have only a weekly limit.
+  for (const gauge of gauges) {
+    if (gauge.key === '5h' || gauge.key === '7d') gauge.name = say(gauge.key === '5h' ? 'fiveQuota' : 'weekQuota')
+  }
   const near = gauges.filter(g => g.level === 'near')
   // Before the first reply the conversation is empty, which keeps the gauge's place from the start.
   if (f.ctx || gauges.length) {
@@ -142,7 +147,6 @@ export function glance(i: BandInput, f: Facts, act: Do): Glance {
   const list = ui.confirm === 'switch' && acct && !bandError ? listOf(i, f, act, say, locale) : null
 
   // -- under the name --
-  const ready = acct ? switchTargets(acct.view, acct.session.auth_id, acct.session.blocked) : []
   const label = (id: string | undefined) => view?.credentials.find(c => c.id === id)?.label
   let note: Glance['note'] = { text: modelTitle(model), tone: 'plain' }
   let usual = true
@@ -151,12 +155,12 @@ export function glance(i: BandInput, f: Facts, act: Do): Glance {
   const read = Math.max(0, ...(cred?.windows ?? []).map(w => Date.parse(w.observed_at) || 0))
   if (f.route) put(f.route, 'swap')
   else if (session?.switch_imminent && label(session.next_auth_id)) put(say('goesTo', label(session.next_auth_id)!))
-  else if (near.length && acct) {
-    const resets = near.map(g => windowOf(cred, g.key)?.reset_at).map(x => Date.parse(x ?? '')).filter(x => x > now)
-    const others = otherAccounts(acct.view, acct.session.auth_id).filter(c => inUse(c) && !c.disabled).map(c => backAt(c, model, now)).filter(Boolean)
-    const wait = Math.min(...resets, ...others)
-    put(ready.length === 1 ? say('nextIs', ready[0]!.label) : ready.length ? say('nextOf', ready.length)
-      : Number.isFinite(wait) ? say('nextWait', clockTime(wait, now, locale)) : say('nextNone'), ready.length ? 'plain' : 'near')
+  // The proxy ranks takeover candidates. A manual switch target or an earlier reset
+  // alone says nothing about which account or provider would answer.
+  else if (near.length && session?.takeover && label(session.takeover)) {
+    const next = label(session.takeover)!
+    put(say('nextIs', next))
+    note.short = say('takeover', next)
   } else if (sw && sw.kind !== 'user' && now - Date.parse(sw.at) < 15 * MIN) {
     put(say(CAME[sw.kind ?? ''] ?? 'cameFailed', label(sw.from) ?? sw.from))
   } else if (read && now - read > 15 * MIN) put(say('oldData', duration(fmtWait(Math.floor((now - read) / MIN) * MIN), locale)))
@@ -178,7 +182,7 @@ export function glance(i: BandInput, f: Facts, act: Do): Glance {
   const who = cred?.label ?? (sess.proxied ? '' : 'claude.ai')
   const level: Level = message && message.level !== 'ask' && message.level !== 'ok' ? message.level
     : message?.level === 'ask' && session?.fallback?.status === 'pending' && !ui.confirm ? 'stop'
-    : near.length ? 'near' : who ? 'ok' : 'none'
+    : near.length || full ? 'near' : who ? 'ok' : 'none'
   return { say, locale, level, who, note, usual, gauges, message: list ? null : message, list, controls, offer }
 }
 
@@ -186,7 +190,8 @@ export function glance(i: BandInput, f: Facts, act: Do): Glance {
 export function firstControl(g: Glance): string {
   if (g.list) return g.list.choices.find(c => c.run)?.key ?? g.list.models.flatMap(m => m.acts).find(a => a.run)?.key ?? 'no'
   const acts = g.message?.acts ?? []
-  if (acts.some(a => a.key === 'yes-handoff')) return 'no'
+  if (acts.some(a => a.key === 'keep')) return 'keep'
+  if (acts.some(a => a.key === 'yes-handoff' || a.key === 'yes-move')) return 'no'
   return acts.find(a => a.main)?.key ?? acts.at(-1)?.key ?? g.controls[0]?.key ?? ''
 }
 
@@ -206,11 +211,21 @@ function messageOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale, cr
   const label = (id: string | undefined) => acct?.view.credentials.find(c => c.id === id)?.label
   const fresh: Act = { key: 'fresh', label: say('fresh'), run: () => act.ui({ confirm: 'handoff' }) }
 
+  const original = modelTitle(session?.route?.from || session?.requested_model || f.model)
+  const disclosure = say('askRisk', say('back', original))
+
   // What the reader opened.
   if (ui.confirm === 'handoff') return { level: 'ask', title: say('freshAsk'), detail: say('freshHow'), acts: [{ key: 'yes-handoff', label: say('freshDo'), main: true, run: () => act.handoff({}) }, cancel] }
   if (ui.confirm === 'move' && ui.move && acct && !bandError) {
     const move = ui.move
     const to = move.action === 'switch' ? label(move.fields.auth_id) ?? '' : modelTitle(move.fields.model ?? session?.route?.from ?? session?.requested_model ?? '')
+    if (move.action === 'route' && move.fields.provider === 'codex') {
+      const handoff: Act = { key: 'handoff-move', label: say('fresh'), run: () => act.handoff({ move }) }
+      return { level: 'ask', title: say('moveAsk', to), detail: disclosure, acts: [
+        cancel, { key: 'yes-move', label: say('useIt', to), run: () => act.send(move) },
+        ...(f.confirmCold ? [handoff] : []),
+      ] }
+    }
     return { level: 'ask', title: say('moveAsk', to), detail: say('moveCost'), acts: [
       { key: 'yes-move', label: say('moveDo'), main: true, run: () => act.send(move) },
       { key: 'handoff-move', label: say('fresh'), run: () => act.handoff({ move }) }, cancel] }
@@ -248,8 +263,16 @@ function messageOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale, cr
   const q = session?.fallback
   if (q?.status === 'pending' && f.offerActs) {
     const [use, keep] = f.offerActs
-    return { level: 'ask', title: `${time ? say('usedUpUntil', name, time) : say('usedUp', name)}${locale.startsWith('zh') ? '' : ' '}${say('askInstead', q.model)}`, detail: say('askRisk'), acts: [
-      { ...use!, label: say('useIt', q.model), main: true }, { ...keep!, main: false, label: time ? say('waitUntil', time) : say('wait') }] }
+    const stopped = time ? say('usedUpUntil', name, time) : say('usedUp', name)
+    return {
+      level: 'ask',
+      title: [stopped, say('resend')].join(locale.startsWith('zh') ? '' : ' '),
+      detail: disclosure,
+      acts: [
+        { ...keep!, label: say('keep', name), main: true },
+        { ...use!, label: say('useIt', q.model), main: false },
+      ],
+    }
   }
   if (stop) {
     const view = snap!.providers[stop.provider ?? '']
@@ -283,7 +306,7 @@ function messageOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale, cr
 
 /** The accounts and models this session can move to, with what stops the others. */
 function listOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale): Glance['list'] {
-  const { now, snap, models } = i
+  const { now, models } = i
   const acct = f.acct!
   const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(c => c.id))
   const choices = otherAccounts(acct.view, acct.session.auth_id).filter(c => !c.disabled).map((c): Choice => {
@@ -305,6 +328,5 @@ function listOf(i: BandInput, f: Facts, act: Do, say: Say, locale: Locale): Glan
     const from = acct.session.route?.from || acct.session.requested_model || ''
     others.unshift({ provider: providerTitle(providerOfModel(from)), acts: [{ key: 'unroute', label: modelTitle(from), run: f.controls.unroute.run }] })
   }
-  void snap
-  return { title: say('listAsk'), choices, models: others }
+  return { title: choices.length ? say('accounts', providerTitle(acct.provider)) : say('listAsk'), choices, models: others }
 }
