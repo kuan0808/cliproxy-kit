@@ -116,7 +116,9 @@ function gaugesBand(els: Els, g: Glance, width: number): RenderElement {
     const least = (x: Gauge) => Math.max(cells(x.name) + 1 + cells(figure(x, g, true)) + (x.level === 'near' ? 2 : 0), cells(x.until) + 6) + 2 * PAD
     let shown = [...g.gauges]
     const need = () => shown.reduce((n, x) => n + least(x), 0) + shown.length - 1
-    while (shown.length > 1 && need() > middle) shown = kept(shown).length < shown.length ? kept(shown) : shown.slice(0, -1)
+    while (shown.length > 1 && need() > middle) shown = kept(shown).length < shown.length ? kept(shown) : shown.filter(x => !x.room).length < shown.length ? shown.filter(x => !x.room) : shown.slice(0, -1)
+    // Both quotas come before the offer, and before the bars.
+    if (shown.length < g.gauges.filter(x => !x.room).length) return g.offer ? gaugesBand(els, { ...g, offer: null }, width) : lineBand(els, g, width)
     // Alike where that gives each what it needs, else what each needs and an even share of the rest.
     const free = middle - (shown.length - 1)
     const needs = shown.map(least)
@@ -175,14 +177,18 @@ function lineBand(els: Els, g: Glance, width: number): RenderElement {
   const { Box, Text, dim, bar, value, quiet, acts, pushWidth } = kit(els, g)
   const GAP = width < 90 ? 2 : 3
   const note = g.usual ? '' : g.note.text
-  const controls = g.offer ? [...g.controls, g.offer] : g.controls
-  const right = controls.reduce((n, a) => n + cells(a.label) + 2, -2)
   const lead = g.who ? 2 + cells(g.who) : 0
+  const span = (list: Act[]) => list.reduce((n, a) => n + cells(a.label) + 2, -2)
+  // The figures of the quotas come before the offer: without room for both, the offer waits for a wider terminal.
+  const figures = g.gauges.filter(x => !x.room).reduce((n, x, k) => n + cells(x.name) + 1 + cells(figure(x, g, k === 0)) + GAP, 0)
+  const offer = g.offer && lead + GAP + figures + span([...g.controls, g.offer]) <= width ? g.offer : null
+  const controls = offer ? [...g.controls, offer] : g.controls
+  const right = span(controls)
   const room = width - lead - (lead ? GAP : 0) - (right > 0 ? right + GAP : 0)
   const name = (withNote: boolean) => g.who ? (
     <Box key="who" flexShrink={0}><Text><Text color={signColor(g.level)}>{SIGN[g.level]} </Text><Text bold color={C.fg}>{g.who}</Text>{withNote && note ? <Text color={noteColor(g)}>{`  ${note}`}</Text> : null}</Text></Box>
   ) : null
-  const ways = controls.length ? <Box key="ways" gap={2} flexShrink={0}>{g.controls.map(quiet)}{g.offer ? <els.Button key={g.offer.key} label={g.offer.label} plain onPress={g.offer.run!} /> : null}</Box> : null
+  const ways = controls.length ? <Box key="ways" gap={2} flexShrink={0}>{g.controls.map(quiet)}{offer ? <els.Button key={offer.key} label={offer.label} plain onPress={offer.run!} /> : null}</Box> : null
 
   if (g.list) {
     return (
@@ -232,14 +238,15 @@ function lineBand(els: Els, g: Glance, width: number): RenderElement {
   const [must, quotas] = [kept(g.gauges), g.gauges.filter(x => !x.room)]
   for (const bars of [14, 10, 8, 6]) tries.push({ bars, times: 9, rows: g.gauges })
   tries.push({ bars: 0, times: 9, rows: g.gauges }, { bars: 0, times: 9, rows: must }, { bars: 0, times: 1, rows: must }, { bars: 0, times: 0, rows: must }, { bars: 0, times: 0, rows: must, bare: true }, { bars: 0, times: 0, rows: quotas, bare: true }, { bars: 0, times: 0, rows: quotas.slice(0, 1) })
-  const span = (t: (typeof tries)[number]) => t.rows.reduce((n, x, k) => n + part(x, k, t.bars, k < t.times, !t.bare).width, 0) + GAP * (t.rows.length - 1)
+  const reach = (t: (typeof tries)[number]) => t.rows.reduce((n, x, k) => n + part(x, k, t.bars, k < t.times, !t.bare).width, 0) + GAP * (t.rows.length - 1)
   const noted = note ? cells(note) + 2 : 0
   // Bars only where one fits beside any note, so that they do not come and go with it.
-  const best = tries.find(t => span(t) + (t.bars ? Math.max(noted, 24) : noted) <= room) ?? tries.find(t => span(t) <= room) ?? tries.at(-1)!
+  // The note, too, comes after both quotas.
+  const best = tries.slice(0, -1).find(t => reach(t) + (t.bars ? Math.max(noted, 24) : noted) <= room) ?? tries.find(t => reach(t) <= room) ?? tries.at(-1)!
   return (
     <Box key="band" width={width} justifyContent="space-between">
       <Box gap={GAP}>
-        {name(span(best) + noted <= room)}
+        {name(reach(best) + noted <= room)}
         {best.rows.map((x, k) => part(x, k, best.bars, k < best.times, !best.bare).node)}
       </Box>
       {ways}
