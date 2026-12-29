@@ -36,7 +36,7 @@ Usage: quota-session [show] [--session <id>]
        quota-session statusline
        quota-session --version
 
-  show      selected account, last service when different, limiting quota, warnings and
+  show      selected account, last service when different, quota left, reset, warnings and
             commands for eligible targets
   watch     show changes every 10 s until Ctrl-C
   switch    use the ID from show. Confirm at a terminal to change the next selection on
@@ -46,7 +46,7 @@ Usage: quota-session [show] [--session <id>]
   cancel-preference
             withdraw the pending choice. Both commands require terminal confirmation.
   statusline
-            read-only Codex footer with the model, account and limiting reading or warning.
+            read-only Codex footer with the model, account and quota left or a warning.
             Register it with Codex and pick it under /statusline.
   --version the installed version, read from the copy itself (nothing is asked of the proxy)
   --session the session's canonical id: claude: and Claude Code's session id, or codex: and the
@@ -110,6 +110,15 @@ def instant(value):
 
 def short_model(model):
     return re.sub(r'^claude-', '', model or '')
+
+
+def model_title(model):
+    """Human label only. Match the requested model and send commands with the original IDs."""
+    match = re.fullmatch(r'(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?', model, re.I)
+    if not match:
+        return model
+    family, major, minor = match.groups()
+    return f'{family.capitalize()} {major}' + (f'.{minor}' if minor else '')
 
 
 def clock(value, now):
@@ -385,9 +394,8 @@ def reminder_line(doc, now):
     if not (match and at and at <= now < (instant(r['valid_until']) or 0) and now < (instant(r['reset_at']) or 0)
             and type(left) in (float, int) and 0 < left <= 1):
         return None
-    percent = int(left * 100 + 1e-10)
-    value = f'{percent}%' if percent else '<1%'
-    return f"{words('low')} · {window_name(r['window'])} · {words('left').format(n=value)} · {ago(now-at)}"
+    return ' · '.join([words('low'), window_name(r['window']), left_label(left), ago(now-at),
+                       reset_label(r['reset_at'], now)])
 
 
 COPY = {
@@ -439,16 +447,20 @@ COPY = {
     'span_m': ('{n}m', '{n} 分鐘', '{n} 分钟', '{n} мин'),
     'span_s': ('{n}s', '{n} 秒', '{n} 秒', '{n} с'),
     'secondary': ('Secondary', '次要時段', '次要时段', 'Второй лимит'),
-    'used': ('{n}% used', '已用 {n}%', '已用 {n}%', 'Использовано {n}%'),
+    'reset_in': ('resets in {0} min', '{0} 分鐘後重設', '{0} 分钟后重置', 'сброс через {0} мин'),
+    'resets': ('resets {0}', '{0} 重設', '{0} 重置', 'сброс {0}'),
+    'tomorrow': ('tomorrow {0}', '明天 {0}', '明天 {0}', 'завтра {0}'),
+    'days': ('Mon Tue Wed Thu Fri Sat Sun', '週一 週二 週三 週四 週五 週六 週日', '周一 周二 周三 周四 周五 周六 周日', 'пн вт ср чт пт сб вс'),
+    'months': ('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', '', '', 'янв. февр. мар. апр. мая июн. июл. авг. сент. окт. нояб. дек.'),
     'stale': ('stale', '資料過時', '数据过时', 'устарело'),
     'incomplete': ('incomplete', '讀數不完整', '读数不完整', 'неполные данные'),
     'confirming': ('confirming', '確認中', '确认中', 'подтверждается'),
     'age_unknown': ('unknown', '未知', '未知', 'нет данных'),
+    'times_unknown': ('Reading and reset times unknown', '讀取與重設時間未知', '读取和重置时间未知', 'Время замера и сброса неизвестно'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
     'now': ('just now', '剛剛', '刚刚', 'только что'),
-    'age': ('{n} min ago', '{n} 分鐘前', '{n} 分钟前', '{n} мин назад'),
-    'age_h': ('{n} h ago', '{n} 小時前', '{n} 小时前', '{n} ч назад'),
-    'age_d': ('{n} d ago', '{n} 天前', '{n} 天前', '{n} дн. назад'),
+    'ago': ('{0} ago', '{0}前', '{0}前', '{0} назад'),
+    'short_m': ('{n}m', '{n} 分', '{n} 分', '{n} мин'),
     'no_replacement': ('No replacement available', '沒有可用的替代模型', '没有可用的替代模型', 'Нет доступной замены'),
     'held': ('Route paused', '已暫停改用其他模型', '已暂停改用其他模型', 'Маршрут приостановлен'),
     'auto': ('Automatic replacement', '自動替代', '自动替代', 'Автозамена'),
@@ -465,7 +477,7 @@ COPY = {
     'loading': ('Reading…', '讀取中…', '读取中…', 'Загрузка…'),
     'error': ('error', '錯誤', '错误', 'ошибка'),
     'low': ('Low quota', '額度偏低', '额度偏低', 'Мало квоты'),
-    'left': ('{n} left', '剩餘 {n}', '剩余 {n}', 'Осталось {n}'),
+    'left': ('{n} left', '剩 {n}', '剩 {n}', 'осталось {n}'),
     'extra_other_provider': ('This session is now routed to another provider', '這段對話目前改走其他供應商', '这段对话目前改走其他供应商', 'Этот диалог теперь идёт через другого провайдера'),
     'extra_model_variant': ('This variant is unsupported', '此模型版本不支援單次指定', '此模型版本不支持单次指定', 'Этот вариант модели не поддерживается'),
     'extra_model_uncovered': ('Another model in this turn lacks permission', '這一輪有其他模型尚未授權', '这一轮有其他模型尚未授权', 'Нет разрешения для другой модели этого запроса'),
@@ -667,24 +679,102 @@ def window_name(kind):
     return f"{name} · {words('secondary')}" if slot == 'secondary' else name
 
 
-def reading(c, now):
+def left_label(left):
+    """Match leftFigure in mod/hooks/phrases.ts, including positive fractions below 1%."""
+    value = '<1%' if 0 < left < .01 else f'{math.floor(left * 100 + 1e-7)}%'
+    return words('left').format(n=value)
+
+
+def reset_label(value, now, stale=False):
+    """Like the band, round up and compare local calendar days, even across midnight."""
+    at = instant(value)
+    if not at or at <= now:
+        return words('reset_unknown') if value or stale else ''
+    if at - now < 3600:
+        return words('reset_in').format(math.ceil((at - now) / 60))
+    try:
+        d = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
+    except (ValueError, OverflowError, OSError):
+        return words('reset_unknown')
+    days = (d.date() - datetime.datetime.fromtimestamp(now).date()).days
+    when = d.strftime('%H:%M')
+    if days == 1:
+        when = words('tomorrow').format(when)
+    elif 2 <= days <= 6:
+        when = f"{words('days').split()[d.weekday()]} {when}"
+    elif days > 6:
+        months = words('months').split()
+        if not months:
+            when = f'{d.month}/{d.day} {when}'
+        elif months[0] == 'Jan':
+            when = f'{months[d.month-1]} {d.day}, {when}'
+        else:
+            when = f'{d.day} {months[d.month-1]} {when}'
+    return words('resets').format(when)
+
+
+def ago(seconds):
+    """Same units and rounding as fmtDuration and meterOf in the band."""
+    if seconds < 60:
+        return words('now')
+    hours, minutes = divmod(math.floor(seconds / 60 + .5), 60)
+    if hours >= 24:
+        span = [words('span_d').format(n=hours // 24), words('span_h').format(n=hours % 24)]
+    elif hours:
+        span = [words('span_h').format(n=hours)]
+        if hours < 10 and minutes:
+            span.append(words('short_m').format(n=minutes))
+    else:
+        span = [words('span_m').format(n=minutes)]
+    return words('ago').format(' '.join(span))
+
+
+def balance_color(left):
+    """Match the Ledger and Settings levelOf thresholds on the original fraction."""
+    return 'red' if left < .30 else 'yellow' if left < .70 else 'green'
+
+
+def reading(c, now, *, footer=False, cached=False):
+    """Render a single limiting window. Only a measured balance gets a warning colour."""
     kind = c.get('limiting_window')
     w = next((w for w in c.get('windows') or [] if w.get('kind') == kind), {})
     left = w.get('remaining')
     observed = instant(w.get('observed_at'))
     if not kind or type(left) not in (int, float) or not 0 <= left <= 1:
-        return words('unread')
-    parts = [window_name(kind), words('used').format(n=math.floor((1-left)*100+.5000001))]
+        return ui_text(words('unread'), 'status-metadata') if footer else words('unread')
+    detail = []
+    stale = c.get('stale_coverage') or w.get('stale') or w.get('coverage') == 'stale'
     if c.get('incomplete'):
-        parts.append(words('incomplete'))
-    if c.get('stale_coverage') or w.get('stale') or w.get('coverage') == 'stale':
-        parts.append(words('stale'))
+        detail.append(words('incomplete'))
+    if stale:
+        detail.append(words('stale'))
     if w.get('confirming') or w.get('coverage') == 'confirming':
-        parts.append(words('confirming'))
-    return ' · '.join([*parts, ago(now-observed) if observed else words('age_unknown')])
+        detail.append(words('confirming'))
+    muted = cached or bool(detail) or left == 0 or c.get('disabled') or not in_use(c)
+    age = ago(now-observed) if observed else words('age_unknown')
+    reset = reset_label(w.get('reset_at'), now, stale)
+    if not observed and reset == words('reset_unknown'):
+        age, reset = words('times_unknown'), ''
+    name, value = window_name(kind), left_label(left)
+    color = 'status-metadata' if muted else balance_color(left)
+    if footer:
+        # Keep the window, value and reset together before the age in a narrow footer.
+        tail = '  ' + ' · '.join(detail) if detail else ''
+        if reset:
+            tail += ' ' + reset
+        tail += '  ' + age
+        return {'type': 'text', 'children': [name + ' ', ui_text(value, color, bold=not muted),
+                                             ui_text(tail, 'status-metadata')]}
+    detail.append(age)
+    if reset:
+        detail.append(reset)
+    if sys.stdout.isatty() and os.environ.get('TERM', 'dumb') != 'dumb' and not os.environ.get('NO_COLOR'):
+        style = {'status-metadata': '2', 'red': '1;31', 'yellow': '1;33', 'green': '1;32'}[color]
+        value = f'\033[{style}m{value}\033[0m'
+    return ' · '.join([name, value, *detail])
 
 
-def summary(doc, now, asked=None):
+def summary(doc, asked=None):
     """Shared by show, watch and the read-only footer."""
     s = doc['session']
     labels = {c['id']: c['label'] for p in doc['pool'] for c in accounts(doc, p)}
@@ -693,16 +783,16 @@ def summary(doc, now, asked=None):
     on, last = s.get('auth_id'), s.get('served_auth_id')
     model, served = short_model(s.get('model')), short_model(s.get('served_model'))
     if asked and asked != (short_model(s.get('requested_model')) or model):
-        previous = ' '.join(filter(None, (seat(last) if last else '', served)))
+        previous = ' '.join(filter(None, (seat(last) if last else '', model_title(served))))
         heading = f"{words('last')} {previous} · " if previous else ''
         return heading + words('next'), asked, None
     current = next((c for c in accounts(doc, s['provider']) if c['id'] == on), {})
     if last and (last != on or served and served != model):
-        previous = ' '.join(filter(None, (seat(last), served if served != model else '')))
+        previous = ' '.join(filter(None, (seat(last), model_title(served) if served != model else '')))
         heading = f"{words('last')} {previous} · {words('next')} {seat(on)}"
     else:
         heading = seat(on)
-    return heading, model, reading(current, now)
+    return heading, model, current
 
 
 def resting(c, now):
@@ -765,7 +855,7 @@ def route_warning(doc, now, compact=False):
     session = doc['session']
     route = session.get('route')
     if session.get('route_note') and isinstance(route, dict) and route.get('model'):
-        return words('held') + ' · ' + short_model(route['model'])
+        return words('held') + ' · ' + model_title(short_model(route['model']))
     stop = doc.get('stop')
     said = stop_line(stop, now, compact, accounts(doc, stop.get('provider'))) if isinstance(stop, dict) else None
     return said or (words('no_replacement') if session.get('route_note') else None)
@@ -783,8 +873,8 @@ def render(doc, now, reminder=None):
     provider = session['provider']
     listed = accounts(doc, provider)
     label = {c['id']: c.get('label', '') for c in listed}
-    heading, model, limit = summary(doc, now)
-    lines = [f'{heading} · {model}', limit]
+    heading, model, current = summary(doc)
+    lines = [f'{heading} · {model_title(model)}', reading(current, now)]
     limited = choice_line(doc, provider)
     if limited:
         lines.append(limited)
@@ -798,7 +888,7 @@ def render(doc, now, reminder=None):
         lines.append(reminder)
     requested = short_model(session.get('requested_model'))
     if requested and requested != model:
-        lines.append(f"{words('requested')} {requested}")
+        lines.append(f"{words('requested')} {model_title(requested)}")
     route = session.get('route')
     if isinstance(route, dict) and route.get('model') and not session.get('route_note'):
         lines.append(words('auto' if route.get('auto') else 'manual'))
@@ -828,7 +918,11 @@ def render(doc, now, reminder=None):
     for c in switch_targets(listed, session):
         covers = limited and in_use(c) and c.get('use') not in (None, '', 'on')
         name = ' · '.join(filter(None, [c['label'], words('taking_over') if covers else '', resting(c, now)]))
-        lines.append(f"  {name} · {COMMAND} switch {c['id']} {on_session(session['id'])}")
+        command = f"{COMMAND} switch {c['id']} {on_session(session['id'])}"
+        if c.get('limiting_window'):
+            lines.extend(['', f"{name} · {reading(c, now)}", command])
+        else:
+            lines.append(f"  {name} · {command}")
     return '\n'.join(lines)
 
 
@@ -886,7 +980,10 @@ def switch(proxy, session, want):
         return 0
     if target not in switch_targets(listed, current):
         raise Fail(words('account_unavailable'), 1)
-    question = f"{words('switch')} {target['label']} ({want})? {words('cold')} [y/N] "
+    if target.get('limiting_window'):
+        print(f"{target['label']} · {reading(target, time.time())}")
+    print(words('cold'))
+    question = f"{words('switch')} {target['label']} ({want})? [y/N] "
     try:
         answer = input(question)
     except (EOFError, KeyboardInterrupt):
@@ -1073,17 +1170,6 @@ def footer(*parts):
     return {'type': 'text', 'props': {'preserveWhitespace': True}, 'children': children}
 
 
-def ago(seconds):
-    minutes = int(max(0, seconds) // 60)
-    if not minutes:
-        return words('now')
-    if minutes < 90:
-        return words('age').format(n=minutes)
-    if minutes < 2880:
-        return words('age_h').format(n=minutes // 60)
-    return words('age_d').format(n=minutes // 1440)
-
-
 def draw(doc, error, at, asked, now, since, had=False):
     late = since is not None and now - since >= LATE_SECONDS
     if not doc:
@@ -1091,27 +1177,29 @@ def draw(doc, error, at, asked, now, since, had=False):
             return footer(ui_text(error, 'status-metadata'))
         if error or late:
             return footer(ui_text(words('error'), 'red', bold=True), ui_text(error or words('late')))
-        return footer(ui_text(asked, 'status-model'), ui_text(words('loading'), 'status-metadata'))
+        return footer(ui_text(model_title(asked), 'status-model'), ui_text(words('loading'), 'status-metadata'))
     if not doc.get('session'):
         return footer(ui_text(words('no_reply' if doc.get('reason') in ('not_owned', 'not_verified') else 'unlinked')))
-    heading, model, limit = summary(doc, now, asked)
+    heading, model, current = summary(doc, asked)
     stale = error or late or (since is not None and now - at > 3 * WATCH_SECONDS)
     parts = []
     if stale:
         parts.append(ui_text(words('stale') + ' · ' + (error or words('late')), 'yellow', bold=True))
-    if limit is None:
-        return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model, 'status-model'))
+    if current is None:
+        return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model_title(model), 'status-model'))
     session = doc['session']
     coming = next_line(doc, now, compact=True)
     # The band's order: a certain move outranks low quota, which outranks a likely one.
-    warning = (route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
-               or reminder_line(doc, now) or coming)
+    urgent = route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
+    reminder = None if urgent else reminder_line(doc, now)
+    warning = urgent or reminder or coming
     # A choice that could not be read holds until it is put right, so the limit stays behind it.
     if warning or doc.get('accounts_unread'):
-        parts.append(ui_text(warning or words('accounts_unread'), 'status-limit'))
-    parts += [ui_text(heading, 'status-thread'), ui_text(model, 'status-model')]
+        color = balance_color(session['reminder']['remaining']) if reminder else 'status-limit'
+        parts.append(ui_text(warning or words('accounts_unread'), color))
+    parts += [ui_text(heading, 'status-thread'), ui_text(model_title(model), 'status-model')]
     if not warning:
-        parts.append(ui_text(limit, 'status-metadata'))
+        parts.append(reading(current, now, footer=True, cached=bool(stale)))
     return footer(*parts)
 
 

@@ -140,8 +140,8 @@ changed['pool']['claude']['credentials'][0].update(limiting_window='30d', window
     dict(kind='7d', remaining=.9, observed_at=iso(-10))])
 answers[BASE+'session'] = (200, changed)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '30-day' in out and '96% used' in out
-      and 'stale' in out and '40 min ago' in out and 'generation' not in out
+check(code == 0 and 'Last c•••' in out and 'Next a•••' in out and '30-day' in out and '4% left' in out
+      and 'stale' in out and '41m ago' in out and 'generation' not in out
       and f"switch {B} --session '{SESSION}'" in out and C not in out, f'limiting month and target: {out!r}')
 code, out, err = run('switch', C, '--session', SESSION, tty_answer=b'y\n')
 check(code == 1 and len(seen) == 1 and '[y/N]' not in out, 'no blocked switch')
@@ -190,11 +190,11 @@ a.update(limiting_window='5h', windows=[dict(kind='5h', remaining=.6, observed_a
 b.update(limiting_window='7d', windows=[dict(kind='7d', remaining=.5, stale=True)])
 answers[BASE + 'session'] = (200, dated)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and '40% used · just now' in out.splitlines()[1], f'another account undated: {code} {out!r} {err!r}')
+check(code == 0 and '60% left · just now' in out.splitlines()[1], f'another account undated: {code} {out!r} {err!r}')
 code, out, _ = run('switch', C, '--session', SESSION, tty_answer=b'n\n')
 check(code == 1 and '[y/N]' in out and 'Check proxy address' not in out, f'switch beside an undated reading: {out!r}')
 a['windows'] = [dict(kind='5h', remaining=.6, stale=True)]
-for lang, said in (('en_US.UTF-8', '40% used · stale · unknown'), ('zh_TW.UTF-8', '已用 40% · 資料過時 · 未知')):
+for lang, said in (('en_US.UTF-8', '60% left · stale · Reading and reset times unknown'), ('zh_TW.UTF-8', '剩 60% · 資料過時 · 讀取與重設時間未知')):
     code, out, err = run('show', '--session', SESSION, env={**ENV, 'LANG': lang})
     check(code == 0 and out.splitlines()[1].endswith(said), f'{lang} undated: {code} {out!r} {err!r}')
 for bad in ('yesterday', None, 5):
@@ -207,7 +207,7 @@ grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, s
     limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
 answers[BASE+'session'] = (200, grouped)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and '38% used' in out and 'incomplete' in out and 'stale' in out and
+check(code == 0 and '62% left' in out and 'incomplete' in out and 'stale' in out and
       [line.split(' · ')[-1] for line in out.splitlines() if 'quota-session switch' in line] ==
       [f"quota-session switch {C} --session '{SESSION}'"], f'only the other reporting group: {out!r}')
 code, out, err = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
@@ -238,7 +238,7 @@ cases = [
 for s, line in cases:
     answers[BASE + 'session'] = (200, doc(stop=s))
     code, out, err = run('show', '--session', SESSION)
-    check(code == 0 and out.startswith('a••• · opus-5-5\n'), f'show heading: {code} {out!r} {err!r}')
+    check(code == 0 and out.startswith('a••• · Opus 5.5\n'), f'show heading: {code} {out!r} {err!r}')
     check((line in out) if line else not any(w in out for w in ('the plugin sentence', 'Check again', 'unknown')), f'stop {s and s["code"]}: {out!r}')
     check(A not in out and B in out and 'x•••' not in out, f'accounts listed: {out!r}')
     check(f"quota-session switch {C} --session '{SESSION}'" in out, f'switch hint: {out!r}')
@@ -385,6 +385,31 @@ for at, said in [((2026, 12, 23, 14, 29, 30), '14:30'), ((2026, 12, 25, 15, 59, 
     said_here = qs.clock(datetime.datetime(*at).astimezone().isoformat(), noon)
     check(said_here == said, f'{at}: {said_here!r}, not {said!r}')
 
+# Glance, show and the switch question must agree, including sub-percent and undated readings.
+for value, label in [(0, '0% left'), (.005, '<1% left'), (.29, '29% left'), (.625, '62% left'), (1, '100% left')]:
+    check(qs.left_label(value) == label, f'left at {value}')
+for seconds, text in [(59, 'just now'), (90, '2m ago'), (3900, '1h 5m ago'), (90000, '1d 1h ago')]:
+    check(qs.ago(seconds) == text, f'age for {seconds}')
+for seconds, text in [(-1, 'Reset time unknown'), (1, 'resets in 1 min'), (3599, 'resets in 60 min'),
+                      (3601, 'resets 13:01'), (86400, 'resets tomorrow 12:00'),
+                      (259200, 'resets Sat 12:00'), (604800, 'resets Dec 30, 12:00')]:
+    value = datetime.datetime.fromtimestamp(noon + seconds).astimezone().isoformat()
+    check(qs.reset_label(value, noon) == text, f'reset at {value}')
+check(qs.reset_label(None, noon) == '' and qs.reset_label('bad', noon) == 'Reset time unknown', 'missing and invalid reset')
+targets = json.loads(json.dumps(doc()))
+targets['pool']['claude']['credentials'][1].update(limiting_window='5h', windows=[
+    dict(kind='5h', remaining=.259, observed_at=iso(-3), reset_at=iso(2030))])
+answers[BASE+'session'] = (200, targets)
+for lang, phrase in [('en', '25% left · just now · resets in 34 min'), ('zh-TW', '剩 25% · 剛剛 · 34 分鐘後重設'),
+                     ('zh-CN', '剩 25% · 刚刚 · 34 分钟后重置'), ('ru', 'осталось 25% · только что · сброс через 34 мин')]:
+    env = {**ENV, 'LANG': lang, 'TERM': 'xterm-256color'}
+    code, out, _ = run('show', '--session', SESSION, env=env)
+    check(code == 0 and phrase in out and '\x1b' not in out, f'{lang} target, no escapes on a pipe: {out!r}')
+    code, out, _ = run('switch', B, '--session', SESSION, env={**env, 'NO_COLOR': '1'}, tty_answer=b'\n')
+    check(code == 1 and len(seen) == 1 and phrase in out.partition('[y/N]')[0], f'{lang} before consent: {out!r}')
+code, out, _ = run('switch', B, '--session', SESSION, env={**ENV, 'TERM': 'xterm-256color'}, tty_answer=b'n\n')
+check(code == 1 and '\x1b[1;31m25% left\x1b[0m' in out and len(seen) == 1, 'low target at a colour terminal')
+
 # The session resource already decided the limiting window. No account in
 # the ordinary pool below supplies that figure. No client command is needed.
 low = doc()
@@ -397,7 +422,7 @@ answers[BASE + 'session'] = (200, low)
 # The reminder and account use the same locale.
 for language in ('en', 'zh-TW'):
     code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': language})
-    check(code == 0 and out.count('Low quota · Weekly Opus · 12% left · 1 min ago' if language == 'en' else '額度偏低 · 每週 Opus · 剩餘 12% · 1 分鐘前') == 1, f'reminder in {language}: {out!r}')
+    check(code == 0 and out.count('Low quota · Weekly Opus · 12% left · 1m ago' if language == 'en' else '額度偏低 · 每週 Opus · 剩 12% · 1 分鐘前') == 1, f'reminder in {language}: {out!r}')
     check(seen == [(BASE + 'session', f'Bearer {KEY}', SESSION, None)], 'only a session read')
 low['session']['reminder']['valid_until'] = iso(-1)
 code, out, _ = run('show', '--session', SESSION)
@@ -505,13 +530,13 @@ gone = doc(stop=stop('all_resting'))
 gone['session']['auth_label'] = ''
 answers[BASE + 'session'] = (200, gone)
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith('a••• · opus-5-5'), f'listed account: {out!r}')
+check(out.startswith('a••• · Opus 5.5'), f'listed account: {out!r}')
 gone['session']['auth_id'] = D
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith('Removed account · opus-5-5'), f'account gone: {out!r}')
+check(out.startswith('Removed account · Opus 5.5'), f'account gone: {out!r}')
 gone['session']['auth_id'] = ''
 code, out, _ = run('show', '--session', SESSION)
-check(out.startswith('No account yet · opus-5-5'), f'no account yet: {out!r}')
+check(out.startswith('No account yet · Opus 5.5'), f'no account yet: {out!r}')
 
 # The session from QUOTA_SESSION, and show by default.
 code, out, _ = run(env={**ENV, 'QUOTA_SESSION': SESSION})
@@ -841,7 +866,7 @@ signal.signal(signal.SIGINT, signal.default_int_handler)
 p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION], env={'PATH': os.environ['PATH'], 'HOME': HOME, **ENV}, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 first = p.stdout.readline() + p.stdout.readline()
 p.send_signal(signal.SIGINT)
-check(p.wait(timeout=10) == 0 and first.decode().endswith('a••• · opus-5-5\n'), f'watch: {first!r}')
+check(p.wait(timeout=10) == 0 and first.decode().endswith('a••• · Opus 5.5\n'), f'watch: {first!r}')
 
 answers[BASE + 'session'] = (200, closed)
 p = subprocess.Popen([sys.executable, SCRIPT, 'watch', '--session', SESSION],

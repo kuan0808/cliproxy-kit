@@ -1,6 +1,7 @@
 """Exercise the actual AbovePrompt and Pane trees with synthetic quota and turns."""
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -56,6 +57,14 @@ def words(tree):
     return ''.join(words(child) for child in tree.get('children', []))
 
 
+def balance_colors(tree):
+    if isinstance(tree, dict):
+        if tree['type'] == 'Text' and words(tree).startswith('剩 '):
+            yield words(tree), tree['props']['color']
+        for child in tree.get('children', []):
+            yield from balance_colors(child)
+
+
 if __name__ == '__main__':
     views = [('terminal', n) for n in [60, 80, 120, 140, 200]] + [('desktop', 60), ('desktop', 100)]
     checks = {
@@ -73,14 +82,17 @@ if __name__ == '__main__':
         'unknown': ['讀數不完整'],
         'stale': ['資料過時', '45 分鐘前'],
         'fable': ['每週', 'Fable', '剩 76%'],
+        'blocked-five': ['剩 76%', '5 小時額度已用完', '34 分鐘後重設'],
+        'blocked-family': ['剩 0%', '每週 Fable', '剩 76%', '每週額度已用完'],
+        'near': ['額度偏低', '剩 8%', '剛剛'],
         'extended': ['30 天', '剩 11%'],
         'fold': ['剩 25%', '剩 64%', 'p0•••', '恢復'],
         'collapse': ['收合', '剩 25%', '每週', '剩 64%', '快取', '剩 90% / 400%'],
         'paid': ['可能產生額外費用', '優先使用 k•••'],
-        'pane': ['剩 25%', '剩 26%', '剩 0%', '剩 79%', '184k / 1M', '59 分鐘', '建議交接'],
+        'pane': ['剩 25%', '剩 26%', '剩 0%', '剩 79%', '每週額度已用完', '184k / 1M', '59 分鐘', '建議交接'],
     }
     jobs = [dict(id=f'{scene}-{surface}-{width}', scene=scene, lang='zh-TW', surface=surface,
-                 cols=48 if scene == 'pane' and surface == 'terminal' else width)
+                 cols=48 if scene in ('pane', 'blocked-five') and surface == 'terminal' else width)
             for scene in checks for surface, width in views]
     trees = draw(ROOT / 'mod', jobs)
     for job in jobs:
@@ -92,6 +104,18 @@ if __name__ == '__main__':
             for required in ('OpenAI', '後續訊息', '完整對話', '工具資料', '背景請求', '快取'):
                 assert required in text, (name, required, text)
             assert text.index(checks[scene][0]) < text.index('改用 gpt-6.3-astra'), (name, text)
+        if scene in ('glance', 'pane', 'blocked-family', 'blocked-five'):
+            colors = dict(balance_colors(trees[name]))
+            if scene in ('blocked-family', 'blocked-five'):
+                assert colors['剩 76%'] == colors['剩 0%'] == 'inactive', (name, colors)
+            else:
+                assert colors['剩 25%'] == 'error' and colors['剩 64%'] == 'warning', (name, colors)
+            if scene == 'pane':
+                assert colors['剩 79%'] == 'inactive' and colors['剩 59%'] == 'warning', (name, colors)
+        if scene == 'blocked-family':
+            # The plugin host may use UTC. Both clocks must show the same future Sunday reset.
+            clocks = re.findall(r'週日(\d{2}:00)重設', text.replace(' ', ''))
+            assert len(clocks) == 2 and clocks[0] == clocks[1], (name, text)
         if scene == 'glance':
             assert '可接手' not in text and '已用 75%' not in text, (name, text)
     print(f'Verified {len(jobs)} synthetic band views.')

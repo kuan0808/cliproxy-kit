@@ -32,7 +32,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/band-dark.png">
-    <img src="docs/images/readme/band-light.png" width="838" alt="A Claude Code session with the quota band outlined above its prompt: the account, 5-hour and weekly use, context and cache">
+    <img src="docs/images/readme/band-light.png" width="838" alt="A Claude Code session with the quota band outlined above its prompt: the account, 5-hour and weekly quota left, context and cache">
   </picture>
 </p>
 
@@ -59,17 +59,17 @@ The **quota band** sits above the Claude Code prompt. It shows your account, quo
 
 ### See quota where you type
 
-The **quota band** in Claude Code has three main buttons:
+Open **Switch** in Claude Code to compare accounts or change models.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/buttons-dark.png">
-    <img src="docs/images/readme/buttons-light.png" width="838" alt="The quota band with its controls numbered: 1 switch account, 2 Codex, to change model, 3 hand off. The open menu lists each account's weekly use">
+    <img src="docs/images/readme/buttons-light.png" width="838" alt="The quota band with its controls numbered: 1 switch account, 2 Codex, to change model, 3 hand off. The menu shows how much quota each account has left">
   </picture>
 </p>
 
-1. **Switch account.** The list shows how much each account has used.
-2. **Change model.** `Codex ›` moves the session to a Codex model.
+1. **Switch account.** Check the remaining quota before choosing an account.
+2. **Change model.** Choose a model under `Codex ›` and review what OpenAI will receive before confirming.
 3. **Hand off.** Claude writes a note and a new session starts from it. The band offers this when the context fills up, or when the next turn has to rebuild the cache, with the cost at API prices.
 
 **Codex** has one read-only line under its prompt:
@@ -77,11 +77,11 @@ The **quota band** in Claude Code has three main buttons:
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/codex-dark.png">
-    <img src="docs/images/readme/codex-light.png" width="838" alt="Codex's footer, read only: Quota Pilot, the account, gpt-5.5, weekly quota 38% used, read 2 minutes ago">
+    <img src="docs/images/readme/codex-light.png" width="838" alt="Codex's footer, read only: Quota Pilot, the account, gpt-5.5, 59% of the weekly quota left, its reset and the age of the reading">
   </picture>
 </p>
 
-It shows the account, model, quota used and the reading's age. Run `quota-session switch` in a
+It shows the account, model, quota left, next known reset and age of the reading. Run `quota-session switch` in a
 terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
 
 ### Know which account is next

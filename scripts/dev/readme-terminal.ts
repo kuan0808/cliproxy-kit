@@ -15,14 +15,14 @@ const COLOURS: Record<Theme, Record<string, string>> = {
     outline: '#fabd2f',
     edge: '#3d3d3d',
     text: 'rgb(255,255,255)',
-    inactive: 'rgb(153,153,153)',
+    inactive: 'rgb(168,168,168)',
     subtle: 'rgb(80,80,80)',
     success: 'rgb(78,186,101)',
     error: 'rgb(255,107,128)',
     warning: 'rgb(255,193,7)',
     permission: 'rgb(177,185,249)',
     claude: 'rgb(215,119,87)',
-    userMessageBackground: 'rgb(55,55,55)',
+    userMessageBackground: 'rgb(50,50,50)',
     userMessageBackgroundHover: 'rgb(70,70,70)',
   },
   light: {
@@ -32,11 +32,11 @@ const COLOURS: Record<Theme, Record<string, string>> = {
     outline: '#c08400',
     edge: '#d1d9e0',
     text: 'rgb(0,0,0)',
-    inactive: 'rgb(102,102,102)',
+    inactive: 'rgb(95,95,95)',
     subtle: 'rgb(175,175,175)',
     success: 'rgb(44,122,57)',
     error: 'rgb(171,43,63)',
-    warning: 'rgb(150,108,30)',
+    warning: 'rgb(128,76,0)',
     permission: 'rgb(87,105,247)',
     claude: 'rgb(215,119,87)',
     userMessageBackground: 'rgb(240,240,240)',
@@ -58,7 +58,7 @@ const WORDS = {
   },
 };
 /** The numbers of the controls, as the README's list numbers them. */
-const NUMBERS: Record<string, number> = { switch: 1, 'prov-codex': 2, 'alert-handoff': 3 };
+const NUMBERS: Record<string, number> = { 'to-claude-c': 1, 'prov-codex': 2, 'alert-handoff': 3 };
 
 /** The edge every README picture has: rounded, 1 px, clear outside. `scale` is its pixels to one CSS px. */
 export const frame = (theme: Theme, scale = 1) => `html,body{background:transparent}
@@ -91,7 +91,7 @@ ${frame(theme)}
 .cell,.read{display:inline-block;height:20px;vertical-align:top}
 .press,.named,.read{position:relative}
 .press::after,.read::after{content:'';position:absolute;inset:-1px -5px;border:1.5px solid ${c.outline};border-radius:6px}
-.press::before{content:attr(data-n);position:absolute;z-index:1;left:-24px;top:1px;width:18px;height:18px;border-radius:50%;background:#fabd2f;color:#1a1a1a;font:700 12px/18px -apple-system,sans-serif;text-align:center}
+.press::before{content:attr(data-n);position:absolute;z-index:1;left:-20px;top:2px;width:15px;height:15px;border-radius:50%;background:#fabd2f;color:#1a1a1a;font:700 11px/15px -apple-system,sans-serif;text-align:center}
 .named::after{content:'';position:absolute;inset:-6px -8px;border:1.5px solid ${c.outline};border-radius:8px}
 .named::before,.read::before{content:attr(data-name);position:absolute;background:#fabd2f;color:#1a1a1a;font:700 12.5px/22px -apple-system,'PingFang TC',sans-serif;padding:0 11px}
 .named::before{right:12px;top:-27px;border-radius:7px 7px 0 0}
@@ -113,7 +113,11 @@ export function bandPage(tree: Node, picture: 'band' | 'buttons', lang: Lang, th
     const p = node.props ?? {};
     const inner = (node.children ?? []).map(draw).join('');
     if (node.type === 'Text') {
-      const style = [p.color && `color:${colour(p.color)}`, p.bold && 'font-weight:700'];
+      const style = [
+        p.color && `color:${colour(p.color)}`,
+        p.backgroundColor && `background:${colour(p.backgroundColor)}`,
+        p.bold && 'font-weight:700',
+      ];
       return `<span style="${style.filter(Boolean).join(';')}">${inner}</span>`;
     }
     if (node.type === 'Button') {
@@ -174,7 +178,10 @@ export function codexPage(screen: string, lang: Lang, theme: Theme) {
       else if (code === 22) bold = dim = false;
       else if (code === 39) ink = undefined;
       else if (code === 49) paper = undefined;
-      else if ((code === 38 || code === 48) && codes[0] === 2) {
+      else if (code === 38 && codes[0] === 5 && [1, 2, 3].includes(codes[1]!)) {
+        const index = codes.splice(0, 2)[1]!;
+        ink = rgb(c[['error', 'success', 'warning'][index - 1]!]);
+      } else if ((code === 38 || code === 48) && codes[0] === 2) {
         const colour = codes.splice(0, 4).slice(1) as Rgb;
         if (code === 38) ink = colour;
         else paper = colour;

@@ -1,5 +1,6 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
 import { duration, translate, type Locale } from './copy'
+import { modelTitle } from './phrases'
 import { offerFailure } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
@@ -325,9 +326,6 @@ export function recovery(view: SnapProvider, current: string, now: number, sessi
   return back ? `${back.c.label} ${translate(locale)('back in {0}', duration(fmtDuration(back.t - now), locale))}` : ''
 }
 
-/** A model as the band names it: "opus-5-5" for "claude-opus-5-5". */
-export const shortModel = (model: string) => model.replace(/^claude-/, '')
-
 /** Round up so a pending reading never shows zero minutes left. */
 export function countedIn(w: SnapWindow | undefined, now: number): number | undefined {
   const left = Date.parse(w?.confirming?.by ?? '') - now
@@ -410,9 +408,9 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     if (!hidden.includes(key) && locale !== 'en') {
       const hours = snap.config.return_after_idle_hours
       const back = hours === undefined ? '' : hours ? t('Return when ready after {0} h idle', hours) : t('Automatic return off')
-      return { level: 'info', text: [shortModel(fell.from), t('Quota used up'), shortModel(fell.model), back].filter(Boolean).join(' · '), action: 'dismiss', key }
+      return { level: 'info', text: [modelTitle(fell.from), t('Quota used up'), modelTitle(fell.model), back].filter(Boolean).join(' · '), action: 'dismiss', key }
     }
-    if (!hidden.includes(key)) return { level: 'info', ...W.fallback(shortModel(fell.from), shortModel(fell.model), snap.config.return_after_idle_hours), action: 'dismiss', key }
+    if (!hidden.includes(key)) return { level: 'info', ...W.fallback(modelTitle(fell.from), modelTitle(fell.model), snap.config.return_after_idle_hours), action: 'dismiss', key }
   }
   // A retry that kept the session where it was shows for 15 minutes, or until dismissed, unless a
   // move came after it.

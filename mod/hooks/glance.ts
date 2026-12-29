@@ -21,8 +21,9 @@ export type Tile = {
   compact?: string
 }
 
-export function quotaTone(left: number, priority: boolean, uncertain = false): Tone {
-  return uncertain || left <= 0 ? 'dim' : left < 30 ? 'yellow' : priority ? 'green' : 'fg'
+/** Remaining quota follows levelOf in ui/src/features/quota/constants.ts on every account. */
+export function quotaTone(left: number, uncertain = false): Tone {
+  return uncertain || left <= 0 ? 'dim' : left < 30 ? 'red' : left < 70 ? 'yellow' : 'green'
 }
 
 export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale'>) {
@@ -31,7 +32,14 @@ export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale
   const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
   const reset = at > now ? phrases(locale)('resets', when(at, now, locale))
     : m.resetUnknown ? t('reset unknown') : ''
-  return [m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '', m.incomplete ? t('incomplete') : '', pending, reset].filter(Boolean).join(' · ')
+  const shared = Date.parse(m.blocker?.reset_at ?? '')
+  const blocked = !m.blocker ? '' : [t(m.blocker.kind === '5h' ? '5-hour quota used up' : 'Weekly quota used up'), shared > now
+    ? phrases(locale)('resets', when(shared, now, locale)) : t('reset unknown')].join(' · ')
+  const own = !blocked ? reset : reset && shared !== at ? m.label + ' ' + reset : ''
+  return [
+    blocked, m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '',
+    m.incomplete ? t('incomplete') : '', pending, own,
+  ].filter(Boolean).join(' · ')
 }
 
 /** An account recovering is not a routing decision. Require a time for every spent applicable limit. */
@@ -61,7 +69,7 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const weekly = seats.filter(c => !c.absent?.includes('7d'))
   const parts: Part[] = (pool?.parts ?? []).map((left, n) => ({
     fill: left === null ? null : left / 100,
-    tone: quotaTone(left ?? 0, weekly[n]?.id === first, pool?.stale),
+    tone: quotaTone(left ?? 0, pool?.stale || weekly[n]?.incomplete),
   }))
   const known = parts.length > 0 && parts.every(p => p.fill !== null) && !weekly.some(c => c.incomplete)
   const sum = (pool?.parts ?? []).reduce<number>((n, left) => n + (left ?? 0), 0)
@@ -96,16 +104,16 @@ export function modelLine(f: Facts, short = false) {
 export function tiles(i: BandInput, f: Facts): Tile[] {
   const { locale, t, ctx, cache: c } = f
   const say = phrases(locale)
-  const provider = f.acct?.provider ?? providerOfModel(i.sess.model)
-  const priority = !f.proxied || (!!i.snap?.expected?.[provider] && (!f.acct?.cred || f.acct.cred.id === i.snap.expected[provider]))
+  const account = f.acct?.cred
+  const muted = !!account && (account.disabled || !inUse(account))
   const result = f.quota.map((q): Tile => {
     const m = q.meter
-    const tone = m ? quotaTone(m.remaining, priority, m.stale || m.incomplete || m.confirming) : 'dim'
+    const tone = m ? quotaTone(m.remaining, muted || m.stale || m.incomplete || m.confirming || !!m.blocker) : 'dim'
     return {
       key: q.key, label: m?.label ?? q.label, value: m ? say('left', leftFigure(m.remaining)) : '—',
       tone, parts: [{ fill: m ? m.remaining / 100 : null, tone }],
       caption: m ? resetCaption(m, i.now, f) : q.missing,
-      compact: m && !m.stale && !m.incomplete && !m.confirming && m.reset && locale === 'en'
+      compact: m && !m.blocker && !m.stale && !m.incomplete && !m.confirming && m.reset && locale === 'en'
         ? t('resets in {0}', m.reset) : undefined,
     }
   })

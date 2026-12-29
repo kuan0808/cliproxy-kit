@@ -128,7 +128,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         </Box>,
       )
       for (const { kind, w, m, label, caption } of meters) {
-        const tone = m ? P[quotaTone(m.remaining, first, m.stale || m.incomplete || m.confirming || out)] : P.dim
+        const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || c.disabled)] : P.dim
         const meter = [
           <Box key="label" width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>,
           <Box key="left" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={P.track === 'subtle' && tone === P.green ? P.fg : tone}>{m ? t('{0} left', leftFigure(m.remaining)) : '—'}</Text></Box>,

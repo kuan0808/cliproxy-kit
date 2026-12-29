@@ -110,6 +110,13 @@ export const scenes: Record<string, Scene> = {
   stale: { snap: variant(k => { k.windows[0]!.coverage = 'stale'; k.windows[0]!.stale = true; k.windows[0]!.observed_at = iso(-45 * MIN) }) },
   confirming: { snap: variant(k => { k.windows[1]!.coverage = 'confirming'; k.windows[1]!.confirming = { remaining: 1, by: iso(5 * MIN) } }) },
   fable: { snap: variant(k => { k.windows.shift(); k.absent = ['5h']; k.limiting_window = '7d' }) },
+  'blocked-five': { snap: variant(k => { k.windows[0]!.remaining = 0 }), pane: true },
+  'blocked-family': { snap: variant(k => {
+    k.windows.shift()
+    k.absent = ['5h']
+    k.limiting_window = '7d'
+    k.windows[0]!.remaining = 0
+  }) },
   extended: { snap: variant(k => { k.windows.push({ ...k.windows[0]!, kind: '30d', label: '30-day', remaining: 0.11 }); k.limiting_window = '30d' }) },
   'off-list': { snap: snap({ accounts_unread: true }) },
   single: { snap: variant((k, rows) => { rows.splice(1) }) },

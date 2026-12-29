@@ -6,32 +6,32 @@
 
 ## In Claude Code
 
-Cards while Claude waits, one line while it works:
+The cards stay open during a turn. Choose **less** for a compact view.
 
 | On the band | Means |
 | --- | --- |
 | **Account** | The selected account, plan and model. Before the first turn, `expected` marks an estimate. Different serving and selected accounts appear as **Last** and **Next**. |
-| **Limiting window** | The compact band keeps this reading even while busy. An extended limit such as 30-day gets its own card when it limits the model. Each reading shows its age. Stale or incomplete coverage is marked. |
-| **5-hour**, **Weekly** | That account's use of each window, and when it resets. A plan without a 5-hour limit has no 5-hour tile; `quota` says which limits the plan lacks. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
-| **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. |
+| **Limiting window** | The compact band keeps this reading even while busy. An extended limit such as 30-day gets its own card when it limits the model. Stale or incomplete readings are marked. Open **Quota** for details. |
+| **5-hour**, **Weekly** | How much quota the account has left and when it resets. A plan without a 5-hour limit has no 5-hour tile. **Quota** lists missing limits. The model's own weekly limit takes the Weekly tile, under its name, while it has less left than the week, unless shown separately. |
+| **Weekly Fable** | On a proxied Claude account with no 5-hour limit: Fable's own weekly limit fills the freed place, whatever the session's model and whichever limit has less left. `no separate limit` when the account has none, so Fable draws on the week alone. If the shared week is empty, Fable’s own balance is dimmed and the weekly limit is named. |
 | **Context** | How full the conversation is. |
 | **Cache** | Time left before the prompt cache goes cold; once cold, what the next turn rewrites and costs. |
-| **Accounts** or **Weekly mean** | Ordinary week coverage, such as 2/3 independent accounts read. A mean appears only for complete readings on comparable plans. While you [leave an account out](#accounts-you-leave-out) it is of the accounts in use, and says how many those are. Open **Quota** for individual windows. |
+| **Weekly total** | Each independent account in use contributes 100 percentage points. With four accounts at 64%, 0%, 26% and 0%, the total reads `90% / 400% left`. Each segment represents one account. Open **Quota** for its own windows. |
 | **The rows above** | A warning stays in the first row while it holds. A question you opened, or an action still running or refused, shows under it. Without a warning, one row has the question, the result or a note (warnings and notes: the proxy `retrying` your account or an account `resting`, no answer yet, why the next request cannot be served now, a cold next turn, a session moved, a context filling up). A command's `done` goes away by itself and never covers a warning. [Notice timing and dismissed notes](architecture.md#quota-band). |
 
 ![Weekly Fable on a Claude account with no five-hour limit](images/fable.png)
 
 | Control | What it does |
 | --- | --- |
-| **Switch account** or **Change model** | Choose another account, or choose a provider and model. |
+| **Switch** or **Change model** | Choose another account, or choose a provider and model. |
 | `Prefer` | With a [manual extra usage rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
-| `Use <model>` / `Keep current model` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
-| **Back to requested model** | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
+| `Use <model>` / `Keep <model>` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
+| `Back to <model>` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
 
-**Identify this client.** After a successful Claude turn, open **Switch account** or **Change
+**Identify this client.** After a successful Claude turn, open **Switch** or **Change
 model** and choose **Identify this client**. It shows the reference that a rule for
 [extra usage](configuration.md#claude-extra-usage) in the file names. This works before the first rule.
 Shared sessions cannot identify a single owner.
@@ -64,7 +64,7 @@ nothing itself: that place is **Quota Pilot**, **Settings**.
 
 | Where | What it says |
 | --- | --- |
-| **Weekly mean** | `2 of 3 accounts in use`, or `Only a••• is used` |
+| **Weekly total** | `2 of 3 accounts in use`, or `Only a••• is used` |
 | The row above, while this conversation is on an account you left out | `c••• · not used for now · Likely next a•••` |
 | **Account**, and the switch menu, where it has no button unless it serves this model for the others | `not used for now, back Dec 25, 16:00`. A new account waits as `new, not used yet`. |
 | `quota` | How many are in use beside the provider's name, and the same words first at each account left out. One that takes over for them says `taking over for now` and counts as in use; one that serves a single model for them still counts as left out. |
@@ -77,14 +77,14 @@ read again. Any other warning comes before it. With no account left out, the ban
 
 When the requested model runs out on every serving account, the band can ask about the
 first eligible Codex model in your [replacement order](configuration.md#policy).
-Check the provider and model before choosing.
+The default choice keeps the current model. Resend any interrupted message after choosing.
 
 1. **Use** sends future turns in this session to that model, including side requests such
-   as titles and subagents. Codex receives the full history and tool data. The cache may
+   as titles and subagents. OpenAI receives future messages, full history and tool data. The cache may
    need rebuilding. This press is the confirmation.
-2. **Keep current model** declines for this episode. Polling and reopening the band
+2. `Keep <model>` declines for this episode. Polling and reopening the band
    leave that choice in place. An expired choice needs a fresh check.
-3. **Back to requested model** ends the route, even when provider changes are off.
+3. `Back to <model>` ends the route, even when provider changes are off.
 
 An expired choice or an ended route stays with its cause until you press **OK**. A route
 ends by itself when it stops qualifying: you changed the model, quota came back, or the
@@ -97,8 +97,8 @@ that all tools will work.
 
 The independent account and model menu works even with quota left or no order. It shows the
 latest model in each recognized line, up to three per provider. The current destination
-is disabled. A failed refresh keeps the last successful list. Only the menu asks again
-for a warm cache at your `confirmColdAbove` threshold. With `hand off first`, the band
+is disabled. A failed refresh keeps the last successful list. A manual switch to Codex always asks for confirmation. Cancel is selected first. A warm cache
+at your `confirmColdAbove` threshold also triggers confirmation for an account change. With `hand off first`, the band
 requests the route for the new session after the proxy sees it. Cancelling sends no turn.
 
 ## When an account fails
@@ -139,7 +139,7 @@ The band follows Claude Code's light or dark theme. In the desktop app it draws 
 own quota (see [without the proxy](connections.md#with-and-without-the-band)):
 
 <p align="center">
-  <img src="images/desktop.png" width="720" alt="The band in the desktop app: the signed-in account and model, its 5-hour and weekly use, the context and the cache, as cards with ring gauges">
+  <img src="images/desktop.png" width="720" alt="Desktop preview of the band with the account and model, 5-hour and weekly balances, the context and the cache, as cards with ring gauges">
 </p>
 
 When the next request cannot be served as asked, the band, the Ledger and

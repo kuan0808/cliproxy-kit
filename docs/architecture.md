@@ -2002,7 +2002,7 @@ and key as `quota-pool` does, with the same refusal of a key over plain `http` t
 no redirect, and a loopback address reached without `http_proxy`.
 
 - `show` uses the same `summary` as the Codex footer. It shows Last and Next when service and
-  selection differ, the limiting reading's own age and stale state, the [preflight](#stop-reasons)
+  selection differ, the limiting window’s balance, reset, reading age and stale state, the [preflight](#stop-reasons)
   and any [low-quota reminder](#low-quota-reminders). A running Claude retry appears first, even
   past the deadline to start it. A resting account, selected or offered, says when it is tried
   again in the band's words. In the footer, as in the band, a certain move outranks low quota. Only
@@ -2011,8 +2011,12 @@ no redirect, and a loopback address reached without `http_proxy`.
   of each hold it to that list. The count of them stands in `show`
   and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
   be read only without another warning, with the limiting reading still behind it. An answer with a
-  field of the choice in the wrong type is refused, as with any other field. A time on another day
-  reads `2026-12-25 16:00`.
+  field of the choice in the wrong type is refused, as with any other field. Retry and account return times on another day
+  use `2026-12-25 16:00`. Quota resets use minutes within the hour, then the local clock with
+  tomorrow, weekday or date as needed. The CLI and footer floor positive percentages like the band,
+  keep `<1%` distinct from zero and round reading age to the nearest minute after the first minute.
+  A terminal can emphasize the balance. Pipes and `NO_COLOR` get plain text. Codex uses native
+  text nodes and theme colours. Neither interface changes the JSON returned by `quota-pool`.
 - `watch` polls every 10 s until Ctrl-C. It suppresses unchanged output and clears the terminal
   before showing a change, including loss of ownership. Pipes get no terminal escapes.
 - `identify` prints the verified client reference. `prefer <account id>` and `cancel-preference`
@@ -2023,7 +2027,7 @@ no redirect, and a loopback address reached without `http_proxy`.
 - `switch <account id>` takes only the opaque id `show` prints: a number would be counted again
   from a fresh read and could name another account after the inventory changed, and a masked label
   is not unique, so either is refused before any request (exit 2). It reads the session first,
-  refuses another provider's account before sending anything, and asks `[y/N]`, naming the label
+  refuses another provider's account before sending anything, shows the target’s limiting balance when available, and asks `[y/N]`, naming the label
   and the id, at a terminal: from a pipe or a script it sends nothing (exit 2), and anything but
   yes sends nothing (exit 1). A switch only counts as applied when the boot, owned session,
   command ID, action, account, model, receipt generation and resulting selection agree. Generation
@@ -2510,12 +2514,9 @@ decided once (`view.ts`: the facts, and up to two rows above the band) and drawn
 character cells in a terminal (`terminal.tsx`), and as cards in the desktop app (`desktop.tsx`),
 whose font is proportional and whose widths are CSS lengths. Both paint with the names of Claude
 Code's theme colours (`C` in `logic.ts`), so text and its background follow a light or dark theme
-together. The shared `copy.ts` catalog follows the process locale. `compact.tsx` renders the
-limiting reading, the selected account, any different last account and actions while busy or
-narrow. An account, caption or compact reading too long for its line breaks only between its
-parts (`linesOf` in `copy.ts`), as Chinese would wrap inside a word. An empty or rejected view omits
-empty gauges. Both prefer cards while Claude waits and a strip while it works (also when another mod
-draws above the prompt).
+together. The shared `copy.ts` and `phrases.ts` catalogs follow the process locale.
+`glance.ts` supplies both surfaces with the same readings. The open view stays stable while
+Claude works. A manual fold, another mod or a small host can use the compact layout instead.
 
 A warning keeps the first row while it is true: a read error, else a running retry or the hang
 watch, else the plugin's warnings, a low-quota reminder and a cold next turn. What the reader has
@@ -2543,8 +2544,8 @@ The band says which accounts the [choice](#accounts-in-use) uses and changes non
 and any other value is not. Whether an account can take the session stays the plugin's answer, in
 `blocked`: one that is off and serves a single model for the others is on offer in the switch list, and
 counts as off everywhere else. Left out comes before rest, block and plan, as quota coming back does not
-turn an account on; disabled comes before all. The weekly mean is over the accounts in use, one seat
-each. The count is the plugin's `choice.in_use` of `choice.total`. The caption gives it once each of
+turn an account on. Disabled comes before all. The weekly total counts one independent seat
+per account in use. The count is the plugin's `choice.in_use` of `choice.total`. The caption gives it once each of
 those in use has a reading, else it says how many readings there are.
 `accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
 the rest still shows.
@@ -2554,7 +2555,7 @@ recent other keys are kept.
 
 The quota cards are the account's windows, each with its reset (`view.ts`, `quota`). A stale reading
 without a reset time, and a direct login's reset time that has passed, say `reset unknown`; a fresh
-reading without one says `no reset pending`:
+reading without one shows no reset.
 
 - **5-hour**, unless its reading is missing and the snapshot's `absent` names `5h`, or, on a
   direct login, Claude Code has reported limits without one. Without a known absence, an unread
@@ -2575,18 +2576,16 @@ While a window's lower reading waits to be confirmed (its `confirming`), its car
 and the quota pane says the same in the window's row.
 The page's meter says the same in its own words.
 
-In a terminal the tiles are Account, these, Context, Cache and Accounts: all in a row when they fit
-(a tile that carries a name is at least 24 columns, a meter's 22), else in a row without Accounts,
-else, given seven rows, every tile in two rows of one width, Account and the quota over the rest;
-else compact meters on one or two lines. A quota meter appears only for a window with a reading
-(`5h`, `7d`, `fable`, or the window's name in the other languages); when both do not fit, the week or Fable's with more left drops first. A figure
-reads `64% used` where every quota tile has room for it beside its label, else `64%` on every tile.
-Of the texts on the [accounts in use](#accounts-in-use), measured in cells with made-up accounts, the
-widest line in the 22-column card (room for 18) is 18 in English, 17 in Russian and 11 in both Chinese,
-in the 24-column account card (room for 20) 20, 20 and 19, and in the row above a 40-column band (room
-for 35 with its mark) 35, 32 and 29. No word is cut in any of the four languages.
-The desktop app's cards share one width per column: all in a row, else rows of three or two, the
-account card tall beside rows of gauges when there is a card too many.
+In a terminal, account, quota, context, cache and weekly total wrap into rows of tiles.
+The desktop uses equal columns of cards and ring gauges. Each quota says how much is left,
+including a positive fraction below one percent. Only context occupancy says how much was used.
+A weekly total adds percentage points over independent seats and labels the denominator.
+A missing or pending reading withholds the total. A family allowance blocked by an exhausted
+shared five-hour or weekly window keeps its own number in grey. It names the blocking window
+and its known reset. If both block it, the later reset controls. A missing deadline stays unknown.
+As in Ledger and Settings, measured balances below 30% are red, 30% to under 70% amber and
+70% or more green. Empty tracks and unavailable readings use inactive ink. Terminal themes
+supply the actual colours. Uncoloured output still labels every remaining percentage.
 
 The quota pane lists the [windows in the band snapshot](#reading-quota), one row per kind
 any account of the provider reports or says it lacks. Each row keeps its meter space and

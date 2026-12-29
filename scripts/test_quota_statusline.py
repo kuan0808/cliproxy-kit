@@ -137,7 +137,7 @@ def strings(node):
 
 def flat(tree):
     """The tree's words, its parts one space apart."""
-    return ' '.join(s for s in strings(tree) if s.strip())
+    return ' '.join(''.join(strings(tree)).split())
 
 
 def bounded(tree):
@@ -170,8 +170,8 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
 clock = Clock()
 line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'owned: {flat(tree)!r}')
-check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
+check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day 20% left 13m ago', f'owned: {flat(tree)!r}')
+check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x•••  gpt-6.3-astra  30-day 20% left  13m ago' and bounded(tree), f'one line of text, parts two columns apart: {tree}')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
 with open(os.path.join(os.path.dirname(HERE), 'mod', 'tests', 'window-names.ts'), encoding='utf-8') as f:
     window_names = json.loads('{' + f.read().split('= {', 1)[1])
@@ -183,9 +183,22 @@ for lang, names in window_names.items():
         with mock.patch.dict(os.environ, {'LC_ALL': lang}):
             answers[BASE + 'session'] = (200, named)
             shown = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-        check(f' gpt-6.3-astra {name} · ' in shown, f'{lang} {kind} in the footer: {shown!r}')
+        check(f' gpt-6.3-astra {name} ' in shown and '20%' in shown, f'{lang} {kind} in the footer: {shown!r}')
 answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
 seen[:] = [(BASE + 'session', KEY, f'codex:{T1}', None)]
+# Exercise the actual UI tree, including the amber boundary and the unknown reading.
+for fraction, figure, colour in [(0, '0%', 'status-metadata'), (.001, '<1%', 'red'),
+                                 (.299, '29%', 'red'), (.3, '30%', 'yellow'), (.59, '59%', 'yellow'),
+                                 (.7, '70%', 'green')]:
+    doc = json.loads(json.dumps(owned('codex:' + T1)))
+    doc['pool']['codex']['credentials'][0]['windows'][1].update(remaining=fraction, reset_at=iso(2025))
+    now = time.time()
+    with mock.patch.dict(os.environ, {'LC_ALL': 'zh_TW.UTF-8'}):
+        trial = qs.draw(doc, None, now, 'gpt-6.3-astra', now, None)
+    meter = trial['children'][-1]
+    check(f'30 天 剩 {figure} 34 分鐘後重設 13 分鐘前' in flat(trial) and bounded(trial)
+          and meter['children'][1]['props']['color'] == colour and '\x1b' not in ''.join(strings(trial)),
+          f'{fraction} balance, clock and native colour: {trial}')
 for _ in range(30):
     clock.now += 0.3  # Codex reads about once a second, debounced at 300 ms
     line.tree(snapshot())
@@ -239,14 +252,16 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session, mode
                                                                       stop={'code': 'all_resting', 'qualified': False, 'provider': 'codex'})))
 line = qs.Statusline(ENV, Clock())
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot All resting · may still start x••• opus-5-5', f'routed, with the stop in place of the age: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot All resting · may still start x••• Opus 5.5', f'routed, with the stop in place of the age: {flat(tree)!r}')
 
 warning = owned('codex:' + T1)
 warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='30d', model='gpt-6.3-astra',
     provider='codex', remaining=.12, observed_at=iso(-780), valid_until=iso(60), reset_at=iso(300)))
 answers[BASE + 'session'] = (200, warning)
-words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words.startswith('Quota Pilot Low quota · 30-day · 12% left · 13 min ago'), f'low before prediction: {words}')
+low_tree = qs.Statusline(ENV, Clock()).tree(snapshot())
+check(low_tree['children'][2]['props']['color'] == 'red', 'low quota uses the same level as Ledger')
+words = flat(low_tree)
+check(words.startswith('Quota Pilot Low quota · 30-day · 12% left · 13m ago · resets in 5 min'), f'low before prediction: {words}')
 # A certain move off a resting account outranks low quota, as in the band, and says why and until when.
 warning['session'].update(switch_imminent=True, switch_reason='resting after 2 failures')
 warning['pool'] = json.loads(json.dumps(POOL))
@@ -300,28 +315,28 @@ changed = flat(qs.Statusline(ENV, Clock()).tree(snapshot(model='gpt-6.2-sol')))
 check(changed == 'Quota Pilot Last y••• gpt-6.3-astra · Next gpt-6.2-sol', f'changed model: {changed}')
 warning['session']['route'] = dict(model='claude-opus-5-5')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words.startswith('Quota Pilot Route paused · opus-5-5'), f'held route: {words}')
+check(words.startswith('Quota Pilot Route paused · Opus 5.5'), f'held route: {words}')
 for field in ('route', 'route_note', 'served_auth_id', 'served_model'):
     del warning['session'][field]
 warning['session'].pop('next_auth_id')
 warning['session']['reminder']['valid_until'] = iso(-1)
 warning['pool'] = {'codex': {'credentials': [dict(cred(X, 'x•••', -180), incomplete=True, stale_coverage=True)]}}
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check('80% used · incomplete · stale · 13 min ago' in words and 'Low quota' not in words, f'partial quota: {words}')
+check('20% left incomplete · stale Reset time unknown 13m ago' in words and 'Low quota' not in words, f'partial quota: {words}')
 
 warning['pool']['codex']['credentials'][0]['windows'][1]['coverage'] = 'confirming'
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(' · confirming · 13 min ago' in words, f'reading waiting for a second one: {words}')
+check(' · confirming Reset time unknown 13m ago' in words, f'reading waiting for a second one: {words}')
 
 # A reading without a time (the proxy no longer trusts it) keeps the footer, on another account or this one.
 undated = json.loads(json.dumps(owned(f'codex:{T1}')))
 undated['pool']['codex']['credentials'][1]['windows'] = [{'kind': '7d', 'remaining': .5, 'stale': True}]
 answers[BASE + 'session'] = (200, undated)
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'another account undated: {words}')
+check(words == 'Quota Pilot x••• gpt-6.3-astra 30-day 20% left 13m ago', f'another account undated: {words}')
 undated['pool']['codex']['credentials'][0]['windows'] = [{'kind': '30d', 'remaining': .2, 'stale': True}]
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
-check(words.endswith('30-day · 80% used · stale · unknown'), f'undated reading: {words}')
+check(words.endswith('30-day 20% left stale Reading and reset times unknown'), f'undated reading: {words}')
 
 # Different keys: each reads with its own and sees only what the proxy gives that key.
 seen.clear()
@@ -344,7 +359,7 @@ for status, reply in [(401, {}), (200, owned('codex:different')), (200, unowned(
     answers[BASE+'session'] = (200, owned(f'codex:{T1}'))
     timer = Clock()
     client = qs.Statusline(ENV, timer)
-    check('30-day · 80% used · 13 min ago' in flat(client.tree(snapshot())), 'older limiting window')
+    check('30-day 20% left 13m ago' in flat(client.tree(snapshot())), 'older limiting window')
     timer.now += 11
     answers[BASE+'session'] = (status, reply)
     cleared = flat(client.tree(snapshot()))
@@ -443,8 +458,11 @@ check(time.time() - started < 3 and flat(tree).startswith('Quota Pilot x••�
 time.sleep(2)
 delay['seconds'] = 0
 # A read that just started after a pause is stale at once when the last answer is over 30 s old.
-tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
-check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale after a pause: {flat(tree)!r}')
+paused = json.loads(json.dumps(owned('codex:' + T1)))
+paused['pool']['codex']['credentials'][0]['windows'][1]['observed_at'] = datetime.datetime.fromtimestamp(
+    clock.now - 780, datetime.timezone.utc).isoformat()
+tree = qs.draw(paused, None, clock.now, 'gpt-6.3-astra', clock.now + 31, clock.now + 30)
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day 20% left 14m ago', f'stale after a pause: {flat(tree)!r}')
 tree = qs.draw(owned(f'codex:{T1}'), None, clock.now, 'gpt-6.3-astra', clock.now + 29, clock.now + 28)
 check('stale' not in flat(tree), f'not stale before: {flat(tree)!r}')
 
@@ -471,12 +489,12 @@ answers[BASE + 'session'] = (200, lambda key, session: (gate.wait(20), (200, own
 sclock.now += 10
 started = time.time()
 tree = slow.tree(snapshot())
-check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'cached while the refresh hangs: {flat(tree)!r}')
+check(time.time() - started < 3 and flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day 20% left 13m ago', f'cached while the refresh hangs: {flat(tree)!r}')
 sclock.now += 4.8
-check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', 'unmarked at 4.8 s')
+check(flat(slow.tree(snapshot())) == 'Quota Pilot x••• gpt-6.3-astra 30-day 20% left 13m ago', 'unmarked at 4.8 s')
 sclock.now += 0.3
 tree = slow.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale past 5 s: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Timed out x••• gpt-6.3-astra 30-day 20% left 13m ago', f'stale past 5 s: {flat(tree)!r}')
 gate.set()
 
 # A proxy that fails: the last reading marked stale with why; with none, the error alone.
@@ -485,7 +503,7 @@ clock.now += 11
 line.tree(snapshot())
 time.sleep(0.2)
 tree = line.tree(snapshot())
-check(flat(tree) == 'Quota Pilot stale · Connection failed x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'stale first, with why last: {flat(tree)!r}')
+check(flat(tree) == 'Quota Pilot stale · Connection failed x••• gpt-6.3-astra 30-day 20% left 13m ago', f'stale first, with why last: {flat(tree)!r}')
 tree = qs.Statusline(ENV, Clock()).tree(snapshot())
 check(flat(tree) == 'Quota Pilot error Connection failed', f'error alone: {flat(tree)!r}')
 seen.clear()
@@ -535,7 +553,7 @@ check(by_id[4]['result']['resources'] == [{'name': 'statusline', 'uri': 'ui://qu
 check(by_id[5]['result'] == {'resourceTemplates': []}, 'no templates')
 contents = by_id[6]['result']['contents']
 check(len(contents) == 1 and contents[0]['uri'] == 'ui://quota-pilot/statusline' and contents[0]['mimeType'] == 'application/json'
-      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra 30-day · 80% used · 13 min ago', f'one JSON tree: {contents}')
+      and flat(json.loads(contents[0]['text'])) == 'Quota Pilot x••• gpt-6.3-astra 30-day 20% left 13m ago', f'one JSON tree: {contents}')
 check(by_id[7]['error']['code'] == -32602 and by_id[8]['error']['code'] == -32602 and by_id[9]['error']['code'] == -32601, 'unknown uri, tool, method')
 check(flat(json.loads(by_id[10]['result']['contents'][0]['text'])).startswith('Quota Pilot Thread not linked'), 'a read without a snapshot (the model\'s) names no session')
 check(by_id[None]['error']['code'] == -32700, 'a line that is not JSON')

@@ -32,7 +32,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/band-dark.png">
-    <img src="docs/images/zh-TW/readme/band-light.png" width="838" alt="Claude Code 的對話畫面，輸入框上方框出額度列：帳號、5 小時與每週用量、上下文和快取">
+    <img src="docs/images/zh-TW/readme/band-light.png" width="838" alt="Claude Code 的對話畫面，輸入框上方框出額度列：帳號、5 小時與每週剩餘額度、上下文和快取">
   </picture>
 </p>
 
@@ -59,29 +59,29 @@
 
 ### 在輸入框旁看額度
 
-Claude Code 的**額度列**主要有三個按鈕：
+在 Claude Code 按「換帳號」，可以比較額度或變更模型。
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/buttons-dark.png">
-    <img src="docs/images/zh-TW/readme/buttons-light.png" width="838" alt="標上編號的額度列：1 切換帳號、2 按 Codex 變更模型、3 交接。打開的選單列出各帳號的每週用量">
+    <img src="docs/images/zh-TW/readme/buttons-light.png" width="838" alt="標上編號的額度列：1 切換帳號、2 按 Codex 變更模型、3 交接。選單列出各帳號還剩多少額度">
   </picture>
 </p>
 
-1. **切換帳號**：清單會列出每個帳號用了多少。
-2. **變更模型**：按 `Codex ›`，把這段對話換到 Codex 的模型。
-3. **交接**：Claude 寫筆記，新對話從筆記開始。上下文快滿或要重建快取時會出現，並依 API 價格估算費用。
+1. **換帳號**。先看各帳號還剩多少額度，再選要換到哪個帳號。
+2. **變更模型**。按 `Codex ›` 選模型。確認切換前，先看哪些資料會送到 OpenAI。
+3. **交接**。Claude 寫筆記，新對話從筆記開始。上下文快滿或要重建快取時會出現，並依 API 價格估算費用。
 
 **Codex** 在輸入框下方有一行唯讀文字：
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/codex-dark.png">
-    <img src="docs/images/zh-TW/readme/codex-light.png" width="838" alt="Codex 的唯讀狀態列：Quota Pilot、帳號、gpt-5.5、每週額度已用 38%、2 分鐘前讀取">
+    <img src="docs/images/zh-TW/readme/codex-light.png" width="838" alt="Codex 的唯讀狀態列：Quota Pilot、帳號、gpt-5.5、每週額度剩 59%、重設時間和多久前讀取">
   </picture>
 </p>
 
-顯示帳號、模型、已用額度和多久前讀取。換帳號要在終端機執行 `quota-session switch`。[設定方式和限制](docs/clients.zh-TW.md#在-codex-的狀態列)
+狀態列會顯示帳號、模型、剩餘額度、已知的重設時間和多久前讀取。換帳號要在終端機執行 `quota-session switch`。[設定方式和限制](docs/clients.zh-TW.md#在-codex-的狀態列)
 
 ### 知道下一個會用哪個帳號
 

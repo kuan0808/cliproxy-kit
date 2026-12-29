@@ -115,7 +115,7 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
   }
   if (q.status === 'ended' || q.status === 'expired' || q.status === 'refused') {
     const detail = q.reason && q.reason !== 'user' && q.reason !== 'replaced' && q.reason !== 'expired' ? outcomeText(locale, q.reason) : ''
-    return { ...base, title: w[q.status] + ' · ' + (q.status === 'refused' ? source : q.model), detail, close }
+    return { ...base, title: w[q.status] + ' · ' + (q.status === 'refused' ? modelTitle(source) : q.model), detail, close }
   }
   const generation = session.generation
   if (q.status !== 'pending' || session.route || snap.config.transfer !== 'suggest' ||

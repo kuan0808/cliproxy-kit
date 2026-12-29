@@ -126,14 +126,14 @@ Claude Code session has after [step 3](../README.md#quick-start); anywhere else,
 ## In a terminal
 
 `show` and `watch` use the account selected for the next turn. When a different account served
-the last turn, **Last** and **Next** distinguish them. Check the limiting window and the age
-of that reading. A recent reading for another window cannot make it fresh. A resting account
+the last turn, **Last** and **Next** distinguish them. Check how much quota is left in the limiting window, when it resets and how old
+that reading is. A positive balance below 1% reads `<1% left`. A recent reading for another window cannot make it fresh. A resting account
 says when it is tried again, such as `b••• · resting · back in 4m · Likely next a•••`. While you
 [leave an account out](band.md#accounts-you-leave-out), one line says `2 of 3 accounts in use`, and an
 account left out has no switch command, unless it serves this model for the others. When nothing is
 sent, the line starts with `Stopped`. It says where to change your choice, which no command here does.
-Copy a switch command from an eligible row.
-It includes the session even when supplied by flag.
+Copy a switch command from an eligible row. It includes the session ID. When the target has a
+limiting window, its balance appears here and again before confirmation. Press Enter to cancel.
 
 ```sh
 quota-session show --session claude:SESSION_ID
@@ -257,10 +257,11 @@ From a clone, `python3 scripts/quota-session.py` runs the same command.
 Codex CLI 0.177.3 and later can show the same session under its prompt, read only:
 
 ```text
-Quota Pilot  x•••  gpt-6.3-astra  30-day · 80% used · 13 min ago
+Quota Pilot  x•••  gpt-6.3-astra  30-day 20% left resets Sat 12:00  13m ago
 ```
 
-The footer gives a warning priority over a meter. A thread without a linked reply shows only
+A warning takes priority over a balance. A narrow footer may wrap or truncate the line. Run
+`quota-session show` for the complete reading. A thread without a linked reply shows only
 `No linked reply yet`, as `quota-session show` does. After you change models, it shows the new
 selection and waits for matching quota data. Use `quota-session switch` in a terminal.
 

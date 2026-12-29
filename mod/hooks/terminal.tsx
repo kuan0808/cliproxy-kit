@@ -176,15 +176,20 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const shorter = x.compact ?? x.caption
     const caption = cells(x.caption) <= inner ? x.caption : x.key === 'ctx' && cells(shorter) > inner
       ? shorter.replace(' · ', ' ') : shorter
+    // Break a long date at a space before splitting a two-character word such as 重設.
+    const lines = cells(caption) <= inner ? [caption] : caption.split(' · ').flatMap(part => {
+      const last = part.lastIndexOf(' ')
+      if (cells(part) > inner && last > 0 && cells(part.slice(0, last)) <= inner && cells(part.slice(last + 1)) <= inner)
+        return [part.slice(0, last), part.slice(last + 1)]
+      return wrapped(part, inner)
+    })
     return (
       <Box key={x.key} width={w} paddingX={1} flexDirection="column" backgroundColor={C.tile}>
         <Box justifyContent="space-between" columnGap={1} flexWrap="wrap">
           {dim(label)}{figure(value, x.tone)}
         </Box>
         {x.parts.length ? pieces(els, x.parts, x.key === 'all' ? inner : track) : dim(' ')}
-        {caption ? caption.split(' · ').length > 1 && cells(caption) > inner
-          ? caption.split(' · ').map((part, n) => <Text key={String(n)} color={C.dim}>{part}</Text>)
-          : line(caption, inner) : dim(' ')}
+        {lines.map((part, n) => <Text key={String(n)} color={C.dim}>{part || ' '}</Text>)}
       </Box>
     )
   }

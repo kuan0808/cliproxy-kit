@@ -35,20 +35,20 @@ function session(thread: string | null) {
   const window = (kind: string, remaining: number, resets: number) => ({
     kind,
     remaining,
-    observed_at: iso(-130),
+    observed_at: iso(-22),
     reset_at: iso(resets),
   });
   const id = '0'.repeat(16);
   const account = {
     id,
     auth_index: '',
-    label: 'x•••',
+    label: 'm•••',
     order: 1,
     tier: 1,
     reason: 'ready',
     sessions: 1,
     limiting_window: '7d',
-    windows: [window('5h', 0.81, 9000), window('7d', 0.62, 260000)],
+    windows: [window('5h', 0.81, 9000), window('7d', 0.59, 260000)],
   };
   return {
     schema_version: 1,

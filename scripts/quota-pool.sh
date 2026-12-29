@@ -19,7 +19,7 @@ Checks the requested model against its weekly quota or a named window.
 A missing, stale or ambiguous reading cannot establish a shortfall.
 
   --model <id>       a model, as the proxy lists it for clients (repeat for more than one)
-  --floor <percent>  a percent from 0 to 100; gives each model a verdict, and needs --model
+  --floor <percent>  minimum quota left, from 0 to 100 percent. Needs --model.
   --schema-version   1 (the default: the weekly document) or 2 (any window; needs python3)
   --window <name>    schema 2 only: the window to judge, needs --model; see "Schema 2" below
   --session <id>     instead of the pool: the one session this key owns; see "Session" below

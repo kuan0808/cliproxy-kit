@@ -39,7 +39,6 @@ import {
   sameModel,
   savedRouteFor,
   sessionAccount,
-  shortModel,
   standingText,
   switchTargets,
   turnCost,
@@ -57,7 +56,7 @@ import {
 
 /** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
 /** `reset` is the time until the limit resets, '' for none known; `resetUnknown` then says one may have passed. */
-export type Meter = { resetAt?: string; age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
+export type Meter = { blocker?: SnapWindow; resetAt?: string; age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -224,9 +223,18 @@ const resetOf = (iso: string | undefined, stale: boolean, now: number) => {
 export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
   const t = translate(locale)
   const elapsed = now - Date.parse(w.observed_at)
+  // A family allowance can outlast the account limits. Like the ledger, show the later
+  // restriction and never promise a time when either blocking window has no reset.
+  const family = w.kind.startsWith('7d_') || w.kind.includes('@')
+  const deadline = (limit: SnapWindow) => limit.reset_at ? Date.parse(limit.reset_at) : Infinity
+  const blocker = !failed && family && w.remaining > 0 ? cred.windows
+    .filter(x => (x.kind === '5h' || x.kind === '7d') && x.remaining === 0 && !x.stale &&
+      !x.confirming && (!x.coverage || x.coverage === 'measured') && deadline(x) > now)
+    .sort((a, b) => deadline(b) - deadline(a))[0] : undefined
   const limiting = w.kind === cred.limiting_window
   const stale = failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage
   return {
+    blocker,
     age: !Number.isFinite(elapsed) ? t('unknown') : elapsed < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(elapsed), locale)),
     remaining: w.remaining * 100, ...resetOf(w.reset_at, stale, now), stale,
     incomplete: limiting && cred.incomplete,
@@ -281,7 +289,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const previousModel = acct?.session.served_model
   if (served && (served !== acct?.session.auth_id || previousModel && previousModel !== model)) {
     const last = Object.values(snap!.providers).flatMap(p => p.credentials).find(c => c.id === served)
-    const previous = [last?.label ?? t('Removed account'), previousModel && previousModel !== model ? shortModel(previousModel) : ''].filter(Boolean).join(' ')
+    const previous = [last?.label ?? t('Removed account'), previousModel && previousModel !== model ? modelTitle(previousModel) : ''].filter(Boolean).join(' ')
     account = [`${t('Last')} ${previous}`, acct?.cred ? `${t('Next')} ${account}` : account].join(' · ')
   }
   const meter = (w?: SnapWindow) => w && shownCred ? meterOf(w, shownCred, now, sess.clientLocale, !!bandError) : undefined
@@ -343,7 +351,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     else act.send(move)
   }
   // Back from a model's fallback goes to that model; from another provider, to the session's own.
-  const backName = saved?.from ? shortModel(saved.from) : providerTitle(original)
+  const backName = saved?.from ? modelTitle(saved.from) : providerTitle(original)
   const unroute: Move = { action: 'unroute', fields: {}, text: t('Back to {0}', backName) }
 
   const life = ui.noticeLife?.text === ui.notice ? ui.noticeLife : null
@@ -351,7 +359,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const onItsWay = ui.pending.some(p => sendingText(p) === ui.notice)
   const notice: Row | null = ui.notice && !(life && now >= life.until)
     ? {
-      key: 'notice', tone: ui.noticeIsError ? 'warn' : 'info', title: ui.notice, detail: '', short: life?.short || undefined, acts: [], busy: ui.busy,
+      key: 'notice', tone: ui.noticeIsError ? 'warn' : 'info', title: ui.notice, detail: '', short: life?.short || undefined, acts: [], busy: ui.busy && !ui.handoffNotice,
       close: ui.busy || onItsWay ? undefined : { key: 'dismiss', label: t('ok'), run: () => act.ui({ notice: '' }) },
     }
     : null
