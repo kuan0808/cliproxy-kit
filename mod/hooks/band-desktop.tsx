@@ -3,7 +3,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { SIGN } from './band-terminal'
 import { cells } from './copy'
-import { leftFigure, type Gauge, type Glance, type Level, type Message } from './glance'
+import { kept, leftFigure, type Gauge, type Glance, type Level, type Message } from './glance'
 import { DESK } from './logic'
 import { LOOK } from './look'
 import type { Act } from './view'
@@ -34,7 +34,7 @@ export function desktopGlance(els: Els, g: Glance, columns: number): RenderEleme
     </Box>
   ) : null
   const controls = g.controls.length || g.offer ? (
-    <Box key="controls" columnGap={0.5} flexShrink={0} alignItems="center" flexWrap="wrap" justifyContent="flex-end">
+    <Box key="controls" columnGap={0.5} flexShrink={columns < 70 ? 1 : 0} alignItems="center" flexWrap="wrap" justifyContent="flex-end">
       {g.offer ? <Button key={g.offer.key} label={g.offer.label} onPress={g.offer.run!} /> : null}
       {g.controls.map(quiet)}
     </Box>
@@ -78,10 +78,19 @@ export function desktopGlance(els: Els, g: Glance, columns: number): RenderEleme
     ])
   }
 
-  // Without room for all of them, the conversation's goes first.
-  const fits = Math.max(1, card ? Math.floor((columns - 34) / 17) : Math.floor((columns - 34 - (g.usual ? 0 : cells(g.note.text) + 1)) / 27))
-  const shown = g.gauges.length > fits ? [...g.gauges.filter(x => !x.room), ...g.gauges.filter(x => x.room)].slice(0, fits) : g.gauges
-  const gauges = shown.map((x, n) => card
+  // A tile keeps its name, figure, bar and time in 15 columns. Where the quotas do not have that much each, they
+  // stand as text; the conversation's gauge goes first, then the bars, then the times: the figures always stay.
+  const must = kept(g.gauges)
+  const buttons = g.controls.reduce((sum, a) => sum + cells(a.label) * 0.8 + 2, g.offer ? cells(g.offer.label) * 0.8 + 3 : 0)
+  const places = Math.floor((columns - 12 - buttons - Math.max(cells(g.who) + 2, cells(g.note.text) * 0.7)) / 18.5)
+  const tiles = card && places >= must.length
+  const room = columns - 28 - (g.usual ? 0 : cells(g.note.text) + 1) - (g.offer ? cells(g.offer.label) + 4 : 0)
+  const needs = (list: Gauge[], extra: number): number => list.reduce((sum, x) => sum + cells(`${x.name}${g.say('left', leftFigure(x.left))}${x.until}`) + 4 + (x.room ? 0 : extra), 0)
+  const bars = needs(g.gauges, 7) <= room
+  const times = needs(must, 0) <= room
+  const all = tiles ? places >= g.gauges.length : needs(g.gauges, 0) <= room
+  const shown = all ? g.gauges : must
+  const gauges = shown.map((x, n) => tiles
     ? (
       <Box key={x.key} flexGrow={1} width={0} minWidth={0} flexDirection="column">
         <Box justifyContent="space-between" columnGap={1}>
@@ -93,10 +102,10 @@ export function desktopGlance(els: Els, g: Glance, columns: number): RenderEleme
     )
     : (
       <Box key={x.key} columnGap={1} alignItems="center" flexShrink={0}>
-        {dim(x.name)}{value(x)}{x.room ? null : bar(x, 7)}{x.until ? dim(x.until) : null}
+        {dim(x.name)}{value(x)}{x.room || !bars ? null : bar(x, 7)}{x.until && times ? dim(x.until) : null}
       </Box>
     ))
-  const middle: RenderChildren[] = g.message ? [message(g.message)] : card ? gauges : [<Box key="gauges" flexGrow={1} columnGap={2} flexWrap="wrap" alignItems="center">{gauges}</Box>]
+  const middle: RenderChildren[] = g.message ? [message(g.message)] : tiles ? gauges : [<Box key="gauges" flexGrow={1} columnGap={2} flexWrap="wrap" alignItems="center">{gauges}</Box>]
   return frame([who, ...middle, controls])
 
   function frame(children: RenderChildren[]): RenderElement {

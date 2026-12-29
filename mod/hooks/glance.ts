@@ -54,6 +54,9 @@ export function modelTitle(model: string): string {
 export const planTitle = (provider: string, plan?: string) => cap(planLabel(provider, plan))
 
 /** What is left as a whole percentage; "<1%" for less than one that is not nothing. */
+/** What stays when room runs short: the quotas, and the conversation's gauge only once it warns. */
+export const kept = (gauges: Gauge[]): Gauge[] => gauges.filter(x => !x.room || x.level === 'near')
+
 export const leftFigure = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.max(0, Math.min(100, Math.floor(left + 1e-7)))}%`)
 
 function nameOf(kind: string, say: Say): string {

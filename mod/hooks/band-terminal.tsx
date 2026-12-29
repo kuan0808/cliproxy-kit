@@ -3,7 +3,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { cells, wrapped } from './copy'
-import { leftFigure, type Choice, type Gauge, type Glance, type Level, type Message } from './glance'
+import { kept, leftFigure, type Choice, type Gauge, type Glance, type Level, type Message } from './glance'
 import { C } from './logic'
 import { LOOK } from './look'
 import type { Act } from './view'
@@ -116,7 +116,7 @@ function gaugesBand(els: Els, g: Glance, width: number): RenderElement {
     const least = (x: Gauge) => Math.max(cells(x.name) + 1 + cells(figure(x, g, true)) + (x.level === 'near' ? 2 : 0), cells(x.until) + 6) + 2 * PAD
     let shown = [...g.gauges]
     const need = () => shown.reduce((n, x) => n + least(x), 0) + shown.length - 1
-    while (shown.length > 1 && need() > middle) shown = shown.some(x => x.room) ? shown.filter(x => !x.room) : shown.slice(0, -1)
+    while (shown.length > 1 && need() > middle) shown = kept(shown).length < shown.length ? kept(shown) : shown.slice(0, -1)
     // Alike where that gives each what it needs, else what each needs and an even share of the rest.
     const free = middle - (shown.length - 1)
     const needs = shown.map(least)
@@ -229,9 +229,9 @@ function lineBand(els: Els, g: Glance, width: number): RenderElement {
     }
   }
   const tries: { bars: number; times: number; rows: Gauge[]; bare?: boolean }[] = []
-  const quotas = g.gauges.filter(x => !x.room)
+  const [must, quotas] = [kept(g.gauges), g.gauges.filter(x => !x.room)]
   for (const bars of [14, 10, 8, 6]) tries.push({ bars, times: 9, rows: g.gauges })
-  tries.push({ bars: 0, times: 9, rows: g.gauges }, { bars: 0, times: 9, rows: quotas }, { bars: 0, times: 1, rows: quotas }, { bars: 0, times: 0, rows: quotas }, { bars: 0, times: 0, rows: quotas, bare: true }, { bars: 0, times: 0, rows: quotas.slice(0, 1) })
+  tries.push({ bars: 0, times: 9, rows: g.gauges }, { bars: 0, times: 9, rows: must }, { bars: 0, times: 1, rows: must }, { bars: 0, times: 0, rows: must }, { bars: 0, times: 0, rows: must, bare: true }, { bars: 0, times: 0, rows: quotas, bare: true }, { bars: 0, times: 0, rows: quotas.slice(0, 1) })
   const span = (t: (typeof tries)[number]) => t.rows.reduce((n, x, k) => n + part(x, k, t.bars, k < t.times, !t.bare).width, 0) + GAP * (t.rows.length - 1)
   const noted = note ? cells(note) + 2 : 0
   // Bars only where one fits beside any note, so that they do not come and go with it.
