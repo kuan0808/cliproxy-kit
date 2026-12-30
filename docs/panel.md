@@ -9,7 +9,12 @@
 Open **Quota Pilot** under **Plugins**. The page uses the panel's login when "remember password" is
 ticked, else it asks for the management key once per tab. The page remembers the last view.
 Ledger, Usage and Forecast share the provider filter. Usage and Forecast also share the
-selected quota window. Switching views clears the search.
+selected quota window. Switching views clears the search. From **All**, Usage opens on the first
+provider without changing the saved filter. Select a provider explicitly to change it.
+
+With no accounts, choose **Connect account** from Ledger, Usage or Forecast. A linked account
+can still be waiting for its first reading. If a read fails, **Retry** keeps the tab and filters.
+The last successful figures stay visible with a warning when available.
 
 - **Ledger** lists accounts in the same order as **Settings**. Each percentage is the quota left. Tap **Total left**
   for the calculation. Every account in use with that limit contributes 100% regardless of plan.
@@ -77,7 +82,8 @@ selected quota window. Switching views clears the search.
   quota reading, the chart still shows past readings.
   If the shared week limits a model, the amount left and the amount usable appear together.
   Press the balance for the calculation or open **Details** for individual rates and possible
-  5-hour pauses grouped by date.
+  5-hour pauses grouped by date. Details also names accounts that can serve the model using
+  only their shared weekly quota.
   The vertical scale counts full accounts. Use the buttons above the chart to choose 7, 14 or 38 days of history and a pace
   over 1, 3, 6 or 24 hours or 7 days. The dashed week ahead starts at the 24-hour pace.
   The dot marks when the selected quota reaches zero. A 5-hour limit can interrupt work sooner.

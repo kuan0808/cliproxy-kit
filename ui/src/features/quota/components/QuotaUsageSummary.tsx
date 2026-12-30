@@ -23,6 +23,7 @@ import {
   formatDate,
   formatDay,
   formatDayTime,
+  ledgerReset,
   formatRate,
   formatShare,
   formatTime,
@@ -146,7 +147,7 @@ function WindowBlock({
           .map((a) =>
             t('quota_usage.before_note_account', {
               account: a.label,
-              when: a.resetAtMs ? formatDayTime(a.resetAtMs, locale) : '—',
+              when: ledgerReset(t, a.resetAtMs, usage.toMs, locale)?.text ?? '—',
             })
           )
           .join(t('quota_usage.list_separator')),

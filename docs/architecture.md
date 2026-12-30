@@ -2192,7 +2192,11 @@ Both views use `displayQueue` for active accounts, followed by the same resting 
 waiting for that data the Ledger keeps the order in the snapshot. This does not change routing.
 The account menu holds Codex credits. The Ledger shows the session total across providers
 in the header, including sessions still bound to unavailable accounts. Usable accounts also
-show their own count. Ledger and Settings use the same reset clock and date formatter.
+show their own count. The four tabs use `ledgerReset` for the date and clock of a quota reset.
+
+A successful empty account list offers the OAuth link in Ledger, Usage and Forecast. A linked
+account awaiting a reading is distinct from a failed request. Retry triggers the same read
+cycle as a refresh without clearing the selection. A retained reading carries its warning.
 
 While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
 accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
@@ -2308,7 +2312,8 @@ without asserting equal request capacity. For Codex or an unmatched pool it uses
 account's last active pace in turn for the provider week. Claude model weeks require
 their own measured total pace over the selected period. Without one they show history only.
 The timeline identifies the accounts eligible to serve a model. When an eligible account
-reports that it has no separate model limit, its shared week supplies its balance.
+reports that it has no separate model limit, its shared week supplies its balance. Details
+names these contributors when the projection includes them.
 The panel projects the shared week first. At each step it caps each model balance by the
 same account's projected weekly balance before choosing the next account and recording
 interruptions. A missing weekly projection for any eligible account leaves the model without

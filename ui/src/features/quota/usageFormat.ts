@@ -95,6 +95,11 @@ export const ledgerReset = (t: TFunction, atMs: number | null, now: number, loca
   return { text, title: formatRelativeInstant(atMs, now, locale) };
 };
 
+export function resetText(t: TFunction, atMs: number, now: number, locale?: string) {
+  const when = ledgerReset(t, atMs, now, locale)?.text;
+  return when ? t('quota_usage.resets_at', { when }) : t('quota_ledger.reset_unknown');
+}
+
 export function windowStopText(
   t: TFunction,
   stop: WindowStop,

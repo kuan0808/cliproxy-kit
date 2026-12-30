@@ -914,6 +914,23 @@ describe('Forecast view', () => {
     expect(markup).not.toContain('class="bigValue"');
   });
 
+  test('an empty timeline offers connection only before the first sign-in', () => {
+    const none = { ...timeline, providers: [] };
+    const state = { status: 'ready' as const, timeline: none, failure: null, latest: none };
+    const empty = normalizeQuotaPilotSnapshot({ ...rawSnapshot, providers: {} })!;
+    const first = render({ snapshot: empty, state });
+    expect(first).toContain('Connect account');
+    expect(first).not.toContain('Retry');
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    for (const account of snapshot.providers.claude.credentials) account.windows = [];
+    const waiting = render({ snapshot, state, tab: 'claude' });
+    expect(waiting).toContain('Waiting for the first quota reading');
+    expect(waiting).not.toMatch(/Connect account|Retry/);
+    const failed = render({ snapshot: empty, state: { ...state, failure: { kind: 'unreachable' } } });
+    expect(failed).toContain('Retry');
+    expect(failed).not.toContain('Connect account');
+  });
+
   test('says when it cannot read, has nothing to chart, or is loading', () => {
     expect(
       text(
@@ -934,6 +951,7 @@ describe('Forecast view', () => {
     });
     expect(markup).toContain('role="slider"');
     expect(text(markup)).toContain('Last reading · Can’t reach the proxy');
+    expect(markup).toContain('Retry');
   });
 });
 

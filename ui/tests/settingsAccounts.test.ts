@@ -375,13 +375,13 @@ describe('when a provider has stopped', () => {
     [
       '5 hours',
       SPENT,
-      'a••• has used up its 5-hour quota, resets 22:30.',
+      'a••• has used up its 5-hour quota, resets Today 22:30.',
       'Use b•••, c••• until 22:30',
     ],
     [
       'the week',
       { ...week, cannot: { why: '7d', until: FRIDAY } },
-      'a••• has used up its weekly quota, resets Fri, 12/25, 16:00.',
+      'a••• has used up its weekly quota, resets 12/25 16:00.',
       'Use b•••, c••• until Fri 16:00',
     ],
     [
@@ -414,7 +414,7 @@ describe('when a provider has stopped', () => {
     const later = { ...SPENT, cannot: { why: '5h', until: at('23T23:50') } } as const;
     await draw([account('a', later), account('b', SPENT)]);
     expect(plain(strip()!)).toBe(
-      'Claude has stoppedb••• has used up its 5-hour quota, resets 22:30.'
+      'Claude has stoppedb••• has used up its 5-hour quota, resets Today 22:30.'
     );
   });
 
@@ -444,7 +444,7 @@ describe('when a provider has stopped', () => {
     expect(strip()!.dataset.tone).toBe('pay');
     expect(plain(strip()!.querySelector('p')!)).toBe(
       'a••• pays for Fable 5.2 nowOther Claude models have stopped: ' +
-        'a••• has used up its 5-hour quota, resets 22:30.'
+        'a••• has used up its 5-hour quota, resets Today 22:30.'
     );
   });
 
@@ -487,7 +487,7 @@ describe('the frame of a provider', () => {
     await i18n.changeLanguage('zh-TW');
     await draw([account('a', SPENT), b, c], without('bc'));
     expect(plain(strip()!)).toBe(
-      'Claude 停下來了a••• 的 5 小時額度用完，22:30 重設。先用 b•••、c••• 到 22:30'
+      'Claude 停下來了a••• 的 5 小時額度用完，今天 22:30 重設。先用 b•••、c••• 到 22:30'
     );
     expect(tagOf('b•••')).toBeUndefined();
     expect(plain(status('b•••'))).toBe('先不用');

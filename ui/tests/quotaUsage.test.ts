@@ -517,6 +517,32 @@ describe('usage view', () => {
     expect(html).not.toMatch(/NaN|0 of 0/);
   });
 
+  test('connect, first reading and failed reads offer different actions', () => {
+    const usage = report({ providers: [], projects: [], attempts: { total: 0, failed: 0 } });
+    const snapshot = normalizeQuotaPilotSnapshot({ ...rawSnapshot, providers: {} })!;
+    const show = () => render({
+      snapshot, state: { status: 'ready', usage, failure: null, latest: usage },
+    });
+    expect(show()).toContain('Connect account');
+    expect(show()).not.toContain('Retry');
+    const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    snapshot.providers = live.providers;
+    for (const account of snapshot.providers.claude.credentials) account.windows = [];
+    expect(render({
+      snapshot, tab: 'claude', state: { status: 'ready', usage, failure: null, latest: usage },
+    })).toContain('Waiting for the first quota reading');
+    expect(show()).not.toContain('Retry');
+    const failure = { kind: 'unreachable' } as const;
+    expect(render({ state: { status: 'unavailable', failure, latest: null } })).toContain('Retry');
+    const previous = report({});
+    const retained = render({
+      state: { status: 'ready', usage: previous, latest: previous, failure },
+    });
+    expect(retained).toContain('Last reading');
+    expect(retained).toContain('Retry');
+    expect(retained).toContain('cliproxy-kit');
+  });
+
   test("the page's window and the period pick what the view reads", () => {
     const card = (kind: string) => ({ kind, used: 0, capacity: 100, segments: [] });
     const claude = [card('5h'), card('7d'), card('7d_fable')];
@@ -1909,6 +1935,45 @@ describe("a bar's card and the view's controls", () => {
     bar.dispatchEvent(new MouseEvent('mouseover', { bubbles: true, relatedTarget: document.body }));
     bar.click();
   };
+
+  test('a late width change keeps the newest whole bar unless the reader panned back', async () => {
+    const Original = globalThis.ResizeObserver;
+    let resize = () => {};
+    globalThis.ResizeObserver = class extends Original {
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        resize = () => callback([], this);
+      }
+    };
+    const usage = ranged();
+    const page = await mount(
+      createElement(QuotaUsageView, {
+        ...baseProps,
+        period: '7d',
+        state: { status: 'ready', usage, failure: null, latest: usage },
+      })
+    );
+    try {
+      const strip = page.host.querySelector<HTMLElement>('.chartStrip')!;
+      let width = 340;
+      Object.defineProperties(strip, {
+        scrollWidth: { value: 366 },
+        clientWidth: { get: () => width },
+      });
+      resize();
+      expect(strip.scrollLeft).toBe(26);
+      width = 324;
+      resize();
+      expect(strip.scrollLeft).toBe(42);
+      strip.scrollLeft = 10;
+      width = 310;
+      resize();
+      expect(strip.scrollLeft).toBe(10);
+    } finally {
+      page.unmount();
+      globalThis.ResizeObserver = Original;
+    }
+  });
 
   test('a day shows its card while focused or pointed at, and keeps it while picked', async () => {
     const usage = ranged();

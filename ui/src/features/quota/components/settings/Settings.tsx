@@ -16,6 +16,7 @@ import { Navigation, useVisitState, type Destination } from '../../visit';
 import type { ReadFailure } from '@/services/api';
 import type { QuotaPilotSnapshot, ResolvedTheme } from '@/types';
 import { QuotaLedgerView } from '../QuotaLedger';
+import { ReadProblem } from '../QuotaReadState';
 import { PickPanel } from '../QuotaPick';
 import { Accounts, ToAccounts } from './Accounts';
 import { Ask, PayAgain } from './Ask';
@@ -217,6 +218,7 @@ export function Settings({
     <>
       <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
         {alone && <Repair />}
+        {world && policy && failure && <ReadProblem failure={failure} retained />}
         {(!searching || !world) && accounts()}
         {searching && <Found search={search} hits={hits} complete={!!world} onGo={go} />}
         {snapshot && hasModels && !searching && (

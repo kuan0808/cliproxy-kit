@@ -12,11 +12,10 @@ import { figure } from '../pages/outlook';
 import { Navigation, useVisitState } from '../visit';
 import { useContext, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { bumpUsageVersion } from '../usageRefresh';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { EmptyReport, ReadProblem } from './QuotaReadState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useNow } from '@/hooks/useNow';
-import type { QuotaPilotUsage, ResolvedTheme } from '@/types';
+import type { QuotaPilotSnapshot, QuotaPilotUsage, ResolvedTheme } from '@/types';
 import {
   getAuthFileIcon,
   getThemeSurfaceIconBackground,
@@ -26,7 +25,7 @@ import {
 import { levelOf, type QuotaTabId } from '../constants';
 import type { QuotaPilotSnapshotState } from '../hooks/useQuotaPilotSnapshot';
 import { useQuotaPilotUsage, type QuotaPilotUsageResult } from '../hooks/useQuotaPilotUsage';
-import { buildLedger, inLedgerOrder, type LedgerGroup } from '../ledgerModel';
+import { buildLedger, inLedgerOrder, waitingForReading, type LedgerGroup } from '../ledgerModel';
 import type { Policy } from '../accountChoice';
 import {
   USAGE_PERIODS,
@@ -37,7 +36,6 @@ import {
 } from '../uiState';
 import { ALL_SCOPE, hasHistory, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
 import {
-  failureText,
   formatDay,
   isWindowRange,
   windowKey,
@@ -52,6 +50,7 @@ import styles from './QuotaUsage.module.scss';
 export interface QuotaUsageProps {
   policy?: Policy | null;
   snapshot: QuotaPilotSnapshotState;
+  saving?: boolean;
   tab: QuotaTabId;
   search: string;
   onClearSearch?: () => void;
@@ -88,6 +87,7 @@ function providerStart(snapshot: QuotaPilotSnapshotState, provider: string) {
 export function QuotaUsage({
   policy,
   snapshot,
+  saving,
   tab,
   search,
   onClearSearch,
@@ -172,6 +172,8 @@ export function QuotaUsage({
 
   return (
     <QuotaUsageView
+      snapshot={snapshot.status === 'live' ? snapshot.snapshot : null}
+      saving={saving}
       order={ledger?.groups}
       provider={scopeProvider}
       scope={scope}
@@ -204,7 +206,9 @@ export function QuotaUsage({
       state={
         snapshot.status === 'unavailable'
           ? { status: 'unavailable', failure: snapshot.failure, latest: null }
-          : usage
+          : snapshot.status === 'live' && snapshot.failure && usage.status === 'ready'
+            ? { ...usage, failure: usage.failure ?? snapshot.failure }
+            : usage
       }
       tab={tab}
       search={search}
@@ -215,6 +219,8 @@ export function QuotaUsage({
 }
 
 export interface QuotaUsageViewProps {
+  snapshot?: QuotaPilotSnapshot | null;
+  saving?: boolean;
   order?: LedgerGroup[];
   provider?: string;
   scope: string;
@@ -239,6 +245,8 @@ export interface QuotaUsageViewProps {
 }
 
 export function QuotaUsageView({
+  snapshot,
+  saving,
   order,
   scope,
   onPick,
@@ -379,29 +387,23 @@ export function QuotaUsageView({
         </span>
       )}
       {state.status === 'unavailable' ? (
-        <EmptyState
-          title={failureText(t, state.failure)}
-          action={
-            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
-              {t('quota_settings.retry')}
-            </button>
-          }
-        />
-      ) : usage && !loading && !usage.providers.length && !usage.projects.length && !usage.attempts.total ? (
-        <EmptyState
-          title={t('quota_usage.empty_scope')}
-          action={
-            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
-              {t('quota_settings.retry')}
-            </button>
-          }
-        />
+        <ReadProblem failure={state.failure} />
+      ) : usage && !loading && !usage.projects.length && !usage.attempts.total &&
+        (!usage.providers.length || (!usage.known && !observed && waitingForReading(snapshot, tab))) ? (
+        state.status === 'ready' && state.failure ? (
+          <ReadProblem failure={state.failure} />
+        ) : (
+          <EmptyReport
+            snapshot={snapshot}
+            saving={saving}
+            tab={tab}
+            title={t('quota_usage.empty_scope')}
+          />
+        )
       ) : usage ? (
         <div className={styles.report} aria-busy={loading || undefined}>
           {state.status === 'ready' && state.failure && (
-            <p className={styles.notUpdated} role="status">
-              {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
-            </p>
+            <ReadProblem failure={state.failure} retained />
           )}
           {crossing && loading ? (
             <Skeleton height={220} rounded={12} />

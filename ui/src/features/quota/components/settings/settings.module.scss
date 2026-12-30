@@ -1813,15 +1813,36 @@ button.setting:active {
 
   @container qp (max-width: 900px) {
     --when: 138px;
-    --figure: 72px;
+    --figure: 82px;
+    .line:not([data-minor]) > b { font-size: 20px; }
     .line .bar { min-width: 18px; margin-right: 8px; }
   }
 
   @container qp (max-width: 365px) {
     --when: 126px;
-    --figure: 62px;
-    .line > b { font-size: 14px; }
-    .line .lane > em { font-size: 12px; }
+    --figure: 76px;
+    .line[data-minor] > b { font-size: 14px; }
+    .line {
+      min-height: 28px;
+      height: auto;
+      &[data-minor] { min-height: 25px; }
+    }
+    .line .lane {
+      flex-shrink: 1;
+      min-width: 0;
+      > em {
+        min-width: 0;
+        font-size: 12px;
+        white-space: normal;
+        word-break: keep-all;
+      }
+    }
+  }
+
+  @container qp (max-width: 310px) {
+    --kind: 42px;
+    --figure: 74px;
+    --when: 116px;
   }
 }
 

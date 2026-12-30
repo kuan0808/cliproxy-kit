@@ -157,7 +157,7 @@ plugins:
     - "https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/registry.json"
 ```
 
-接著在管理面板的**插件商店**安裝 **Quota Pilot**，重新整理面板。它的頁面在**插件**底下。
+接著在管理面板的**插件商店**安裝 **Quota Pilot**，重新整理面板。它的頁面在**插件**底下。如果還沒有帳號，在帳本、用量或預測按「連結帳號」。
 
 **2. 安裝額度列。** 在 Claude Code 裡：
 

@@ -22,6 +22,14 @@ import { orderOf } from './settingsDraft';
 
 export const LEDGER_WEEKLY_KIND = '7d';
 
+export function waitingForReading(snapshot: QuotaPilotSnapshot | null | undefined, tab: string) {
+  if (!snapshot) return false;
+  const accounts = tab === 'all'
+    ? Object.values(snapshot.providers).flatMap((p) => p.credentials)
+    : snapshot.providers[tab]?.credentials;
+  return !!accounts?.length && accounts.every((a) => !a.windows.length);
+}
+
 /**
  * What a Google product can show of its remaining quota: project readings, nothing because the
  * provider reports none for any of its projects, or nothing.

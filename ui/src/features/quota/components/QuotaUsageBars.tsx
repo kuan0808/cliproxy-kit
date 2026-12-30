@@ -58,7 +58,21 @@ export function PickableBars({
   const lastKey = bars[bars.length - 1]?.key;
   useLayoutEffect(() => {
     const node = strip.current;
-    if (node) node.scrollLeft = node.scrollWidth;
+    if (!node) return;
+    // A scrollbar or a change in the host width can change the last reachable position.
+    // Follow the end through that resize, but leave a reader who panned back in place.
+    let end = 0;
+    const align = () => {
+      const next = Math.max(0, node.scrollWidth - node.clientWidth);
+      if (node.scrollLeft >= Math.min(end, next) - 1) node.scrollLeft = next;
+      end = next;
+    };
+    align();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(align);
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => observer.disconnect();
   }, [bars.length, lastKey]);
   const chosen = at(picked);
   const stop = chosen ?? Math.max(0, start);

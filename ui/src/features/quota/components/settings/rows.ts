@@ -152,7 +152,7 @@ function linesOf(v: Voice, a: AccountFacts, now: number): RowLine[] {
 /** Everything a row says, for the eye and for a screen reader. */
 export function rowOf(v: Voice, w: World, p: Policy, a: AccountFacts, now: number): Row {
   const say = accountWords(v);
-  const { t, short, when } = v;
+  const { t, short, rowTime } = v;
   const s = serving(w, p, a.provider, now);
   const is = (one?: AccountFacts) => one?.id === a.id;
   const fills = s.filling.some(is);
@@ -205,7 +205,7 @@ export function rowOf(v: Voice, w: World, p: Policy, a: AccountFacts, now: numbe
         `${name} ${left === null ? t('quota_ledger.reason_unknown') : `${figure(left)}%`}`,
         stale ? t('quota_ledger.stale') : '',
         resetAt !== null
-          ? say('resets', { when: when(resetAt) })
+          ? say('resets', { when: rowTime(resetAt) })
           : unset && t(`quota_ledger.${unset}`),
       ]);
   return {
@@ -244,7 +244,10 @@ export function stopText(v: Voice, { spent }: Serving, now: number) {
   if (why === 'login') return say('stop_login', { account: name });
   if (until !== null && (why === 'cooling' || !(why === '7d' && otherSpent(account)))) {
     const key = why === '5h' ? 'stop_5h' : why === '7d' ? 'stop_7d' : 'stop_cooling';
-    return say(key, { account: name, when: v.when(until) });
+    return say(key, {
+      account: name,
+      when: why === 'cooling' ? v.when(until) : v.rowTime(until),
+    });
   }
   // No sentence promises a time nobody knows.
   const reason =
@@ -261,7 +264,7 @@ export function stopText(v: Voice, { spent }: Serving, now: number) {
     why === 'cooling'
       ? ''
       : until !== null && until > now
-        ? say('resets', { when: v.when(until) })
+        ? say('resets', { when: v.rowTime(until) })
         : v.t('quota_ledger.reset_unknown');
   return [name, reason, reset].filter(Boolean).join(v.t('quota_usage.list_separator'));
 }

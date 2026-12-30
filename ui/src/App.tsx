@@ -445,6 +445,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
         ) : view === 'usage' ? (
           <QuotaUsage
             key={tab}
+            saving={unsaved(state)}
             policy={state.policy}
             snapshot={snapshot}
             tab={tab}
@@ -456,6 +457,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'forecast' ? (
           <QuotaForecast
+            saving={unsaved(state)}
+            accountFailure={snapshot.status === 'loading' ? null : snapshot.failure}
             policy={state.policy}
             snapshot={live}
             tab={tab}

@@ -18,13 +18,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   container: ledger / inline-size;
 }
 
-// Why the snapshot shown was not replaced: its age, in the page header, says how old it is.
-.notUpdated {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--warning-text);
-}
-
 .skeleton {
   display: flex;
   flex-direction: column;

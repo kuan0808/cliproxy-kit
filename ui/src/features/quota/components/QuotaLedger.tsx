@@ -10,13 +10,12 @@ import type { Policy } from '../accountChoice';
 import { ScopeLink } from './ScopeLink';
 import { Navigation, type SettingsPlace } from '../visit';
 import type { TFunction } from 'i18next';
-import { bumpUsageVersion } from '../usageRefresh';
+import { NoAccounts, ReadProblem } from './QuotaReadState';
 import { useContext, useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useNow } from '@/hooks/useNow';
-import { leaveFor } from '@/host';
 import type { ResolvedTheme } from '@/types';
 import { SECOND_CLOCK } from '@/utils/time/sharedClock';
 import {
@@ -61,7 +60,6 @@ import {
 } from '../pickText';
 import { lastingOf, type Lasting } from '../timelineModel';
 import {
-  failureText,
   formatDayTime,
   formatDay,
   formatTime,
@@ -207,9 +205,7 @@ export function QuotaLedgerView({
   return (
     <section className={styles.ledger} aria-label={t('quota_ledger.title')}>
       {snapshot.status === 'live' && snapshot.failure && (
-        <p className={styles.notUpdated} role="status">
-          {t('quota_pilot.not_updated', { why: failureText(t, snapshot.failure) })}
-        </p>
+        <ReadProblem failure={snapshot.failure} retained />
       )}
       {lastError}
       {snapshot.status === 'loading' ? (
@@ -218,34 +214,19 @@ export function QuotaLedgerView({
             <Skeleton key={index} height={index === 0 ? 150 : 64} rounded={12} />
           ))}
         </div>
-      ) : !live ? (
-        <EmptyState
-          title={snapshot.status === 'unavailable' ? failureText(t, snapshot.failure) : ''}
-          action={
-            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
-              {t('quota_settings.retry')}
-            </button>
-          }
-        />
+      ) : snapshot.status === 'unavailable' ? (
+        <ReadProblem failure={snapshot.failure} />
+      ) : !listed && !search.trim() ? (
+        <NoAccounts saving={saving} />
       ) : !listed ? (
         <EmptyState
+          title={t('quota_ledger.empty_title')}
+          description={t('quota_ledger.empty_live_desc')}
           action={
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={
-                search ? onClearSearch : () => leaveFor('/oauth', saving, t('quota_choice.leaving'))
-              }
-            >
-              {t(search ? 'quota_management.search_clear' : 'quota_ledger.connect')}
+            <button type="button" className="btn btn-secondary" onClick={onClearSearch}>
+              {t('quota_management.search_clear')}
             </button>
           }
-          title={t('quota_ledger.empty_title')}
-          description={t(
-            !search.trim()
-              ? 'quota_ledger.empty_none_desc'
-              : 'quota_ledger.empty_live_desc'
-          )}
         />
       ) : (
         ledger.groups.map((group) => (

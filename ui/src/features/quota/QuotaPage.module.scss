@@ -484,3 +484,18 @@
     button { font-size: 13px; }
   }
 }
+
+.notUpdated {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--warning-text);
+  font-size: 13px;
+  line-height: 1.5;
+
+  button {
+    flex: none;
+    min-height: 44px;
+  }
+}

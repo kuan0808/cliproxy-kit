@@ -182,7 +182,8 @@ plugins:
 ```
 
 Then open **Plugin Store** in the management panel, install **Quota Pilot** and refresh. Its page is
-under **Plugins**.
+under **Plugins**. If no accounts are connected, choose **Connect account** on Ledger, Usage or
+Forecast.
 
 **2. Install the band.** In Claude Code:
 

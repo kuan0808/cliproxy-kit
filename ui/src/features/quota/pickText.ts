@@ -15,10 +15,10 @@ import type {
 import { snapshotAgeParts } from './ledgerModel';
 import type { AccountUse, LedgerPick } from './pickModel';
 import { DAY_MS } from './timelineModel';
-import { formatDayTime, formatPercent, formatTime, kindLabel, modelName } from './usageFormat';
+import { formatDayTime, formatPercent, formatTime, kindLabel, ledgerReset, modelName } from './usageFormat';
 import { moveWhy } from './usageEvents';
 
-/** An instant as the Ledger gives a reset: how long from now within a day, the day beyond. */
+/** A retry or a change in availability, independent of quota resets. */
 export const whenText = (atMs: number, now: number, locale?: string) =>
   atMs - now < DAY_MS && atMs > now
     ? formatRelativeInstant(atMs, now, locale)
@@ -150,7 +150,7 @@ export function rankParts(
   const { params } = row;
   const quota = quotaOf(t, params.window ?? '', locale);
   const back = row.backAtMs ?? instant(params.back_at);
-  const backText = back !== null && back > now ? whenText(back, now, locale) : '';
+  const backText = ledgerReset(t, back, now, locale)?.text;
   const withBack = (first: string) =>
     backText ? [first, t('quota_ledger.pick_rank_back', { when: backText, about: '' })] : [first];
   switch (row.reasonCode) {
@@ -169,7 +169,7 @@ export function rankParts(
       if (!params.window) break;
       const ready =
         reset !== null && reset > now
-          ? t('quota_ledger.pick_rank_ready', { quota, when: whenText(reset, now, locale) })
+          ? t('quota_ledger.pick_rank_ready', { quota, when: ledgerReset(t, reset, now, locale)?.text })
           : params.reset === 'unknown'
             ? t('quota_ledger.pick_rank_reset_unknown', { quota })
             : t('quota_ledger.pick_rank_ready_plain', { quota });
@@ -398,7 +398,7 @@ function orderWhy(
       account: name(chosen),
       runner: name(runnerUp),
       left: formatPercent(mine.left_percent, locale),
-      when: whenText(reset, now, locale),
+      when: ledgerReset(t, reset, now, locale)?.text,
     });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
     return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
@@ -452,9 +452,9 @@ function resetWhy(
   ) {
     return t('quota_ledger.pick_why_sooner', {
       quota: quotaOf(t, chosen.params.window ?? '', locale),
-      when: whenText(mine, now, locale),
+      when: ledgerReset(t, mine, now, locale)?.text,
       runner: name(runnerUp),
-      runnerWhen: whenText(theirs, now, locale),
+      runnerWhen: ledgerReset(t, theirs, now, locale)?.text,
     });
   }
   return t('quota_ledger.pick_why_runner', {

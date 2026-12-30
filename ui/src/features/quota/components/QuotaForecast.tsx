@@ -8,10 +8,18 @@
  * made at the balance.
  */
 
-import { accountRows, buildLedger, inLedgerOrder, inUse, windowStop, type LedgerGroup } from '../ledgerModel';
+import {
+  accountRows,
+  buildLedger,
+  inLedgerOrder,
+  inUse,
+  waitingForReading,
+  windowStop,
+  type LedgerGroup,
+} from '../ledgerModel';
 import type { Policy } from '../accountChoice';
 import { hasHistory } from '../usageLens';
-import { bumpUsageVersion } from '../usageRefresh';
+import { EmptyReport, ReadProblem } from './QuotaReadState';
 import { projectedTimeline } from '../pages/outlook';
 import { Navigation, useVisitState } from '../visit';
 import {
@@ -26,7 +34,7 @@ import {
   type MouseEvent,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EmptyState } from '@/components/ui/EmptyState';
+import type { ReadFailure } from '@/services/api';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ToggleSwitch } from '@/components/ui/ToggleSwitch';
 import type {
@@ -77,10 +85,10 @@ import {
 } from '../timelineModel';
 import { readQuotaUiState, writeQuotaUiState } from '../uiState';
 import {
-  failureText,
   formatDay,
   formatDayTime,
   formatQuotaDeadline,
+  resetText,
   formatTime,
   formatShare,
   kindLabel,
@@ -103,6 +111,8 @@ export interface QuotaForecastProps {
   policy?: Policy | null;
   /** Omit for an already projected timeline. Null withholds projections while reading accounts. */
   snapshot?: QuotaPilotSnapshot | null;
+  saving?: boolean;
+  accountFailure?: ReadFailure | null;
   tab: QuotaTabId;
   search: string;
   resolvedTheme: ResolvedTheme;
@@ -150,6 +160,8 @@ export interface QuotaForecastViewProps extends QuotaForecastProps {
 export function QuotaForecastView({
   policy,
   snapshot,
+  saving,
+  accountFailure,
   tab,
   search,
   resolvedTheme,
@@ -165,13 +177,14 @@ export function QuotaForecastView({
 }: QuotaForecastViewProps) {
   const { t, i18n } = useTranslation();
   const target = useContext(Navigation)?.visit.target;
+  const failure = (state.status !== 'loading' && state.failure) || accountFailure;
   const history = state.status === 'ready' ? state.timeline : state.latest;
   const timeline = useMemo(
     () => snapshot === undefined ? history : projectedTimeline(snapshot, history, pace),
     [snapshot, history, pace]
   );
   // Now is when the timeline was read: the forecast starts there. It is read again every minute.
-  const now = timeline?.toMs ?? 0;
+  const now = timeline?.toMs ?? snapshot?.generatedAtMs ?? 0;
   const groups = useMemo(
     () => snapshot ? buildLedger(snapshot, tab, '', now, policy).groups : [],
     [snapshot, tab, now, policy]
@@ -183,6 +196,10 @@ export function QuotaForecastView({
         providerRank(a.provider) - providerRank(b.provider) || a.provider.localeCompare(b.provider)
     );
 
+  const empty = !providers.length || (
+    waitingForReading(snapshot, tab) &&
+    providers.every((p) => p.views.every((v) => !v.pooled.length))
+  );
   const group = snapshot?.providers[tab];
   const selected = group?.credentials.filter((c) =>
     target?.account ? c.id === target.account : !c.sameAs
@@ -206,9 +223,7 @@ export function QuotaForecastView({
                   })
                 : t('quota_ledger.not_reported')}
               {reading?.stale && ` · ${t('quota_ledger.stale_status')}`}
-              {reading?.resetAtMs && ' · ' + t('quota_usage.resets_at', {
-                when: formatDayTime(reading.resetAtMs, i18n.resolvedLanguage),
-              })}
+              {reading?.resetAtMs && ' · ' + resetText(t, reading.resetAtMs, now, i18n.resolvedLanguage)}
             </p>
           );
         })}
@@ -227,7 +242,7 @@ export function QuotaForecastView({
 
   return (
     <section className={styles.forecast} aria-label={t('quota_forecast.title')}>
-      {providers.length > 0 && (
+      {!empty && (
         <div className={styles.toolbar}>
           <div className={styles.control}>
             <span className={styles.controlLabel} id="forecast-pace-label">
@@ -255,35 +270,19 @@ export function QuotaForecastView({
           </div>
         </div>
       )}
-      {/* A failed read with a chart still drawn: this range's last one, or another range's. */}
-      {state.status !== 'loading' && timeline && state.failure && (
-        <p className={styles.notUpdated} role="status">
-          {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
-        </p>
-      )}
-      {!timeline ? (
-        state.status === 'unavailable' ? (
-          <EmptyState
-            title={failureText(t, state.failure)}
-            action={
-              <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
-                {t('quota_settings.retry')}
-              </button>
-            }
-          />
-        ) : (
-          <div className={styles.skeleton} aria-hidden="true">
-            <Skeleton height={420} rounded={12} />
-          </div>
-        )
-      ) : providers.length === 0 ? (
-        <EmptyState
+      {failure && !empty && <ReadProblem failure={failure} retained />}
+      {failure && empty ? (
+        <ReadProblem failure={failure} />
+      ) : !timeline || (snapshot === null && !providers.length) ? (
+        <div className={styles.skeleton} aria-hidden="true">
+          <Skeleton height={420} rounded={12} />
+        </div>
+      ) : empty ? (
+        <EmptyReport
+          snapshot={snapshot}
+          tab={tab}
+          saving={saving}
           title={t('quota_forecast.empty_title')}
-          action={
-            <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
-              {t('quota_settings.retry')}
-            </button>
-          }
         />
       ) : (
         providers.map((p) => (
@@ -380,6 +379,12 @@ function ProviderForecast({
   const active = view.accounts.filter((a) => !a.removed);
   const measured = active.filter((a) => a.counted);
   const held = measured.length;
+  const sharedOnly = model && group
+    ? accountRows(group.rows).filter((row) =>
+        inUse(row) && row.absent.includes(view.kind) &&
+        measured.some((a) => a.id === row.key && view.forecast.includes(a.id))
+      )
+    : [];
   const observed = Math.min(...measured.map((a) => a.observedAtMs ?? 0));
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
@@ -542,6 +547,12 @@ function ProviderForecast({
             </dl>
           </div>
         )}
+        {details && sharedOnly.length > 0 && (
+          <p>{t('quota_forecast.shared_only', {
+            accounts: sharedOnly.map((row) => row.label).join(t('quota_usage.list_separator')),
+            model,
+          })}</p>
+        )}
         {details && held > 0 && observed > 0 && (
           <p>{t('quota_forecast.last_read', { when: formatDayTime(observed, locale) })}</p>
         )}
@@ -601,10 +612,10 @@ function ProviderForecast({
                         when: a.untilMs ? formatDayTime(a.untilMs, locale) : '—',
                       })
                     : !missing && a.resetAtMs
-                      ? t('quota_usage.resets_at', { when: formatDayTime(a.resetAtMs, locale) })
+                      ? resetText(t, a.resetAtMs, now, locale)
                       : ''}
                   {details && rate !== undefined && (
-                    <span className={styles.accountSeen}>
+                    <span className={`${styles.accountSeen} ${styles.accountRate}`}>
                       {t('quota_forecast.pace_burn', { value: formatShare(rate, locale) })}
                     </span>
                   )}

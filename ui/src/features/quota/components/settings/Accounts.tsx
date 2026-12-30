@@ -185,7 +185,6 @@ function Queue({ provider, world, policy, live, axis, snapshot }: QueueProps) {
   const say = v.words('quota_accounts');
   const s = serving(world, policy, provider, now);
   const { by } = orderOf(policy, provider);
-  const rowVoice = { ...v, when: v.rowTime };
   const queue = displayQueue(s, by);
   const id = useId();
   const section = useHandOver<HTMLElement>();
@@ -395,7 +394,7 @@ function Queue({ provider, world, policy, live, axis, snapshot }: QueueProps) {
         {order.map((key) => {
           const account = all.get(key);
           if (!account) return null;
-          const row = rowOf(rowVoice, world, policy, account, now);
+          const row = rowOf(v, world, policy, account, now);
           const i = on.indexOf(key);
           const inHand = held === key;
           const lies = !lifted ? row.state : i < 0 ? 'off' : i === 0 ? 'now' : 'next';
