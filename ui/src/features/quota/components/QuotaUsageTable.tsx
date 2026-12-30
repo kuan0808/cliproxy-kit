@@ -663,7 +663,9 @@ export function UsageTable({
               {hasDifference &&
                 special(
                   'difference',
-                  t('quota_usage.reading_difference'),
+                  difference > 0
+                    ? t('quota_usage.not_recorded_locally')
+                    : t('quota_usage.log_exceeds_reading'),
                   t('quota_usage.reading_difference_hint'),
                   difference,
                   ''

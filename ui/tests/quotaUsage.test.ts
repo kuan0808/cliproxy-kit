@@ -1965,7 +1965,13 @@ describe("a bar's card and the view's controls", () => {
       const sum = amounts.reduce((a, b) => a + b, 0);
       expect(Math.abs(sum - parseFloat(selected.textContent!))).toBeLessThan(1);
       expect(rows).toHaveLength(gap ? 3 : 2);
-      if (gap) expect(amounts[2]).toBe(gap);
+      expect(rows[1].querySelector('.specialName')?.textContent).toBe('Not attributed');
+      if (gap) {
+        expect(amounts[2]).toBe(gap);
+        expect(rows[2].querySelector('.specialName')?.textContent).toBe(
+          'Not recorded on this computer'
+        );
+      }
       const widths = rows.map((row) =>
         parseFloat(row.querySelector<HTMLElement>('.fill')!.style.width)
       );
@@ -1994,8 +2000,9 @@ describe("a bar's card and the view's controls", () => {
         ...props,
       });
     };
-    const label = 'Reading difference';
+    const label = 'Local log exceeds reading';
     expect(table()).toContain(label);
+    expect(table()).not.toContain('Not recorded on this computer');
     expect(table()).toContain('−5.0%');
     expect(table({ range: '7d' })).not.toContain(label);
     expect(table({ range: '30d' })).not.toContain(label);
@@ -2003,6 +2010,27 @@ describe("a bar's card and the view's controls", () => {
     expect(table({ kind: '7d_fable' })).not.toContain(label);
     expect(table({}, { cards: [{ ...card, known: 0 }] })).not.toContain(label);
     expect(table({ projects }, { search: 'cliproxy' })).not.toContain(label);
+  });
+
+  test('the visible label names which side is short in Traditional Chinese', async () => {
+    const language = i18n.language;
+    try {
+      await i18n.changeLanguage('zh-TW');
+      const usage = report({ projects: [], before_log: 0, outside: 0.77, used: 0.77, known: true });
+      const labels = (used: number) => {
+        const page = document.createElement('div');
+        page.innerHTML = render({
+          cards: [{ kind: '7d', used, capacity: 100, segments: [] }],
+          state: { status: 'ready', usage, failure: null, latest: usage },
+        });
+        return [...page.querySelectorAll('.specialName')].map((row) => row.textContent);
+      };
+      expect(labels(98)).toEqual(['未歸屬', '本機未記錄的用量']);
+      expect(labels(77)).toEqual(['未歸屬']);
+      expect(labels(56)).toEqual(['未歸屬', '本機紀錄超出讀數']);
+    } finally {
+      await i18n.changeLanguage(language);
+    }
   });
 
   test('a late width change keeps the newest whole bar unless the reader panned back', async () => {

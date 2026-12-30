@@ -2263,8 +2263,8 @@ shared filter saved in the browser. A longer list uses one
 selector. The cards state the current amount used. The dated activity report is independent.
 For the current window of a single provider or account, the unfiltered quota table
 subtracts the metered projects, usage before logging and usage without a matching request
-from the selected card's reading. A separate signed row shows any difference. A positive
-value means the reading exceeds the log. A negative value means the log exceeds the reading.
+from the selected card's reading. A positive difference appears as **Not recorded on this
+computer**. A negative difference appears as **Local log exceeds reading**.
 Sessions, temporary folder subtotals and undated usage already belong to these amounts.
 The scale uses the largest magnitude across projects, the folder subtotal and all other
 top-level rows. Historical ranges and searches keep their own coverage.
