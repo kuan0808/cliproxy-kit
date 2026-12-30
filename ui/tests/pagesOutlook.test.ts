@@ -8,6 +8,7 @@ import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const iso = (at: number) => new Date(at).toISOString();
+const last = <T>(points: readonly T[]) => points[points.length - 1];
 
 /** One Claude account: what is left of its week and its 5 hours, and in how many hours each is full. */
 const cred = (name: string, week: number, weekIn: number, five = 1, fiveIn = 5) => ({
@@ -160,9 +161,9 @@ describe('projecting measured demand across plans', () => {
     Object.assign(a.windows[0], { observedAtMs: NOW_MS, remaining: 0.36, resetAtMs });
     const result = timeline(trial);
     const view = result.providers[0].views[0];
-    expect(view.pooled.at(-1)).toEqual([NOW_MS, 0.6, 2]);
+    expect(last(view.pooled)).toEqual([NOW_MS, 0.6, 2]);
     expect(view.accounts[0]).toMatchObject({ left: 0.36, plan: 'Team', resetAtMs });
-    expect(view.accounts[0].points.at(-1)).toEqual([NOW_MS, 0.36]);
+    expect(last(view.accounts[0].points)).toEqual([NOW_MS, 0.36]);
     expect(view.paces[0].points[0]).toEqual([NOW_MS, 0.6, 0.36, 0.24]);
     const deadline = lastingOf(result).claude['7d'].weekEmptyAtMs!;
     expect(Math.abs(deadline - NOW_MS - 15 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
@@ -229,7 +230,7 @@ describe('projecting measured demand across plans', () => {
       views[0].accounts[1].removed = removed;
       views.unshift({ ...views[0], kind: '7d_fable' });
       const [model] = timeline(trial).providers[0].views;
-      expect(model.accounts[0].points.at(-1)).toEqual([NOW_MS, 0.48]);
+      expect(last(model.accounts[0].points)).toEqual([NOW_MS, 0.48]);
       expect(model.pooled).toEqual([[NOW_MS, 0.72, 2]]);
       expect(model.paces[0]).toMatchObject({ unknown: 'pool_changed', points: [] });
     }
