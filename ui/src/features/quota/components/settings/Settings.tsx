@@ -96,9 +96,7 @@ export function Settings({
     !!world &&
     !!policy &&
     PROVIDERS.some((provider) => accountsOf(world, policy, provider).length > 0);
-  const searching = !!policy && !!search.trim();
-  /** The accounts say it above themselves. Without them it stands alone. */
-  const alone = !listed && !searching && !!unshown(schema) && (!!world || !!failure);
+  const searching = !!search.trim();
 
   const visit = useContext(Navigation)?.visit;
   const [goto, setGoto] = useState<Goto | null>(() => asked(visit?.target));
@@ -153,16 +151,34 @@ export function Settings({
   );
   useArrival(
     goto,
-    !searching && (goto?.part === 'pick' || goto?.part === 'emails' || goto?.part === 'plugins'),
+    !!world && !!policy && !searching &&
+      (goto?.part === 'pick' || goto?.part === 'emails' || goto?.part === 'plugins'),
     () => {
       const at = box.current?.querySelector<HTMLElement>(`[data-part="${goto?.part}"]`);
       show(at?.querySelector<HTMLElement>('summary, button') ?? at, 'center');
     },
     part.onArrive
   );
+  // A saved policy alone cannot tell which accounts may pay or how requests will be routed.
+  if (!world || !policy) {
+    const why = status === 'unavailable' ? unread : failure;
+    const retry = () => {
+      if (!policy) void store.load();
+      if (!world) bumpUsageVersion();
+    };
+    return (
+      <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
+        {why ? (
+          <Unread failure={why} onRetry={retry} />
+        ) : (
+          <p className={styles.muted}>{t('quota_settings.loading')}</p>
+        )}
+      </section>
+    );
+  }
   const hits = searching
     ? [
-        ...(world ? accountHits(v, world, policy, now) : []),
+        ...accountHits(v, world, policy, now),
         ...findsBelow(v, state, clients, now),
         ...(['pick', 'emails', 'plugins'] as const)
           .filter((key) => key === 'plugins' || (key === 'pick' ? hasModels : hasEmails))
@@ -174,26 +190,6 @@ export function Settings({
           })),
       ]
     : [];
-  /** What stands first: the accounts, or why there are none yet. */
-  const accounts = () => {
-    const [why, retry] = policy
-      ? [failure, bumpUsageVersion]
-      : [status === 'unavailable' ? unread : null, () => void store.load()];
-    if (!world || !policy)
-      return why ? (
-        <Unread failure={why} onRetry={retry} />
-      ) : (
-        <p className={styles.muted}>{t('quota_settings.loading')}</p>
-      );
-    if (listed) return <Accounts world={world} policy={policy} clients={clients} snapshot={snapshot} />;
-    return (
-      <Block>
-        <h2>{v.words('quota_accounts')('empty_title')}</h2>
-        <p>{v.words('quota_accounts')('empty_text')}</p>
-        <ToAccounts route="/oauth" />
-      </Block>
-    );
-  };
   const browserSettings = (
     <>
       {hasEmails && (
@@ -217,10 +213,19 @@ export function Settings({
   return (
     <>
       <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
-        {alone && <Repair />}
-        {world && policy && failure && <ReadProblem failure={failure} retained />}
-        {(!searching || !world) && accounts()}
-        {searching && <Found search={search} hits={hits} complete={!!world} onGo={go} />}
+        {!listed && !searching && unshown(schema) && <Repair />}
+        {failure && <ReadProblem failure={failure} retained />}
+        {searching ? (
+          <Found search={search} hits={hits} onGo={go} />
+        ) : listed ? (
+          <Accounts world={world} policy={policy} clients={clients} snapshot={snapshot} />
+        ) : (
+          <Block>
+            <h2>{v.words('quota_accounts')('empty_title')}</h2>
+            <p>{v.words('quota_accounts')('empty_text')}</p>
+            <ToAccounts route="/oauth" />
+          </Block>
+        )}
         {snapshot && hasModels && !searching && (
           <NextAccount
             snapshot={snapshot}
@@ -229,10 +234,7 @@ export function Settings({
             onGo={setGoto}
           />
         )}
-        {!searching && !policy && status === 'unavailable' && (
-          <ul className={styles.sheet}>{browserSettings}</ul>
-        )}
-        {policy && !searching && (
+        {!searching && (
           <>
             <Flow {...part} clients={clients} />
             <ExtraUsage {...part} clients={clients} />
@@ -243,7 +245,7 @@ export function Settings({
       <Pill clients={clients} />
       {help && <Help anchor={help} onClose={() => setHelp(null)} />}
       {asking && <Ask key={`ask-${asking.provider}`} asking={asking} clients={clients} />}
-      {consent && policy && <PayAgain key="pay" rules={consent} policy={policy} />}
+      {consent && <PayAgain key="pay" rules={consent} policy={policy} />}
     </>
   );
 }

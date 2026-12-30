@@ -273,8 +273,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       : refreshed && refreshMessage(t, refreshed);
 
   if (!key) return <KeyPrompt />;
+  const waitingForSettings = view === 'settings' && (!state.policy || !state.world);
   const searches = view === 'settings'
-    ? state.status === 'ready'
+    ? !waitingForSettings
     : search || (view === 'usage' ? types.length > 1 : counts.all > 6);
   const searchStyle =
     view === 'settings' ? `${pageStyles.search} ${settingsStyles.find}` : pageStyles.search;
@@ -285,7 +286,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
         <div className={headerStyles.copy}>
           <h1 className={headerStyles.title}>{t('quota_pilot.title')}</h1>
           {/* A read that failed is said once, in the view, beside its Retry. */}
-          {snapshot.status !== 'unavailable' && (
+          {!waitingForSettings && snapshot.status !== 'unavailable' && (
             <p className={headerStyles.meta}>
               {live ? (
                 <>
@@ -320,19 +321,21 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             </p>
           )}
         </div>
-        <div className={headerStyles.actions}>
-          <button
-            type="button"
-            className={headerStyles.primaryAction}
-            onClick={() => void refresh()}
-            // Not `disabled`, which would drop the keyboard's focus while it reads.
-            aria-disabled={refreshing || undefined}
-            title={t('quota_pilot.refresh_title')}
-          >
-            <IconRefreshCw size={14} className={refreshing ? headerStyles.spinning : undefined} />
-            {t('quota_pilot.refresh')}
-          </button>
-        </div>
+        {!waitingForSettings && (
+          <div className={headerStyles.actions}>
+            <button
+              type="button"
+              className={headerStyles.primaryAction}
+              onClick={() => void refresh()}
+              // Not `disabled`, which would drop the keyboard's focus while it reads.
+              aria-disabled={refreshing || undefined}
+              title={t('quota_pilot.refresh_title')}
+            >
+              <IconRefreshCw size={14} className={refreshing ? headerStyles.spinning : undefined} />
+              {t('quota_pilot.refresh')}
+            </button>
+          </div>
+        )}
       </header>
 
       <section className={pageStyles.workbench}>
@@ -361,7 +364,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 onChange={pickTab}
               />
             )}
-            {view === 'settings' && <UndoButton />}
+            {view === 'settings' && !waitingForSettings && <UndoButton />}
             {searches && <div className={searchStyle}>
               <IconSearch size={16} className={pageStyles.searchIcon} aria-hidden="true" />
               <input
@@ -389,7 +392,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                 </button>
               )}
             </div>}
-            {view === 'settings' && <HelpButton />}
+            {view === 'settings' && !waitingForSettings && <HelpButton />}
           </div>
         </div>
 

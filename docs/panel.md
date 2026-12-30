@@ -63,7 +63,10 @@ The last successful figures stay visible with a warning when available.
   A device shared by all sessions appears once beside the project. Long project names on desktop
   can use space from the bars without changing their relative scale. On phones, last activity
   appears below the quota share. Project shares use one account's limit as their unit, so a sum
-  over accounts or weeks can exceed 100%. The 5-hour breakdown covers the current run.
+  over accounts or weeks can exceed 100%. For the current window, **Reading difference** shows
+  how much higher or lower the quota reading is than the logged total. **Not attributed**
+  counts increases in the log with no matching request. All rows share one bar scale.
+  The 5-hour breakdown covers the current run.
   Weekly and model-week breakdowns also offer the last 7 or 30 days in your time zone.
   A 30-day **limit** without history still shows attempts, replies and tokens. Choosing
   30 **days** changes the activity period. Press the chart heading for request counts,
@@ -103,8 +106,10 @@ The last successful figures stay visible with a warning when available.
   for says so on one line. Other Google sign-ins show usage only. No background Google checks run.
   CLIProxyAPI selects the account. No Google product can send or receive a replacement.
   See [Google products](architecture.md#google-products).
-- **Settings** lists every Claude and Codex account with its limits and when they reset. Every
-  change counts at once: a message says what it did, and **Undo** (or Cmd+Z, Ctrl+Z) takes it back.
+- **Settings** lists every Claude and Codex account with its limits and when they reset.
+  If the initial settings or account read fails, press **Retry**. Routing and payment choices
+  appear once both reads succeed. Each change takes effect immediately. A message explains
+  the result. **Undo** (or Cmd+Z, Ctrl+Z) takes it back.
   - **Switch an account off** and it gets no request any more. The message offers to bring it back
     at its weekly reset. Its sessions move with their next message.
   - **Press an account** to use it first, use only it, or leave it out until its 5-hour or weekly

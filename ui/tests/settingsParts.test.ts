@@ -79,14 +79,18 @@ describe('the search leads', () => {
   });
 });
 
-test('Help is at the top of Settings, whatever could be read, and nowhere else', async () => {
+test('Help opens once Settings has loaded and nowhere else', async () => {
   proxy.status = 503;
   await openPage();
+  await until(() => button('Retry'));
+  expect(!!button('Help')).toBe(false);
+  proxy.status = 200;
+  await press(button('Retry'));
   await until(() => button('Help'));
   await press(button('Help'));
   expect(named(dialog()!)).toBe('Help');
   await openPage('ledger');
-  expect(button('Help')).toBeUndefined();
+  expect(!!button('Help')).toBe(false);
 });
 
 describe('a change below the accounts', () => {

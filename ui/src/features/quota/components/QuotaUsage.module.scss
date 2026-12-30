@@ -1013,7 +1013,6 @@ button.lensCard {
 .fill {
   display: block;
   height: 100%;
-  min-width: 2px;
   border-radius: inherit;
 }
 
@@ -1847,6 +1846,11 @@ button.lensCard {
   .lensCard { padding-inline: 6px; }
   .lensFigure strong { font-size: 17px; }
   .lensUsed { column-gap: 3px; }
+
+  // Match the 20px + 4px + 62px project column for sessions and non-project amounts too.
+  .row[data-layout='quota']:lang(zh) {
+    grid-template-columns: minmax(0, 1fr) 86px;
+  }
 
   // The source can use the space below the bar. The time keeps its own column.
   .projectRow[data-layout='quota']:lang(zh) {

@@ -10,12 +10,10 @@ const MOST = 8;
 interface FoundProps {
   search: string;
   hits: Hit[];
-  /** Whether every part has added its own. Without that, nothing can be said to be missing. */
-  complete: boolean;
   onGo: (hit: Hit) => void;
 }
 
-export function Found({ search, hits, complete, onGo }: FoundProps) {
+export function Found({ search, hits, onGo }: FoundProps) {
   const { t } = useTranslation();
   const query = searchText(search);
   const found = hits
@@ -25,11 +23,9 @@ export function Found({ search, hits, complete, onGo }: FoundProps) {
     .slice(0, MOST);
   if (!found.length)
     return (
-      complete && (
-        <p className={styles.muted} role="status">
-          {t('quota_settings.find_none', { query: search.trim() })}
-        </p>
-      )
+      <p className={styles.muted} role="status">
+        {t('quota_settings.find_none', { query: search.trim() })}
+      </p>
     );
   return (
     <div className={styles.tray}>

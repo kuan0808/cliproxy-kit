@@ -1141,14 +1141,15 @@ describe('what cannot be shown', () => {
       expect(text()).toBe(`${KEEPS}Your permissions for extra usage count again after that.`);
     });
 
-    test('without the accounts, and with none at all, the way out is there too', async () => {
+    test('repair waits for the first account list, even an empty one', async () => {
       misspelled(PLAIN);
       proxy.snapshotStatus = 503;
       await openPage();
-      await until(() => button('Retry') && button('Repair settings'));
+      await until(() => button('Retry'));
+      expect(!!button('Repair settings')).toBe(false);
       [proxy.snapshotStatus, proxy.claude, proxy.codex] = [200, [], []];
-      await openSettings();
-      expect(button('Repair settings')).toBeTruthy();
+      await press(button('Retry'));
+      await until(() => button('Repair settings'));
     });
 
     test('corrected by hand under the open question: both go, the focus stays', async () => {
@@ -1195,41 +1196,51 @@ describe('what cannot be shown', () => {
     proxy.status = 200;
     await press(button('Retry'));
     await until(() => document.querySelector('input[type="search"]'));
-    // The accounts are read by themselves, and have the same button until they are there.
-    expect(focused()).toBe('Retry');
-    await press(button('Retry'));
-    await until(() => part());
+    // A single retry restores both the saved settings and the account list.
+    expect(!!button('Retry')).toBe(false);
+    expect(part()).toBeTruthy();
     await until(() => focused() === 'Settings');
   });
 
-  test('settings without the accounts: only this part says so', async () => {
+  test('paid usage waits for a full reading and survives a failed refresh', async () => {
+    const paid = () => document.querySelector('[data-part="extra"] [role="switch"]');
+    elsewhere({ ...PLAIN, claude_extra_usage: [rule('a')] });
     proxy.snapshotStatus = 503;
     await openPage();
-    await until(() => document.querySelector('input[type="search"]'));
     await until(() => button('Retry'));
-    expect(document.querySelector('[data-part="claude"], [data-part="codex"]')).toBeNull();
+    expect(plain(document.querySelector('section[aria-label="Settings"]'))).toBe(
+      'Couldn’t read settingsService unavailableRetry'
+    );
+    expect(!!document.querySelector('[data-part], input[type="search"]')).toBe(false);
     proxy.snapshotStatus = 200;
     await press(button('Retry'));
     await until(() => part());
     expect(layout()).toBe('cab|');
+    expect(paid()?.getAttribute('aria-checked')).toBe('true');
     await until(() => focused() === 'Settings');
+
+    proxy.snapshotStatus = 503;
+    await run(() => void document.dispatchEvent(new Event('visibilitychange')));
+    await until(() => button('Retry'));
+    expect(document.body.textContent).toContain('Last reading · Service unavailable');
+    expect(paid()?.getAttribute('aria-checked')).toBe('true');
+    expect(proxy.writes).toEqual([]);
   });
 
-  test('a read that fails after another view had one: said here too, and to a search', async () => {
-    // Usage reads its snapshot without what Settings needs.
+  test('a Usage snapshot does not supply the full reading needed to search Settings', async () => {
     await openPage('usage');
     await until(() => document.body.textContent!.includes('Updated'));
     proxy.snapshotStatus = 503;
     await press(document.getElementById('view-settings')!);
     await until(() => button('Retry'));
     expect(plain(document.querySelector('[role="alert"]'))).toStartWith('Couldn’t read settings');
-    await type(document.querySelector<HTMLInputElement>('[name="search"]')!, 'a•••');
-    expect(button('Retry')).toBeTruthy();
-    expect(document.body.textContent).not.toContain('No setting matches');
+    expect(document.querySelector('[name="search"]')).toBeNull();
     proxy.snapshotStatus = 200;
     await press(button('Retry'));
-    await until(() => document.querySelector('section ul li'));
     await until(() => focused() === 'Settings');
+    await type(document.querySelector<HTMLInputElement>('[name="search"]')!, 'a•••');
+    await until(() => document.querySelector('section ul li'));
+    expect(!!button('Retry')).toBe(false);
   });
 
   test('a provider that goes away with the focus in it leaves it on the page', async () => {

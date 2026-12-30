@@ -1936,6 +1936,75 @@ describe("a bar's card and the view's controls", () => {
     bar.click();
   };
 
+  test.each([
+    { lens: '7d_fable', total: 111, project: 0.1328, outside: 0.7683, gap: 21 },
+    { lens: '7d', total: 310, project: 3.036118, outside: 0.063882, gap: 0 },
+    { lens: '5h', total: 175, project: 1.098569, outside: 0.282231, gap: 37 },
+  ])('the $lens list accounts for the selected reading on one scale', async ({
+    lens, total, project, outside, gap,
+  }) => {
+    const usage = report({
+      range: lens === '5h' ? '5h' : 'week',
+      kind: lens === '7d_fable' ? lens : '',
+      known: true,
+      used: project + outside,
+      before_log: 0,
+      outside,
+      projects: [{ ...projects[0], metered: true, used: project }],
+    });
+    const { host, unmount } = await mount(createElement(QuotaUsageView, {
+      ...baseProps,
+      lens,
+      cards: [{ kind: lens, used: total, capacity: 400, segments: [] }],
+      state: { status: 'ready', usage, failure: null, latest: usage },
+    }));
+    try {
+      const selected = host.querySelector('.lensCard[aria-pressed="true"] strong')!;
+      const rows = [...host.querySelectorAll('.projectRow, .specialRow')];
+      const amounts = rows.map((row) => parseFloat(row.querySelector('.value')!.textContent!));
+      const sum = amounts.reduce((a, b) => a + b, 0);
+      expect(Math.abs(sum - parseFloat(selected.textContent!))).toBeLessThan(1);
+      expect(rows).toHaveLength(gap ? 3 : 2);
+      if (gap) expect(amounts[2]).toBe(gap);
+      const widths = rows.map((row) =>
+        parseFloat(row.querySelector<HTMLElement>('.fill')!.style.width)
+      );
+      expect(widths[0] / widths[1]).toBeCloseTo(project / outside);
+      if (gap) expect(widths[2] / widths[1]).toBeCloseTo((total / 100 - usage.used) / outside);
+    } finally {
+      unmount();
+    }
+  });
+
+  test('only a matching current reading reconciles the unfiltered log', () => {
+    const card = { kind: '7d', used: 25, capacity: 100, segments: [] };
+    const table = (raw = {}, props: Partial<QuotaUsageViewProps> = {}) => {
+      const usage = report({
+        projects: [],
+        before_log: 0.2,
+        outside: 0.1,
+        undated: 0.05,
+        used: 0.3,
+        known: true,
+        ...raw,
+      });
+      return render({
+        cards: [card],
+        state: { status: 'ready', usage, failure: null, latest: usage },
+        ...props,
+      });
+    };
+    const label = 'Reading difference';
+    expect(table()).toContain(label);
+    expect(table()).toContain('−5.0%');
+    expect(table({ range: '7d' })).not.toContain(label);
+    expect(table({ range: '30d' })).not.toContain(label);
+    expect(table({ scope: 'other' })).not.toContain(label);
+    expect(table({ kind: '7d_fable' })).not.toContain(label);
+    expect(table({}, { cards: [{ ...card, known: 0 }] })).not.toContain(label);
+    expect(table({ projects }, { search: 'cliproxy' })).not.toContain(label);
+  });
+
   test('a late width change keeps the newest whole bar unless the reader panned back', async () => {
     const Original = globalThis.ResizeObserver;
     let resize = () => {};

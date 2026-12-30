@@ -128,7 +128,8 @@ at once, and **Undo** takes it back.
 </picture>
 
 **Usage** shows which projects, sessions and devices used your quota. Choose the weekly limit
-or a model such as Fable. On phones, the last activity appears below each share.
+or a model such as Fable. Any difference between current usage and the log appears on its own
+row. On phones, the last activity appears below each share.
 
 See the current window, 7 days or 30 days. **Across providers** follows a session that moved between
 them.
@@ -259,6 +260,7 @@ delete any history.
 | No page under Plugins | Enable `plugins.enabled` and refresh the panel. |
 | The band has no quota yet | Send a request through the proxy with the same client key. |
 | It stopped although other accounts have quota | Those accounts are switched off. Turn one on in **Settings**. |
+| Settings could not load | Press **Retry** to read the settings and accounts again. |
 | Settings takes a change back | It was not saved. The message says why. |
 | The proxy has not confirmed a save | Press **Check again**. It does not write again. |
 

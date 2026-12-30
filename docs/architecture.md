@@ -2261,6 +2261,13 @@ Usage offers the provider, individual accounts and all providers. Opening Usage 
 starts on the first provider for that visit. Only an explicit provider selection changes the
 shared filter saved in the browser. A longer list uses one
 selector. The cards state the current amount used. The dated activity report is independent.
+For the current window of a single provider or account, the unfiltered quota table
+subtracts the metered projects, usage before logging and usage without a matching request
+from the selected card's reading. A separate signed row shows any difference. A positive
+value means the reading exceeds the log. A negative value means the log exceeds the reading.
+Sessions, temporary folder subtotals and undated usage already belong to these amounts.
+The scale uses the largest magnitude across projects, the folder subtotal and all other
+top-level rows. Historical ranges and searches keep their own coverage.
 The first project opens by default. Only projects with named chart segments use distinct
 colours in the table. The account buttons, card segments and Forecast detail rows follow the
 Ledger order, with historical accounts after those still listed. The quota table prints a shared source once beside its
@@ -2351,6 +2358,11 @@ picked; Escape, or picking it again, lets it go. The accounts and how often each
 changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
+Settings requires a saved policy and the full account snapshot before showing any choices.
+On a first failure, **Retry** requests each missing source. A failed snapshot refresh
+preserves the last account list with a warning. A snapshot from Usage lacks payment details
+and cannot serve as the first full reading.
+
 Settings shows every account of both providers, one row each, and changes count at once
 ([Saving settings](#saving-settings)). Its parts are in
 [`components/settings`](../ui/src/features/quota/components/settings), the words of an account in
@@ -2414,7 +2426,7 @@ context size shows the built-in one in grey; emptying the field takes the model'
 `context_lengths`.
 
 **Extra usage** is described under [Payer rules](#payer-rules). **Help**, at the top of this view,
-opens whatever could be read, and tells how to read the page, what happens when quota runs out, and
+explains how to read the page, what happens when quota runs out and
 how the tools on a computer are set up.
 
 #### Local examples

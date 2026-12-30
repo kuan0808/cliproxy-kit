@@ -94,6 +94,7 @@ interface Row {
 
 export function UsageTable({
   usage,
+  currentUsed,
   windowLabel,
   chartTitle,
   explanation,
@@ -106,6 +107,8 @@ export function UsageTable({
   loading = false,
 }: {
   usage: QuotaPilotUsage;
+  /** The matching card's reading in units of one account, independent of the usage log. */
+  currentUsed?: number;
   /** The share column's head: the window the shares are parts of. */
   windowLabel: string;
   chartTitle?: string;
@@ -234,7 +237,24 @@ export function UsageTable({
   const providers = usage.providers.filter((p) => !p.observed).map((p) => p.provider);
   const covered = coveredFrom(scopeAccounts(usage).filter((a) => a.beforeLog > 0));
   const subtotal = sumRows(folders);
-  const peak = Math.max(...usage.projects.map((p) => p.used), subtotal.used);
+  const showTotals = !all && columns === 'quota' && !query;
+  // Count each project once, including temporary folders. Sessions and undated use are subsets.
+  // A discrepancy says nothing about which request or account caused it.
+  const logged = projects.reduce(
+    (sum, project) => sum + (project.metered ? project.used : 0),
+    usage.beforeLog + usage.outside
+  );
+  const difference = showTotals && currentUsed !== undefined ? currentUsed - logged : 0;
+  const hasDifference = Math.abs(difference) > 1e-9;
+  const hasTotals = showTotals && currentUsed !== undefined && (logged > 0 || hasDifference);
+  const largestTotal = showTotals
+    ? Math.max(usage.beforeLog, usage.outside, Math.abs(difference))
+    : 0;
+  const peak = projects.reduce(
+    (max, project) => Math.max(max, project.used),
+    Math.max(subtotal.used, largestTotal)
+  );
+  const width = (used: number) => `${peak > 0 ? (Math.abs(used) / peak) * 100 : 0}%`;
   const layout = columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : 'quota';
   const when = (ms: number | null) =>
     ms ? formatRelativeInstant(ms, now, locale).replace(/\u00a0/g, ' ') : '—';
@@ -275,7 +295,7 @@ export function UsageTable({
             <span className={styles.track} aria-hidden="true">
               <span
                 className={styles.fill}
-                style={{ width: `${peak > 0 ? (row.used / peak) * 100 : 0}%`, background: colour }}
+                style={{ width: width(row.used), background: colour }}
               />
             </span>
             <span className={styles.value}>{formatShare(row.used, locale)}</span>
@@ -327,7 +347,7 @@ export function UsageTable({
   };
 
   const special = (
-    key: 'before' | 'outside',
+    key: 'before' | 'outside' | 'difference',
     label: string,
     hint: string,
     used: number,
@@ -348,12 +368,15 @@ export function UsageTable({
           <span
             className={`${styles.fill} ${key === 'before' ? styles.hatch : ''}`}
             style={{
-              width: `${peak > 0 ? Math.min(100, (used / peak) * 100) : 0}%`,
+              width: width(used),
               background: key === 'before' ? undefined : 'var(--usage-other)',
             }}
           />
         </span>
-        <span className={styles.value}>{formatShare(used, locale)}</span>
+        <span className={styles.value}>
+          {used < 0 && '−'}
+          {formatShare(Math.abs(used), locale)}
+        </span>
       </span>
       <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
         {note}
@@ -438,9 +461,9 @@ export function UsageTable({
 
       {loading ? (
         <Skeleton height={220} rounded={12} />
-      ) : usage.projects.length === 0 ? (
+      ) : usage.projects.length === 0 && !hasTotals ? (
         <p className={styles.foot}>{t('quota_usage.empty_scope')}</p>
-      ) : projects.length === 0 ? (
+      ) : query && projects.length === 0 ? (
         <EmptyState
           title={t('quota_usage.empty_title')}
           action={
@@ -618,7 +641,7 @@ export function UsageTable({
           })}
 
           {!expanded && folders.length > 0 && folderRow()}
-          {!all && columns === 'quota' && !query && (
+          {showTotals && (
             <>
               {usage.beforeLog > 0 &&
                 special(
@@ -635,7 +658,14 @@ export function UsageTable({
                   t('quota_usage.outside'),
                   t('quota_usage.outside_hint'),
                   usage.outside,
-                  // Why is the row's tooltip and in "how these numbers are made", not a column of prose.
+                  ''
+                )}
+              {hasDifference &&
+                special(
+                  'difference',
+                  t('quota_usage.reading_difference'),
+                  t('quota_usage.reading_difference_hint'),
+                  difference,
                   ''
                 )}
             </>
