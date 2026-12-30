@@ -9,7 +9,7 @@
 | Where | What | To undo |
 | --- | --- | --- |
 | CLIProxyAPI's `config.yaml` | `plugins:` turned on, the store, and quota-pilot's settings | Remove them. |
-| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600, on Windows open to that user, administrators and the system alone; client keys as hashes only) | Delete the folder. |
+| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600 on macOS and Linux). On Windows, files inherit access for the proxy user and SYSTEM only. Client keys are stored as hashes only. | Delete the folder. |
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of [step 3](../README.md#quick-start), and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
@@ -136,9 +136,11 @@
 - **Antigravity Business.** A management **Refresh** can send a verified project ID
   and its own bearer to the provider's quota endpoint. The result is in memory only.
   Client keys cannot trigger or read it. See [Google products](architecture.md#google-products).
-- **Local.** State and usage files stay in `~/.cache/cliproxy-kit/` of the proxy's user (mode 0600; on
-  Windows that user, administrators and the system alone can read it),
-  client keys only as hashes. Besides the requests it routes, the plugin calls only the providers'
+- **Local.** State and usage files stay in the proxy user's `~/.cache/cliproxy-kit/` with client keys
+  stored only as hashes. On Windows the folder grants access only to the proxy user and SYSTEM.
+  Existing and new files inherit that rule. Separate permissions you set on individual files remain
+  in effect. On macOS and Linux the files use mode 0600.
+  Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.
 - **Client files.** It reads no file of Claude Code's or Codex's. Titles and projects come from the
   requests, the band and, when you ask, `quota-session`, and stay in `usage/sessions.json` and its

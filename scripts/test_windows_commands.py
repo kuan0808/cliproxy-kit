@@ -229,6 +229,34 @@ with mock.patch.object(qs_setup, 'same_access', lambda path, tmp: False):
     except qs_setup.Fail:
         pass
 assert open(CONFIG, 'rb').read() == mine and os.listdir(places.codex_home) == ['config.toml'], os.listdir(places.codex_home)
+
+step('setup keeps the selected version when a starter is busy')
+upgrade = os.path.join(trees['0.0.2'], 'setup.cmd')
+for starter in (places.exe, places.setup):
+    with open(starter, 'rb'):
+        code, said, err = run([upgrade, 'install'])
+    assert code == 3 and os.path.basename(starter) in err and 'Traceback' not in err, (code, said, err)
+    assert run([places.exe, '--version'])[1].strip() == 'quota-session 0.0.1'
+    assert not any('.new-' in name for name in os.listdir(ROOT)), os.listdir(ROOT)
+
+step('a busy or read-only config.toml leaves the upgrade in use and no copy beside the original')
+for version in ('0.0.2', '0.0.1'):
+    setup = os.path.join(trees[version], 'setup.cmd')
+    if version == '0.0.2':
+        with open(CONFIG, 'rb'):
+            code, said, err = run([setup, 'install', '--codex'])
+    else:
+        os.chmod(CONFIG, 0o400)
+        try:
+            code, said, err = run([setup, 'install', '--codex'])
+            assert not os.stat(CONFIG).st_mode & 0o200
+        finally:
+            os.chmod(CONFIG, 0o600)
+    assert code == 1 and 'Traceback' not in err and 'config.toml' in said and 'doctor' in said, (code, said, err)
+    assert f'quota-session {version} · installed' in said and 'remove --codex' not in said, said
+    assert run([places.exe, '--version'])[1].strip() == f'quota-session {version}'
+    assert open(CONFIG, 'rb').read() == mine and os.listdir(places.codex_home) == ['config.toml']
+
 code, said, err = powershell(codex_line)
 assert code == 0 and 'Added Codex footer to' in said, (code, said, err)
 assert os.path.exists(LINK) and KEY not in open(CONFIG, encoding='utf-8').read()
@@ -472,6 +500,14 @@ if winpty:
     typed('exit')
 
 step('setup takes out what is its own and nothing else')
+with open(CONFIG, 'rb') as held:
+    code, said, err = run([places.setup, 'remove'])
+    assert code == 3 and 'config.toml' in err and 'Traceback' not in err, (code, said, err)
+    assert held.read() == entry.encode() and os.listdir(places.codex_home) == ['config.toml']
+assert os.path.exists(LINK) and os.path.exists(command)
+with open(LINK, 'rb'):
+    code, said, err = run([places.setup, 'remove', '--link'])
+    assert code == 3 and 'quota-session.cmd' in err and 'Traceback' not in err, (code, said, err)
 code, said, err = powershell("& '" + os.path.join(ROOT, 'setup.cmd') + "' remove")
 assert code == 0, (code, said, err)
 assert not os.path.exists(ROOT) and not os.path.exists(LINK) and open(CONFIG, 'rb').read() == mine, (os.listdir(tools), open(CONFIG, 'rb').read())
@@ -496,6 +532,14 @@ for _ in range(5):
 code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'remove'])
 data = os.path.join(HOME, '.local', 'share')
 assert code == 0 and os.listdir(data) == [], (code, said, err, os.listdir(data))
+
+step('setup reports partial removal and the archive can finish it once the file is closed')
+assert run([upgrade, *whole])[0] == 0
+with open(places.exe, 'rb'):
+    code, said, err = run([upgrade, 'remove'])
+    assert code == 1 and 'Removal incomplete' in err and 'Traceback' not in err, (code, said, err)
+    assert os.path.exists(places.exe) and not os.path.exists(LINK) and open(CONFIG, 'rb').read() == mine
+assert run([upgrade, 'remove'])[0] == 0 and os.listdir(data) == []
 
 server.shutdown()
 shutil.rmtree(WORK, ignore_errors=True)

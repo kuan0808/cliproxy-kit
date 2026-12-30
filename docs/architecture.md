@@ -1434,10 +1434,12 @@ never one in the folder it runs in nor WSL's in System32. Without one it exits 3
 ### Files
 
 All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so one proxy per user.
-Windows has no such mode: there the folder has an access list of its own, which lets in that user, the
-administrators and the system, and what is made in it takes that list. The plugin makes the folder with
-it, or sets it at start on a folder already there, and leaves `~/.cache` as it is. Where it cannot, it
-runs all the same and says so as its last error.
+On Windows the plugin creates the data folder with a protected access list for the proxy user and
+SYSTEM only. If the folder already exists, the plugin checks that it is a directory and not a
+reparse point before setting the same list on it. Existing and new files and subfolders inherit
+these permissions. Explicit grants and protected lists on individual files stay in place.
+The plugin leaves `~/.cache` unchanged. If it cannot secure the folder, it keeps running and
+reports the failure as its last error.
 
 | File | What |
 | --- | --- |
@@ -2101,7 +2103,11 @@ after in the version `current` names, with the first Python 3.9 or newer of `py`
 name in `~\.local\bin` that calls it. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
 the folder `setup remove` deletes, and one `setup` holds it for all it does, the link and the Codex entry
 included. A new `config.toml` is made for the user, the administrators and the system alone, and gets the
-old one's access list while it is still empty; where that cannot be done, the old one stays.
+old one's access list while it is still empty. If setup cannot preserve that list or replace the file,
+the original stays. A locked starter or version pointer stops the switch with exit 3. Once the
+switch succeeds, a failed link or Codex step leaves that version active and exits 1 with next steps.
+If a locked file interrupts deletion of the installation folder, close it and run `setup.cmd remove`
+again from the unpacked archive.
 
 ## The page
 

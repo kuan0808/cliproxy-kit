@@ -210,14 +210,21 @@ def linked(places):
     return have if not WINDOWS else places.exe if have == LINK else None
 
 
+def denied(error):
+    if not WINDOWS:
+        raise error
+    path = error.filename2 or error.filename or str(error)
+    return f'Windows denied access to {path}. Close programs using it and check whether it is read-only.'
+
+
 def replace(new, old):
     """os.replace, which on Windows waits for a program that has the old file open to let it go."""
     for left in range(20 if WINDOWS else 0, -1, -1):
         try:
             return os.replace(new, old)
-        except PermissionError:
+        except PermissionError as error:
             if not left:
-                raise
+                raise Fail(denied(error)) from error
             time.sleep(0.05)
 
 
@@ -250,14 +257,14 @@ def swap_link(link, to):
     tmp = f'{link}.new-{os.getpid()}'
     with contextlib.suppress(FileNotFoundError):
         os.unlink(tmp)
-    if WINDOWS:
-        with open(tmp, 'w', encoding='utf-8') as f:
-            f.write(to)
-    else:
-        os.symlink(to, tmp)
     try:
+        if WINDOWS:
+            with open(tmp, 'w', encoding='utf-8') as f:
+                f.write(to)
+        else:
+            os.symlink(to, tmp)
         replace(tmp, link)
-    except OSError as error:
+    except (OSError, Fail) as error:
         if not WINDOWS:
             raise
         with contextlib.suppress(OSError):
@@ -281,8 +288,13 @@ def install_starters(places, tree):
     """On Windows: the files that start the version in use, one for quota-session and one for setup."""
     for path in (places.exe, places.setup) if WINDOWS else ():
         tmp = f'{path}.new-{os.getpid()}'
-        shutil.copyfile(os.path.join(tree, STARTER), tmp)
-        replace(tmp, path)
+        try:
+            shutil.copyfile(os.path.join(tree, STARTER), tmp)
+            replace(tmp, path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+            raise
 
 
 @contextlib.contextmanager
@@ -291,8 +303,8 @@ def taking_turns(places):
     if not WINDOWS:
         yield
         return
-    os.makedirs(os.path.dirname(places.lock), exist_ok=True)
     try:
+        os.makedirs(os.path.dirname(places.lock), exist_ok=True)
         with open(places.lock, 'a') as f:
             while True:
                 try:
@@ -301,6 +313,8 @@ def taking_turns(places):
                 except PermissionError:  # another setup holds it
                     time.sleep(0.1)
             yield
+    except PermissionError as error:
+        raise Fail(denied(error)) from error
     finally:
         if not os.path.isdir(places.root):
             with contextlib.suppress(OSError):  # one that another setup has open stays
@@ -401,15 +415,20 @@ def install(source, places, link, codex):
     if previous and previous != version or link or codex:
         lines.insert(2, '')
     if link:
-        text, ok = add_link(places)
+        try:
+            text, ok = add_link(places)
+        except PermissionError as error:
+            text, ok = denied(error), False
         lines.append(text)
         left |= not ok
     footer = False
     if codex:
         try:
             text, footer = register(places)
+        except PermissionError as error:
+            text = denied(error)
         except Fail as e:  # the version is in use all the same
-            text = f'No status line entry was added: {e}.'
+            text = f'Codex setup incomplete. {e}' if WINDOWS else f'No status line entry was added: {e}.'
         lines.append(text)
         left |= not footer
     lines += next_steps(places, footer)
@@ -542,13 +561,16 @@ def write_config(places, text):
         with contextlib.suppress(FileNotFoundError):
             os.unlink(path)
         return
-    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    try:
-        mode = os.stat(path).st_mode & 0o7777
-    except FileNotFoundError:
-        mode = 0o600
     folder = os.path.dirname(path)
-    fd, tmp = private_file(folder) if WINDOWS else tempfile.mkstemp(dir=folder, prefix='.config.toml.')
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if WINDOWS:
+        fd, tmp = private_file(folder)
+    else:
+        try:
+            mode = os.stat(path).st_mode & 0o7777
+        except FileNotFoundError:
+            mode = 0o600
+        fd, tmp = tempfile.mkstemp(dir=folder, prefix='.config.toml.')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
             if WINDOWS and os.path.exists(path) and not same_access(path, tmp):
@@ -556,12 +578,23 @@ def write_config(places, text):
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.chmod(tmp, mode)
+        if not WINDOWS:
+            os.chmod(tmp, mode)
         replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
+
+
+def restore_config(places, before):
+    try:
+        write_config(places, before)
+    except (Fail, PermissionError) as error:
+        if not WINDOWS:
+            raise
+        why = denied(error) if isinstance(error, PermissionError) else str(error)
+        raise Fail(f'Could not restore {places.show(places.codex_config)}. Check the {SERVER} entry. {why}', 1) from error
 
 
 def owned_block(text):
@@ -615,7 +648,7 @@ def register(places):
     except Fail:
         now = None
     if now is None or not is_ours(now, places.exe):
-        write_config(places, before)
+        restore_config(places, before)
         return f'Codex did not read the new entry as written, so {shown} was put back as it was.', False
     return localized('Added Codex footer to', '已新增 Codex 狀態列', '已添加 Codex 状态栏',
                      'Строка состояния Codex добавлена') + f' {shown}', True
@@ -671,10 +704,10 @@ def unregister(places):
     try:
         left = codex and codex_get(places, codex) is not None
     except Fail as e:
-        write_config(places, before)
+        restore_config(places, before)
         return f'Codex could not answer once the entry was out, so {shown} was put back as it was. {e}', False
     if left:
-        write_config(places, before)
+        restore_config(places, before)
         return f'Codex still lists {SERVER} after the entry was taken out, so {shown} was put back as it was.', False
     return (f'Took the Quota Pilot status line server out of {shown}. If /statusline in Codex still names Quota Pilot, '
             'pick another provider there.'), True
@@ -796,7 +829,13 @@ def remove(places, link, codex):
     if both or link:
         have = linked(places)
         if have == places.exe:
-            os.unlink(places.link)
+            try:
+                os.unlink(places.link)
+            except PermissionError as error:
+                why = denied(error)
+                if lines:
+                    say(lines)
+                raise Fail(why, 1 if lines else 3) from error
             lines.append(localized('Removed link', '已移除連結', '已移除链接', 'Ссылка удалена')
                          + f' · {places.show(places.link)}')
         elif have is not None or os.path.lexists(places.link):
@@ -804,7 +843,13 @@ def remove(places, link, codex):
     if both:
         if os.path.isdir(places.root):
             with locked(places):
-                shutil.rmtree(places.root)
+                try:
+                    shutil.rmtree(places.root)
+                except PermissionError as error:
+                    why = denied(error)
+                    if lines:
+                        say(lines)
+                    raise Fail(f'Removal incomplete. {why} Run setup remove again from the archive.', 1) from error
             lines.append(localized('Removed', '已移除', '已移除', 'Удалено') + f' · {places.show(places.root)}')
         with contextlib.suppress(OSError):
             os.rmdir(os.path.dirname(places.root))

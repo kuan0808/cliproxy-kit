@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,9 +42,6 @@ var kitDirs = struct {
 	done map[string]bool
 }{done: map[string]bool{}}
 
-// makeKitDir makes the folder that holds the plugin's files, open to this user, the system and the
-// administrators alone from its first moment, as is all that is made in it. One that is there when the
-// plugin starts is narrowed, with what it holds. The folders above stay as they are.
 func makeKitDir(dir string) {
 	kitDirs.Lock()
 	defer kitDirs.Unlock()
@@ -71,7 +67,7 @@ func makePrivate(dir string) error {
 	if err != nil {
 		return err
 	}
-	only, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;" + user.User.Sid.String() + ")")
+	only, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + user.User.Sid.String() + ")")
 	if err != nil {
 		return err
 	}
@@ -88,49 +84,7 @@ func makePrivate(dir string) error {
 	if err != nil {
 		return err
 	}
-	// A new DACL on a parent leaves explicit grants and protected children intact.
-	// Visit only the plugin's data, leaving unrelated files in the cache alone.
-	var failures []error
-	protect := func(path string, folder bool) bool {
-		if err := protectExisting(path, folder, list); err != nil {
-			if !os.IsNotExist(err) {
-				failures = append(failures, fmt.Errorf("%s: %w", path, err))
-			}
-			return false
-		}
-		return true
-	}
-	document := func(path string) {
-		for _, suffix := range []string{"", changesSuffix, ".tmp", changesSuffix + ".tmp"} {
-			protect(path+suffix, false)
-		}
-	}
-	if protect(dir, true) {
-		document(filepath.Join(dir, "state.json"))
-		usage := filepath.Join(dir, "usage")
-		if protect(usage, true) {
-			document(filepath.Join(usage, "sessions.json"))
-			entries, err := os.ReadDir(usage)
-			if err != nil {
-				failures = append(failures, err)
-			}
-			for _, entry := range entries {
-				if _, err := time.Parse("2006-01.jsonl", entry.Name()); err == nil {
-					protect(filepath.Join(usage, entry.Name()), false)
-				}
-			}
-		}
-	}
-	return errors.Join(failures...)
-}
-
-// Work on the opened object. A junction or symbolic link must never redirect an ACL change.
-func protectExisting(path string, folder bool, list *windows.ACL) error {
-	name, err := windows.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	h, err := windows.CreateFile(name, windows.WRITE_DAC|windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES,
+	h, err := windows.CreateFile(name, windows.WRITE_DAC|windows.READ_CONTROL|windows.FILE_READ_ATTRIBUTES|windows.FILE_LIST_DIRECTORY,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if err != nil {
@@ -142,7 +96,7 @@ func protectExisting(path string, folder bool, list *windows.ACL) error {
 		return err
 	}
 	if info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 ||
-		(info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) != folder || (!folder && info.NumberOfLinks > 1) {
+		info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 		return errors.New("unexpected link or file type")
 	}
 	return windows.SetSecurityInfo(h, windows.SE_FILE_OBJECT,

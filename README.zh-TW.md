@@ -230,7 +230,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/kuan0808/cliproxy-kit/main/s
 
 - **請使用可信任的 proxy。** 共用用戶端金鑰，就是共用控制權。移除的金鑰最多還有一週能讀到用量和 Codex 點數，帳號名稱會遮罩。
 - **換供應商之前**，先確認哪一家會收到對話內容和工具資料。這個選擇適用於整個對話，包含標題和 subagent。
-- 外掛不讀取用戶端的檔案。詳見[傳送與儲存的資料](docs/maintenance.zh-TW.md#隱私與安全)。
+- 外掛不讀取用戶端的檔案。在 Windows 上，外掛只允許執行 proxy 的使用者和 SYSTEM 存取外掛的資料夾。詳見[傳送與儲存的資料](docs/maintenance.zh-TW.md#隱私與安全)。
 
 ## 授權
 

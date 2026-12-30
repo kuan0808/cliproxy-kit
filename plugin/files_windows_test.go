@@ -4,13 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 
-	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"golang.org/x/sys/windows"
 )
 
@@ -104,88 +102,49 @@ func allow(t *testing.T, folder string, args ...string) {
 	}
 }
 
-// guestsMayRead tells whether Windows' list of a file or folder names the guests (BG in its notation).
-func guestsMayRead(t *testing.T, path string) bool {
+func usersMayRead(t *testing.T, path string) bool {
 	t.Helper()
 	list, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Contains(list.String(), ";BG)")
+	return strings.Contains(list.String(), ";BU)")
 }
 
-const guests = "*S-1-5-32-546"
-
-// Every file the plugin writes is closed to a user whom the folder above lets in, in a new folder and in
-// one an earlier version left, whose files are then closed too. The folder above stays as it was.
 func TestTheDataFolderIsClosedToOthersThoughTheFolderAboveIsNot(t *testing.T) {
-	for _, earlier := range []bool{false, true} {
-		home := t.TempDir()
-		setHome(t, home)
-		above := filepath.Join(home, ".cache")
-		data := filepath.Join(above, "cliproxy-kit")
-		if err := os.Mkdir(above, 0o700); err != nil {
-			t.Fatal(err)
+	home := t.TempDir()
+	setHome(t, home)
+	above := filepath.Join(home, ".cache")
+	data := filepath.Join(above, "cliproxy-kit")
+	if err := os.Mkdir(above, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	allow(t, above, "/grant", "*S-1-5-32-545:(OI)(CI)R")
+	usage := filepath.Join(data, "usage")
+	if err := os.MkdirAll(usage, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before := filepath.Join(usage, "2026-01.jsonl")
+	if err := os.WriteFile(before, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !usersMayRead(t, before) {
+		t.Fatal("the existing file did not inherit read access for Users")
+	}
+	after := statePath()
+	if err := writeAtomic(after, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{data, usage, before, after} {
+		if usersMayRead(t, path) {
+			t.Errorf("Users still have access to %s", path)
 		}
-		allow(t, above, "/grant", guests+":(OI)(CI)R")
-		var left []string
-		if earlier {
-			left = []string{data, filepath.Join(data, "usage"), filepath.Join(data, "usage", "2026-01.jsonl")}
-			if os.MkdirAll(left[1], 0o700) != nil || os.WriteFile(left[2], []byte("{}\n"), 0o600) != nil || !guestsMayRead(t, left[2]) {
-				t.Fatal("cannot leave the folder of an earlier version")
-			}
-		}
-		if earlier {
-			// Explicit grants and protected children survive a change to the parent's ACL.
-			allow(t, left[1], "/inheritance:d", "/grant", guests+":(OI)(CI)R")
-			for _, path := range []string{"state.json", "state.json.changes", "usage/sessions.json", "usage/sessions.json.changes"} {
-				file := filepath.Join(data, path)
-				if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
-					t.Fatal(err)
-				}
-				left = append(left, file)
-			}
-			for _, file := range left[2:] {
-				allow(t, file, "/inheritance:d", "/grant", guests+":R")
-				if !guestsMayRead(t, file) {
-					t.Fatalf("missing grant on %s", file)
-				}
-			}
-		}
-		if kitDir() != data {
-			t.Fatalf("the data folder is %s", kitDir())
-		}
-		for _, path := range append(left, data) {
-			if guestsMayRead(t, path) {
-				t.Errorf("earlier folder %v: others may read %s", earlier, path)
-			}
-		}
-		if err := writeAtomic(statePath(), []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		if err := writeAtomic(statePath()+changesSuffix, []byte("{}")); err != nil {
-			t.Fatal(err)
-		}
-		if lost := appendLines([]core.LogEntry{{T: time.Now().UnixMilli(), Account: "made-up", Provider: "claude"}}); len(lost) > 0 {
-			t.Fatal("the usage log was not written")
-		}
-		var seen []string
-		err := filepath.WalkDir(data, func(path string, _ os.DirEntry, err error) error {
-			if err == nil && guestsMayRead(t, path) {
-				t.Errorf("earlier folder %v: others may read %s", earlier, path)
-			}
-			seen = append(seen, filepath.Ext(path))
-			return err
-		})
-		if err != nil || !slices.Contains(seen, ".json") || !slices.Contains(seen, ".jsonl") || !slices.Contains(seen, changesSuffix) {
-			t.Fatalf("the folder holds %v, %v", seen, err)
-		}
-		if !guestsMayRead(t, above) {
-			t.Error("the folder above was changed")
-		}
-		if got := state.Build().LastError; strings.HasPrefix(got, kitDirOpen) {
-			t.Errorf("the plugin says %q", got)
-		}
+	}
+	if !usersMayRead(t, above) {
+		t.Error("the folder above was changed")
+	}
+	if got := state.Build().LastError; strings.HasPrefix(got, kitDirOpen) {
+		t.Errorf("the plugin says %q", got)
 	}
 }
 

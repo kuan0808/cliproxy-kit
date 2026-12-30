@@ -296,13 +296,13 @@ def let_others_in(folder):
 
 
 def check_private(*expected):
-    """Nobody but this user, the system and the administrators may read what the plugin keeps
+    """Nobody but this user and the system may read what the plugin keeps
     (docs/maintenance.md, "Local"), these files among it."""
     paths = kept_files()
     for end in expected:
         assert any(p.replace(os.sep, '/').endswith(end) for p in paths), (end, paths)
     if WINDOWS:
-        opened = {p: who for p, who in windows_access.outsiders(paths)[1].items() if who}
+        opened = {p: who for p, who in windows_access.outsiders(paths, allow_admins=False)[1].items() if who}
     else:
         opened = {p: oct(os.stat(p).st_mode & 0o777) for p in paths if os.stat(p).st_mode & 0o077}
     assert not opened, opened
@@ -402,11 +402,6 @@ try:
     assert len(counted) >= sum(count.values()), (len(counted), count)
     check_private('/state.json', '/usage/sessions.json', '.jsonl')
 
-    if WINDOWS:  # as an earlier version left its folder: closed when the plugin starts
-        for path in kept_files():  # explicit grants survive a change to the parent alone
-            subprocess.run([os.path.join(os.environ['SYSTEMROOT'], 'System32', 'icacls.exe'),
-                            path, '/inheritance:d', '/grant', f'*{GUESTS}:R'], check=True, capture_output=True)
-        assert all(GUESTS in who for who in windows_access.outsiders(kept_files())[1].values())
     proxy.start()
     proxy.runs(NEWER)
     until('the ledger is whole after a stop', 20, kept)
