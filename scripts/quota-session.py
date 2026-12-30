@@ -380,7 +380,7 @@ def accounts(doc, provider):
     return sorted((c for c in creds if isinstance(c, dict) and c.get('id')), key=lambda c: c.get('order') or 0)
 
 
-def reminder_line(doc, now):
+def reminder_line(doc, now, *, footer=False):
     """One verified session reading. A cached or malformed fact cannot start a reminder."""
     session = doc.get('session')
     r = session.get('reminder') if isinstance(session, dict) else None
@@ -394,8 +394,11 @@ def reminder_line(doc, now):
     if not (match and at and at <= now < (instant(r['valid_until']) or 0) and now < (instant(r['reset_at']) or 0)
             and type(left) in (float, int) and 0 < left <= 1):
         return None
-    return ' · '.join([words('low'), window_name(r['window']), left_label(left), ago(now-at),
-                       reset_label(r['reset_at'], now)])
+    alert = ' · '.join([words('low'), window_name(r['window']), left_label(left)])
+    times = ' · '.join([ago(now-at), reset_label(r['reset_at'], now)])
+    if footer:
+        return {'type': 'text', 'children': [ui_text(alert, balance_color(left)), ' · ' + times]}
+    return alert + ' · ' + times
 
 
 COPY = {
@@ -765,7 +768,7 @@ def reading(c, now, *, footer=False, cached=False):
         return {'type': 'text', 'children': [
             name + ' ', ui_text(fill, color), ui_text(track, 'status-metadata'), ' ',
             ui_text(value, 'status-metadata' if muted else None, bold=not muted),
-            ui_text(tail, 'status-metadata')]}
+            ui_text(tail)]}
     detail.append(age)
     if reset:
         detail.append(reset)
@@ -1179,7 +1182,7 @@ def draw(doc, error, at, asked, now, since, had=False):
             return footer(ui_text(error, 'status-metadata'))
         if error or late:
             return footer(ui_text(words('error'), 'red', bold=True), ui_text(error or words('late')))
-        return footer(ui_text(model_title(asked), 'status-model'), ui_text(words('loading'), 'status-metadata'))
+        return footer(ui_text(model_title(asked)), ui_text(words('loading'), 'status-metadata'))
     if not doc.get('session'):
         return footer(ui_text(words('no_reply' if doc.get('reason') in ('not_owned', 'not_verified') else 'unlinked')))
     heading, model, current = summary(doc, asked)
@@ -1188,19 +1191,20 @@ def draw(doc, error, at, asked, now, since, had=False):
     if stale:
         parts.append(ui_text(words('stale') + ' · ' + (error or words('late')), 'yellow', bold=True))
     if current is None:
-        return footer(*parts, ui_text(heading, 'status-thread'), ui_text(model_title(model), 'status-model'))
+        return footer(*parts, ui_text(heading), ui_text(model_title(model)))
     session = doc['session']
     coming = next_line(doc, now, compact=True)
     # The band's order: a certain move outranks low quota, which outranks a likely one.
     urgent = route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
-    reminder = None if urgent else reminder_line(doc, now)
+    reminder = None if urgent else reminder_line(doc, now, footer=True)
     warning = urgent or reminder or coming
     # A choice that could not be read holds until it is put right, so the limit stays behind it.
-    if warning or doc.get('accounts_unread'):
-        color = balance_color(session['reminder']['remaining']) if reminder else 'status-limit'
-        parts.append(ui_text(warning or words('accounts_unread'), color))
-    parts.append({'type': 'text', 'children': [
-        ui_text(heading, 'status-thread'), ' ', ui_text(model_title(model), 'status-model')]})
+    if reminder:
+        parts.append(reminder)
+    elif warning or doc.get('accounts_unread'):
+        parts.append(ui_text(warning or words('accounts_unread'), 'status-limit'))
+    # Codex's thread, model and metadata colours lose contrast on light terminals.
+    parts.append(ui_text(f'{heading} {model_title(model)}'))
     if not warning:
         parts.append(reading(current, now, footer=True, cached=bool(stale)))
     return footer(*parts)

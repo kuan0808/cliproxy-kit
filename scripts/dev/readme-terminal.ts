@@ -208,7 +208,9 @@ export function codexPage(screen: string, lang: Lang, theme: Theme) {
     .split('\n')
     .map((row) => {
       const parts: { text: string; html: string }[] = [];
-      for (const part of row.split(/(\x1b\[[\d;]*m)/)) {
+      // The footer's last text run can also contain tmux padding. Keep the callout beside the text.
+      const line = row.includes('Quota Pilot') ? row.trimEnd() : row;
+      for (const part of line.split(/(\x1b\[[\d;]*m)/)) {
         if (part.startsWith('\x1b[')) style(part);
         else if (part) parts.push({ text: part, html: drawn(part) });
       }

@@ -172,6 +172,8 @@ line = qs.Statusline(ENV, clock)
 tree = line.tree(snapshot())
 check(flat(tree) == 'Quota Pilot x••• gpt-6.3-astra 30-day ━─── 20% left 13m ago', f'owned: {flat(tree)!r}')
 check(tree['type'] == 'text' and ''.join(strings(tree)) == 'Quota Pilot  x••• gpt-6.3-astra  30-day ━─── 20% left  13m ago' and bounded(tree), f'one line, a compact account and model: {tree}')
+check(tree['children'][2] == qs.ui_text('x••• gpt-6.3-astra'),
+      'account and model inherit the terminal foreground')
 check(reads() == [(BASE + 'session', KEY, f'codex:{T1}', None)], f'one read with the key and the thread: {seen}')
 with open(os.path.join(os.path.dirname(HERE), 'mod', 'tests', 'window-names.ts'), encoding='utf-8') as f:
     window_names = json.loads('{' + f.read().split('= {', 1)[1])
@@ -201,6 +203,7 @@ for fraction, figure, colour in [(0, '0%', 'status-metadata'), (.001, '<1%', 're
     check(f'剩 {figure} 13 分鐘前 {reset}' in flat(trial) and bounded(trial)
           and len(''.join(strings(meter))[len('30 天 '):].split(' ')[0]) == 4
           and meter['children'][4]['props'].get('color') == ('status-metadata' if not fraction else None)
+          and 'color' not in meter['children'][-1].get('props', {})
           and meter['children'][1]['props']['color'] == colour and '\x1b' not in ''.join(strings(trial)),
           f'{fraction} balance, clock and native colour: {trial}')
 for _ in range(30):
@@ -263,7 +266,10 @@ warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='3
     provider='codex', remaining=.12, observed_at=iso(-780), valid_until=iso(60), reset_at=iso(300)))
 answers[BASE + 'session'] = (200, warning)
 low_tree = qs.Statusline(ENV, Clock()).tree(snapshot())
-check(low_tree['children'][2]['props']['color'] == 'red', 'low quota uses the same level as Ledger')
+alert, times = low_tree['children'][2]['children']
+check(alert['props']['color'] == 'red', 'low quota uses the same level as Ledger')
+check(isinstance(times, str) and '13m ago' in times and 'resets' in times,
+      'reminder age and reset use the default foreground')
 words = flat(low_tree)
 reset = qs.reset_label(warning['session']['reminder']['reset_at'], time.time())
 check(words.startswith(f'Quota Pilot Low quota · 30-day · 12% left · 13m ago · {reset}'), f'low before prediction: {words}')
@@ -316,7 +322,10 @@ said = footer_of(chosen)
 check(said == 'Quota Pilot x••• · not used for now · Likely next y••• x••• gpt-6.3-astra', f'left out: {said}')
 
 answers[BASE + 'session'] = (200, warning)
-changed = flat(qs.Statusline(ENV, Clock()).tree(snapshot(model='gpt-6.2-sol')))
+changed_tree = qs.Statusline(ENV, Clock()).tree(snapshot(model='gpt-6.2-sol'))
+check(all('color' not in child.get('props', {}) for child in changed_tree['children'] if isinstance(child, dict)),
+      'a model change keeps both account and model names readable')
+changed = flat(changed_tree)
 check(changed == 'Quota Pilot Last y••• gpt-6.3-astra · Next gpt-6.2-sol', f'changed model: {changed}')
 warning['session']['route'] = dict(model='claude-opus-5-5')
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
