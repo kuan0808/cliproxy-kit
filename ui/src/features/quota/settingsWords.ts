@@ -38,7 +38,7 @@ import { orderOf, sameValue, valueAt } from './settingsDraft';
 import { allowed, usable } from './settingsExtra';
 import { amount, fieldKey, NUMBERS, problemLine, REMIND } from './settingsFields';
 import type { Note } from './settingsStore';
-import { formatDayTime, formatTime, modelName, providerTitle } from './usageFormat';
+import { formatDayTime, formatTime, ledgerReset, modelName, providerTitle } from './usageFormat';
 
 const DAY = 86_400_000;
 
@@ -70,6 +70,8 @@ export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
     const text = new Intl.DateTimeFormat(locale, { ...day, ...clock }).format(minute(at));
     return unbroken(text.replace(',', ''));
   };
+  const rowTime = (at: number) =>
+    ledgerReset(t, at, now, locale)?.text ?? t('quota_ledger.reset_unknown');
   const list = (names: string[]) => names.join(t('quota_usage.list_separator'));
   /** As the Ledger writes it. */
   const money = (hundredths: number, currency: string) => {
@@ -78,7 +80,7 @@ export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
     return currency ? `${currency}\u00a0${figure}` : figure;
   };
   const label = (a: AccountFacts) => a.label || t('quota_settings.unknown_account');
-  return { t, locale, words, say, when, short, list, money, label };
+  return { t, locale, words, say, when, short, rowTime, list, money, label };
 }
 export type Voice = ReturnType<typeof voiceOf>;
 

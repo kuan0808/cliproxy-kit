@@ -395,6 +395,17 @@ export const takersOf = (s: Serving) => (s.state === 'filling' ? s.filling : s.a
 export const queueOf = (s: Serving, by: OrderMethod) =>
   by === 'listed' ? s.using : [...takersOf(s), ...s.using.filter((a) => !takersOf(s).includes(a))];
 
+/** Use the same positions in the list, the account menu and the accessible row names. */
+export function displayQueue(s: Serving, by: OrderMethod) {
+  const queue = queueOf(s, by);
+  if (by !== 'listed') {
+    const able = new Set([...s.able, ...s.filling]);
+    const returns = (a: AccountFacts) => (able.has(a) ? 0 : (a.cannot?.until ?? Infinity));
+    queue.sort((a, b) => returns(a) - returns(b));
+  }
+  return queue;
+}
+
 // ---------- who pays ----------
 
 export const payerRules = (p: Policy): PayerRule[] => p.claude_extra_usage ?? [];

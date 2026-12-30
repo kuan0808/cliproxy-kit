@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   buildLedger,
+  windowStop,
   maskEmail,
   snapshotAgeParts,
   reasonKey,
@@ -248,7 +249,7 @@ describe('the accounts in use', () => {
     expect(usedOfShown(left)).toEqual({ used: 2, total: 3 });
     // The row keeps its own figure.
     expect(left.rows[2]).toMatchObject({ use: 'off', useUntilMs: null });
-    expect(left.rows[2].windows[0].remaining).toBe(10);
+    expect(left.rows[2].windows[0].remaining).toBeCloseTo(10);
     // Its piece stays where the account stands.
     const first = group([all[2], all[0], all[1]], choice(2, 3)).pools['7d'];
     expect(first?.segments.map((segment) => !!segment.off)).toEqual([true, false, false]);
@@ -448,5 +449,45 @@ describe('routing reasons', () => {
       family: 'Fable',
     });
     expect(reasonKey('something new')).toBeNull();
+  });
+});
+
+test('a positive family balance waits for the last empty account limit', () => {
+  const five = { kind: '5h', remaining: 0, resetAtMs: NOW_MS + 3600000, stale: false };
+  const week = { ...five, kind: '7d', resetAtMs: NOW_MS + 7200000 };
+  const fable = { ...week, kind: '7d_fable', remaining: 79 };
+  expect(windowStop([five, week, fable], fable.kind, NOW_MS)?.kind).toBe('7d');
+  expect(windowStop([week, fable], week.kind, NOW_MS)?.resetAtMs).toBe(NOW_MS + 7200000);
+  expect(windowStop([{ ...week, stale: true }, fable], fable.kind, NOW_MS)).toBeNull();
+  expect(windowStop([week, fable], fable.kind, NOW_MS + 7200000)).toBeNull();
+  expect(windowStop([{ ...week, remaining: 25 }, { ...fable, remaining: 0 }], '7d', NOW_MS))
+    .toBeNull();
+});
+
+describe('balances that expire during an account block', () => {
+  const pool = (familyHours: number, blockHours: number) => {
+    const time = (hours: number) => new Date(NOW_MS + hours * 3_600_000).toISOString();
+    const raw = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        claude: {
+          credentials: [0.76, 0.34, 0.79].map((remaining, i) => ({
+            id: 'account-' + i,
+            label: String(i),
+            windows: [
+              { kind: '7d', remaining: i === 0 ? 0.64 : 0, reset_at: time(blockHours) },
+              { kind: '7d_fable', remaining, reset_at: time(familyHours) },
+            ],
+          })),
+        },
+      },
+    })!;
+    return buildLedger(raw, 'all', '', NOW_MS).groups[0].pools['7d_fable']!;
+  };
+
+  test('counts only spendable points without calling the lost balance usage', () => {
+    expect(pool(24, 24)).toMatchObject({ left: 76, capacity: 300, used: 111 });
+    expect(pool(20, 24).left).toBe(76);
+    expect(pool(25, 24).left).toBe(189);
   });
 });

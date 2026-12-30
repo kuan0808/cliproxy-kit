@@ -171,8 +171,8 @@ attributes to a change in the limit, as when the account changes plans.
 _Avoid_: plan change (one cause of it)
 
 **Left**:
-The part of a window not yet used. The Forecast view and the Ledger's runs-out line speak in left;
-the Ledger's meters, the Usage view and the band speak in used.
+The part of a window not yet used. Forecast and Ledger show quota left.
+Usage shows quota used.
 _Avoid_: remaining (in prose), available
 
 **Pace**:

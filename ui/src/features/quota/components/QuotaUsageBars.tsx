@@ -6,7 +6,7 @@
  * the chart is one stop for the keyboard.
  */
 
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import styles from './QuotaUsage.module.scss';
 
 export interface PickableBar {
@@ -54,6 +54,12 @@ export function PickableBars({
       break;
     }
   }
+  const strip = useRef<HTMLDivElement>(null);
+  const lastKey = bars[bars.length - 1]?.key;
+  useLayoutEffect(() => {
+    const node = strip.current;
+    if (node) node.scrollLeft = node.scrollWidth;
+  }, [bars.length, lastKey]);
   const chosen = at(picked);
   const stop = chosen ?? Math.max(0, start);
   const shown = at(hovered) ?? at(focused) ?? chosen;
@@ -67,47 +73,58 @@ export function PickableBars({
     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
   };
 
+  const dismiss = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || shown === null) return;
+    event.preventDefault();
+    setPicked(null);
+    setHovered(null);
+    setFocused(null);
+  };
+
   return (
-    <div className={styles.chartWrap} onKeyDown={(e) => e.key === 'Escape' && setPicked(null)}>
-      <div
-        className={className ? `${styles.chart} ${className}` : styles.chart}
-        role="group"
-        aria-label={label}
-        onKeyDown={walk}
-        onPointerLeave={() => setHovered(null)}
-      >
-        {bars.map((bar, i) => (
-          <button
-            key={bar.key}
-            type="button"
-            className={bar.muted ? `${styles.chartDay} ${styles.chartUnread}` : styles.chartDay}
-            aria-label={bar.label}
-            aria-pressed={chosen === i}
-            tabIndex={i === stop ? 0 : -1}
-            onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(bar.key)}
-            onFocus={() => setFocused(bar.key)}
-            onBlur={() => setFocused(null)}
-            onClick={() => {
-              setFocused(null);
-              setPicked(chosen === i ? null : bar.key);
-            }}
-          >
-            {!bar.muted &&
-              bar.segments
-                .filter((s) => s.x > 0)
-                .map((s, j) => (
-                  <span
-                    key={j}
-                    style={{
-                      height: `${peak > 0 ? (s.x / peak) * 100 : 0}%`,
-                      background: s.colour,
-                    }}
-                  />
-                ))}
-          </button>
-        ))}
+    <div className={styles.chartWrap} onKeyDown={dismiss}>
+      <div className={styles.chartStrip} ref={strip}>
+        <div
+          className={className ? `${styles.chart} ${className}` : styles.chart}
+          role="group"
+          aria-label={label}
+          onKeyDown={walk}
+          onPointerLeave={() => setHovered(null)}
+        >
+          {bars.map((bar, i) => (
+            <button
+              key={bar.key}
+              type="button"
+              className={bar.muted ? `${styles.chartDay} ${styles.chartUnread}` : styles.chartDay}
+              aria-label={bar.label}
+              aria-pressed={chosen === i}
+              tabIndex={i === stop ? 0 : -1}
+              onPointerEnter={(e) => e.pointerType !== 'touch' && setHovered(bar.key)}
+              onFocus={() => setFocused(bar.key)}
+              onBlur={() => setFocused(null)}
+              onClick={() => {
+                setFocused(null);
+                setHovered(null);
+                setPicked(chosen === i ? null : bar.key);
+              }}
+            >
+              {!bar.muted &&
+                bar.segments
+                  .filter((s) => s.x > 0)
+                  .map((s, j) => (
+                    <span
+                      key={j}
+                      style={{
+                        height: `${peak > 0 ? (s.x / peak) * 100 : 0}%`,
+                        background: s.colour,
+                      }}
+                    />
+                  ))}
+            </button>
+          ))}
+        </div>
+        {axis}
       </div>
-      {axis}
       {shown !== null && (
         // Pointed at, the card floats; picked, it takes its place in the page and covers nothing.
         <div className={styles.chartPop} data-pinned={chosen !== null ? '' : undefined}>

@@ -28,51 +28,38 @@
   color: var(--text-primary);
 }
 
-// The room a separator takes between two parts of the meta line: its dot and a space each side.
-$meta-sep: 24px;
-
-/* Every part after the first carries its separator in the room before it. The line starts that
- * room early and clips it off, so a part that wraps to a new line starts that line clean, and no
- * line ends or starts on a dot. */
+// Stable gaps whether or not one of the counts is absent.
 .meta {
-  margin: 0 0 0 (-$meta-sep);
-  clip-path: inset(-1em -1em -1em $meta-sep);
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  --separator: 1.3em;
+  gap: 4px var(--separator);
   flex-wrap: wrap;
-  row-gap: 4px;
-  font-family: $font-mono;
-  font-size: 13px;
+  overflow: clip;
+  margin: 0;
+  font-size: 12px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
   color: var(--text-secondary);
 
-  /* 终端游标：结构记号，与凭证库 meta 行同语汇 */
-  &::before {
-    content: '▍';
-    color: color-mix(in srgb, var(--viz-success) 44%, var(--text-primary));
-    font-size: 13px;
-    line-height: 1;
-    align-self: center;
-    margin: 0 9px 0 $meta-sep;
+  > * {
+    position: relative;
   }
 
-  > * + * {
-    position: relative;
-    padding-left: $meta-sep;
+  > * + *::before {
+    content: '·';
+    position: absolute;
+    inset-inline-end: 100%;
+    width: var(--separator);
+    text-align: center;
+    color: var(--text-secondary);
+  }
+}
 
-    &::before {
-      // Drawn only: no alternative text, so a screen reader reads the parts alone.
-      content: '·';
-      content: '·' / '';
-      position: absolute;
-      left: 0;
-      width: $meta-sep;
-      color: var(--text-quaternary);
-      text-align: center;
-      user-select: none;
-    }
+@media (max-width: 360px) {
+  [data-section='ledger'] .meta:is(:lang(en), :lang(ru)) {
+    --separator: 0.9em;
+    font-size: 11.5px;
   }
 }
 
@@ -106,12 +93,15 @@ $meta-sep: 24px;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border: 0;
+  min-height: 44px;
+  border: 5px solid transparent;
+  border-inline: 0;
   cursor: pointer;
-  background: var(--text-primary);
+  background-color: var(--text-primary);
+  background-clip: padding-box;
   color: var(--bg-secondary);
   border-radius: $radius-full;
-  padding: 10px 18px;
+  padding: 9px 18px;
   font-size: 13.5px;
   font-weight: 600;
   line-height: 1;
@@ -159,11 +149,15 @@ $meta-sep: 24px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 7px 12px;
+    gap: 4px 12px;
   }
 
   .copy {
     display: contents;
+  }
+
+  .title {
+    font-size: clamp(22px, 6.5vw, 26px);
   }
 
   .meta {
@@ -173,7 +167,7 @@ $meta-sep: 24px;
 
   .primaryAction {
     padding: 9px 14px;
-    min-height: 44px;
+    font-size: 13px;
   }
 }
 
@@ -188,11 +182,5 @@ $meta-sep: 24px;
 
   .spinning {
     animation: none;
-  }
-}
-
-@include finger {
-  .primaryAction {
-    min-height: 44px;
   }
 }

@@ -13,12 +13,16 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react';
+import type { QuotaPilotCredential, QuotaPilotSnapshot } from '@/types';
+import { windowStop } from '../../ledgerModel';
+import { figure } from '../../pages/outlook';
 import { IconChevronDown } from '@/components/ui/icons';
 import { getAuthFileIcon, getTypeLabel } from '@/utils/providers';
 import {
   accountsOf,
   backAt,
   comeBack,
+  displayQueue,
   everyOne,
   forget,
   laidOut,
@@ -48,7 +52,7 @@ import { orderOf, type OrderMethod } from '../../settingsDraft';
 import { usable } from '../../settingsExtra';
 import { unshown, useSettingsState } from '../../settingsStore';
 import { allPaid, paidText, useSay } from '../../settingsWords';
-import { planLabel, providerTitle } from '../../usageFormat';
+import { kindLabel, planLabel, providerTitle, windowStopText } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { useDesk } from './context';
 import { useHandOver } from './focus';
@@ -99,12 +103,13 @@ export function ToAccounts({ quiet, route = '/auth-files' }: { quiet?: boolean; 
 }
 
 interface AccountsProps {
+  snapshot?: QuotaPilotSnapshot | null;
   world: World;
   policy: Policy;
   clients: Clients;
 }
 
-export function Accounts({ world, policy, clients }: AccountsProps) {
+export function Accounts({ world, policy, clients, snapshot }: AccountsProps) {
   const { store, now } = useDesk();
   const { schema } = useSettingsState(store);
   const { say, words } = useSay(now);
@@ -145,6 +150,7 @@ export function Accounts({ world, policy, clients }: AccountsProps) {
       {shown.map((provider, i) => (
         <Queue
           key={provider}
+          snapshot={snapshot}
           provider={provider}
           world={world}
           policy={policy}
@@ -162,6 +168,7 @@ type Opened =
   | { what: 'out' | 'order'; el: HTMLElement };
 
 interface QueueProps {
+  snapshot?: QuotaPilotSnapshot | null;
   provider: Provider;
   world: World;
   policy: Policy;
@@ -171,14 +178,15 @@ interface QueueProps {
   axis: number | null;
 }
 
-function Queue({ provider, world, policy, live, axis }: QueueProps) {
+function Queue({ provider, world, policy, live, axis, snapshot }: QueueProps) {
   const { store, now } = useDesk();
   const v = useSay(now);
   const { t, when, short, list } = v;
   const say = v.words('quota_accounts');
   const s = serving(world, policy, provider, now);
   const { by } = orderOf(policy, provider);
-  const queue = queueOf(s, by);
+  const rowVoice = { ...v, when: v.rowTime };
+  const queue = displayQueue(s, by);
   const id = useId();
   const section = useHandOver<HTMLElement>();
   const [open, setOpen] = useState<Opened>(null);
@@ -387,7 +395,7 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
         {order.map((key) => {
           const account = all.get(key);
           if (!account) return null;
-          const row = rowOf(v, world, policy, account, now);
+          const row = rowOf(rowVoice, world, policy, account, now);
           const i = on.indexOf(key);
           const inHand = held === key;
           const lies = !lifted ? row.state : i < 0 ? 'off' : i === 0 ? 'now' : 'next';
@@ -479,12 +487,13 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
                     <Line
                       key={line.key}
                       line={line}
+                      remaining={line.left === null ? '' : t('quota_ledger.left_value', { value: figure(line.left) })}
                       minor={line.key !== row.large}
                       now={now}
                       stale={t('quota_ledger.stale')}
                       text={
                         line.resetAt !== null
-                          ? short(line.resetAt)
+                          ? say('row_reset', { when: v.rowTime(line.resetAt) })
                           : line.unset && !(twice && line.key !== row.large)
                             ? t(`quota_ledger.${line.unset}`)
                             : ''
@@ -562,6 +571,7 @@ function Queue({ provider, world, policy, live, axis }: QueueProps) {
         <AccountMenu
           key={open.key}
           account={openAccount}
+          credential={snapshot?.providers[provider]?.credentials.find((c) => c.id === openAccount.id)}
           world={world}
           policy={policy}
           anchor={open.el}
@@ -631,6 +641,7 @@ const GONE = { removed: 'gone_removed', disabled: 'm_disabled', login: 'cannot_l
 
 interface LineProps {
   line: RowLine;
+  remaining: string;
   minor: boolean;
   now: number;
   /** The word for a figure that is not from now. */
@@ -639,25 +650,16 @@ interface LineProps {
 }
 
 /** One limit. The one that decides now is written large. */
-const Line = ({ line, minor, now, stale, text }: LineProps) => (
+const Line = ({ line, remaining, minor, now, stale, text }: LineProps) => (
   <span
     className={styles.line}
     data-kind={line.key}
     data-minor={minor || undefined}
-    data-low={line.low || undefined}
+    data-level={line.level}
     data-out={line.left === 0 || undefined}
   >
     <span className={styles.kind}>{line.label}</span>
-    <b>
-      {line.left === null ? (
-        '—'
-      ) : (
-        <>
-          {line.left}
-          <i>%</i>
-        </>
-      )}
-    </b>
+    <b>{line.left === null ? '—' : remaining}</b>
     <span className={styles.bar}>
       {line.stale && <small>{stale}</small>}
       <span className={styles.pill} style={styleOf({ '--left': (line.left ?? 0) / 100 })}>
@@ -699,6 +701,7 @@ const Drop = ({ up, open, over, text }: DropProps) => (
 );
 
 interface MenuProps {
+  credential?: QuotaPilotCredential;
   account: AccountFacts;
   world: World;
   policy: Policy;
@@ -709,14 +712,16 @@ interface MenuProps {
 }
 
 /** All an account can do, in one place and in one press each. */
-function AccountMenu({ account, world, policy, anchor, x, nudge, onClose }: MenuProps) {
+function AccountMenu({ account, world, policy, anchor, x, nudge, onClose, credential }: MenuProps) {
+  const windows = credential?.windows ?? [];
+  const credits = credential?.credits;
   const { store, now } = useDesk();
   const v = useSay(now);
-  const { when, short, label } = v;
+  const { short, label } = v;
   const say = v.words('quota_accounts');
   const { provider, reference, cannot } = account;
   const s = serving(world, policy, provider, now);
-  const queue = queueOf(s, orderOf(policy, provider).by).map((a) => a.id);
+  const queue = displayQueue(s, orderOf(policy, provider).by).map((a) => a.id);
   const at = queue.indexOf(account.id);
   const on = at >= 0;
   const alone = on && queue.length === 1;
@@ -725,7 +730,7 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose }: Menu
   const fills = s.filling.some((a) => a.id === account.id);
   const lent = fills || (on && standing(policy, account, now) === 'lent');
   const until = lentUntil(policy, account, now) ?? (fills ? (s.spent?.until ?? null) : null);
-  const times = (['7d', '5h'] as const).flatMap((kind) => {
+  const times = (['5h', '7d'] as const).flatMap((kind) => {
     const time = resetOf(account, kind, now);
     return time === null ? [] : [{ kind, time }];
   });
@@ -765,6 +770,31 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose }: Menu
     const turn = act((w, p) => turnOn(w, p, reference, now));
     return (
       <>
+        {credits && (
+          <p className={styles.menuNote}>
+            {v.t('quota_ledger.credits')} ·{' '}
+            {credits.state === 'unlimited'
+              ? v.t('quota_ledger.unlimited')
+              : credits.balance === null
+                ? v.t('quota_ledger.unknown')
+                : v.t('quota_ledger.credits_left', {
+                    value: credits.balance.toLocaleString(v.locale),
+                  })}
+            {credits.stale && ` · ${v.t('quota_ledger.stale_status')}`}
+            {credits.readAtMs && ` · ${short(credits.readAtMs)}`}
+          </p>
+        )}
+        {windows.map(({ kind, remaining, stale }) => {
+          if (stale || !(kind.startsWith('7d_') || kind.includes('@'))) return null;
+          const stop = windowStop(windows, kind, now);
+          return stop && (
+            <p key={kind} className={styles.menuNote}>
+              {kindLabel(v.t, kind, v.locale)} · {v.t('quota_ledger.left_value', { value: figure(remaining * 100) })}
+              <br />
+              {windowStopText(v.t, stop, kind, now, v.locale)}
+            </p>
+          );
+        })}
         <Group>
           {(!on || (lent && until === null)) && (
             <Item first onPress={turn}>
@@ -804,7 +834,7 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose }: Menu
         </Group>
         <Group title={say(on ? 'm_off' : 'm_until')}>
           {times.map(({ kind, time }) => (
-            <Item key={kind} on={chosen(time)} detail={when(time)} onPress={act(outUntil(time))}>
+            <Item key={kind} on={chosen(time)} detail={v.rowTime(time)} onPress={act(outUntil(time))}>
               {say(`${on ? 'until' : 'at'}_${kind}`)}
             </Item>
           ))}

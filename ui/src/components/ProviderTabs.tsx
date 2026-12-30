@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { getTypeLabel } from '@/utils/providers';
+import { getAuthFileIcon, getTypeLabel } from '@/utils/providers';
 import styles from './ProviderTabs.module.scss';
 
 export type ProviderTabsProps = {
@@ -39,9 +39,20 @@ export function ProviderTabs({ types, counts, active, observed, onChange }: Prov
         close();
       }}
     >
-      {label(type)} <span>{counts[type]}</span>
+      {(type === 'claude' || type === 'codex') && (
+        <img width="14" height="14" alt="" src={getAuthFileIcon(type, 'light') ?? undefined} />
+      )}
+      {label(type)} <span>({counts[type]})</span>
     </button>
   );
+
+  if (types.length <= 3 && !observed.length) {
+    return (
+      <div className={styles.tabs} role="group" aria-label={t('quota_pilot.provider_label')}>
+        {types.map(option)}
+      </div>
+    );
+  }
 
   return (
     <details

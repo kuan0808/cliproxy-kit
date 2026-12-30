@@ -2,7 +2,7 @@
 
 /* ============================================================
  * Quota Ledger: one card per provider. The windows are columns
- * named once in a head row. Each card shares its own column
+ * named once in a head row. All cards share one column
  * template across the pool and account rows. Narrow cards and
  * cards with more than six windows give each window a labelled line.
  * ============================================================ */
@@ -47,7 +47,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 .track,
 .segment {
-  height: 4px;
+  height: 5px;
   border-radius: $radius-full;
   background: $track;
   overflow: hidden;
@@ -57,25 +57,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   display: block;
   height: 100%;
   border-radius: inherit;
-  transition: width 360ms var(--ease-out-strong, ease);
-
-  &[data-level='high'] {
-    background: var(--viz-success);
-  }
-
-  &[data-level='medium'] {
-    background: var(--quota-medium-color);
-  }
-
-  &[data-level='low'] {
-    background: var(--viz-failure);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .fill {
-    transition: none;
-  }
+  background: var(--quota-fill);
 }
 
 /* ---------- provider card ---------- */
@@ -98,29 +80,46 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 // The way to the one place that changes which accounts are used.
 .choose {
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
+  // Keep the padding clickable where it reaches the session count below.
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 12px 0;
+  margin-block: -12px;
+  border: none;
   background: none;
-  color: var(--text-primary);
   font: inherit;
-  font-size: 13.5px;
-  font-weight: 500;
-  text-align: right;
-  text-decoration: underline;
-  text-decoration-color: var(--border-hover);
-  text-underline-offset: 4px;
+  text-align: inherit;
+  color: inherit;
   cursor: pointer;
 
-  &:hover {
-    text-decoration-color: currentcolor;
+  > span:first-child {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
   }
 
-  &:focus-visible {
-    outline: 2px solid var(--primary-color);
-    outline-offset: 2px;
+  > span:last-child {
+    font-size: 18px;
+    line-height: 1;
+    color: var(--text-secondary);
   }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover { text-decoration: underline; }
+  }
+}
+
+.stop {
+  order: 2;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+  > span { display: block; }
 }
 
 .provider {
@@ -239,10 +238,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 @media (max-width: 640px) {
-  .card {
-    padding: 14px 16px 4px;
-  }
-
   .googleRow {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 8px;
@@ -269,8 +264,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     minmax(130px, 1fr)
     repeat(var(--ledger-kinds, 1), minmax(0, 1.3fr))
     // Not sized by its content, because every row is its own grid: the columns must match row to row.
-    // Room for a whole Chinese date and the word after it as soon as the row is one line.
-    minmax(120px, 1.05fr);
+    minmax(120px, 0.95fr);
   column-gap: $gutter;
   align-items: center;
 }
@@ -284,7 +278,12 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 .poolRow {
   align-items: start;
+
   padding: 2px 0 16px;
+
+  .identity {
+    margin-block: -9px;
+  }
 }
 
 .rows {
@@ -293,6 +292,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   list-style: none;
 
   .row {
+    min-height: 65px;
     padding: 12px 0;
     border-top: 1px solid var(--border-color);
   }
@@ -307,12 +307,10 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
 
 .identity {
-  overflow: hidden;
-  font-size: 13.5px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .plan {
@@ -325,11 +323,12 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .poolCell {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
 .poolFigure {
+  position: relative;
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -380,9 +379,15 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
     font-weight: 600;
   }
 
-  &:hover {
-    text-decoration: underline;
-    text-underline-offset: 2px;
+  min-height: 44px;
+  margin-block: -4px -12px;
+  padding-bottom: 8px;
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
   }
 
   &:focus-visible {
@@ -397,7 +402,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
-/* ---------- an account's window: the part used, when it resets, a bar ---------- */
+/* ---------- an account's window: the part left, when it resets, a bar ---------- */
 
 .meter {
   display: flex;
@@ -405,6 +410,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   gap: 6px;
   min-width: 0;
 
+  .meterValue[data-blocked],
   &[data-stale='true'] .meterValue,
   &[data-missing='true'] .meterValue {
     color: var(--text-secondary);
@@ -421,7 +427,7 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 .age {
   display: block;
   overflow-wrap: anywhere;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 
@@ -451,16 +457,23 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 2px 8px;
+  position: relative;
+
+  .stop {
+    text-align: end;
+    margin-inline-start: auto;
+  }
 }
 
 .meterValue {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .meterReset {
+  text-align: end;
   font-size: 12px;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -471,11 +484,23 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+// Match the unavailable status to the one clock that changes it.
+.back {
+  margin-inline-start: auto;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
+
 .meterEmpty {
   min-width: 0;
 }
 
 /* Routing status, right-aligned like the reference's row action. */
+.routing .choose {
+  justify-content: flex-end;
+}
+
 .routing {
   display: flex;
   flex-direction: column;
@@ -483,13 +508,14 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   gap: 2px;
   min-width: 0;
   font-size: 12.5px;
+  line-height: 18px;
   color: var(--text-secondary);
   text-align: right;
 }
 
 .next {
   font-weight: 650;
-  color: var(--text-primary);
+  color: var(--viz-success);
 }
 
 .blocked {
@@ -512,10 +538,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
 
 /* An account not in use: its readings stay readable, set back from the ones that count. */
 .row[data-unused] {
-  .fill {
-    opacity: 0.4;
-  }
-
   .identity,
   .meterValue {
     color: var(--text-secondary);
@@ -616,40 +638,6 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   word-break: keep-all;
 }
 
-/* ---------- footer ---------- */
-
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 18px;
-  font-size: 12px;
-  color: var(--text-secondary);
-
-  label {
-    font-size: 12px;
-  }
-}
-
-.footOrder {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.footEnd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0 18px;
-  margin-left: auto;
-  white-space: nowrap;
-}
-
 .lastError {
   flex: 1 1 100%;
   margin: 0;
@@ -678,82 +666,243 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
-/* ---------- narrow: a row folds into lines, each window with its name ---------- */
+.meter[data-selected] {
+  border-radius: 6px;
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 3px;
+  scroll-margin: 100px;
+}
 
+.method {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.absent,
+.capacity {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.prefix {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.capacity {
+  font-weight: 500;
+}
+
+// The hit area includes the track. A separate estimate below it opens Forecast.
+.card .meterHead button,
+.card .poolFigure button {
+  position: static;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 5px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  text-decoration: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: -7px 0 auto;
+    width: auto;
+    height: 44px;
+    transform: none;
+  }
+}
+
+// Two adjacent 44px links fit in a single account's row. The lower one ends at
+// the card's bottom inset, the upper one at the bottom edge of the bar.
+.rows .row:has(.meter .lasting) {
+  padding-bottom: 6px;
+}
+
+.meter:has(.lasting) .meterHead button::after {
+  top: -12px;
+}
+
+.meter .lasting {
+  margin-top: -6px;
+  padding-bottom: 6px;
+}
+
+.pluginLink {
+  min-height: 44px;
+}
+
+/* Below the table width every real window gets the full measure of the card. */
 @mixin folded {
-  padding: 14px 16px 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding: 8px 16px 4px;
+  --label-width: clamp(62px, 21cqi, 76px);
 
-  .headRow {
+  > * {
+    grid-column: 1 / -1;
+  }
+
+  .headRow,
+  .meterEmpty,
+  .poolCell[data-empty] {
     display: none;
   }
 
-  .row {
-    // Fit the short routing label to its text. For a failure, fit the account
-    // and its credit age first and wrap the message in the space left.
-    $content: fit-content(calc(100% - #{$gutter} - 8.5ch));
-    grid-template-columns: minmax(0, 1fr) $content;
-    row-gap: 10px;
+  .cardHead {
+    min-height: 44px;
+    flex-wrap: wrap;
+  }
 
-    &:has(.readFailed) {
-      grid-template-columns: $content minmax(0, 1fr);
+  &:has(.poolRow) .cardHead:not(:has(.pill)) {
+    grid-column: 1;
+    grid-row: 1;
+  }
 
-      // Measure the credit line separately from the name and plan above it.
-      .account:has(.credits) {
-        display: grid;
-        grid-template-columns: minmax(0, max-content) minmax(min-content, 1fr);
-      }
-
-      .credits {
-        grid-column: 1 / -1;
-      }
-    }
+  &:has(.pill) .poolRow .account {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    justify-content: start;
+    padding-inline-start: 0;
   }
 
   .poolRow {
-    padding: 12px 0 14px;
+    display: contents;
+
+    .account {
+      grid-column: 2;
+      grid-row: 1;
+      justify-content: flex-end;
+      align-self: center;
+      padding: 8px 0 8px 6px;
+    }
+
+    .identity {
+      font-size: 13px;
+      margin-block: -8px;
+    }
+  }
+
+  .rows .row {
+    grid-template-columns: minmax(0, 1fr) fit-content(62%);
+    column-gap: 8px;
+    padding: 12px 0 8px;
   }
 
   .account {
-    grid-row: 1;
     grid-column: 1;
+    grid-row: 1;
+    gap: 2px 6px;
   }
 
   .routing {
-    grid-row: 1;
     grid-column: 2;
+    grid-row: 1;
     overflow-wrap: anywhere;
   }
 
-  // The window's name, which the head row no longer gives, leads its line.
+  .absent,
   .meter,
   .poolCell {
     display: grid;
     grid-column: 1 / -1;
-    grid-template-columns: 80px minmax(0, 1fr);
-    column-gap: 8px;
-    row-gap: 5px;
+    grid-template-columns: var(--label-width) minmax(0, 1fr);
+    gap: 5px 6px;
+    min-height: 44px;
+    padding: 7px 0;
     align-items: baseline;
 
     &::before {
       content: attr(data-label);
-      overflow-wrap: anywhere;
-      grid-row: 1;
       font-size: 12.5px;
       color: var(--text-secondary);
-    }
-
-    > * {
-      grid-column: 2;
+      overflow-wrap: anywhere;
     }
   }
 
-  .meterEmpty {
-    display: none;
+  // A confirmed absence still answers whether the limit exists. It has no track or clock.
+  .absent {
+    min-height: 0;
+    padding-block: 6px;
+  }
+
+  .poolCell {
+    grid-template-columns: var(--label-width) minmax(min-content, 1fr) auto;
+
+    .lasting {
+      grid-column: 3;
+      grid-row: 1;
+      align-self: center;
+      margin: -7px 0 -17px;
+      padding-bottom: 6px;
+      text-align: end;
+    }
+
+    .stop,
+    .meterReset {
+      grid-column: 1 / -1;
+      text-align: end;
+    }
+
+    &:last-of-type {
+      margin-bottom: 8px;
+    }
+  }
+
+  .poolFigure strong {
+    font-size: 20px;
+  }
+
+  .track,
+  .segments,
+  .age,
+  .meter .lasting {
+    grid-column: 1 / -1;
+  }
+
+  .meter:has(.lasting) .meterHead button::after {
+    top: -11px;
+  }
+
+  .meter .lasting {
+    justify-self: end;
+    margin: -2px 0 -29px;
+    transform: translateY(-0.5px);
+    padding: 0 0 26px;
+    line-height: 14px;
+  }
+
+  .meterValue {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .meterHead {
+    gap: 2px 6px;
+  }
+
+  .meterReset {
+    margin-inline-start: auto;
+  }
+
+  // Longer estimates get their own line instead of squeezing the number into a sliver.
+  .poolCell:is([data-stopped], :lang(en), :lang(ru)) {
+    grid-template-columns: var(--label-width) minmax(0, 1fr);
+
+    .lasting {
+      grid-area: auto / 1 / auto / -1;
+      justify-self: end;
+      margin: 2px 0 -8px;
+    }
   }
 }
 
-// A row needs its account column, each window's and the routing column (see .row): with more
-// windows it folds while the ledger is wider.
+// Keep the same break point on every provider, even if only one reports a limit.
 .card[data-kinds='many'] {
   @include folded;
 }
@@ -766,37 +915,31 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
-.meter[data-selected] {
-  border-radius: 6px;
-  outline: 2px solid var(--text-secondary);
-  outline-offset: 3px;
-  scroll-margin: 100px;
-}
+@container ledger (max-width: 342px) {
+  .card[data-kinds] {
+    --label-width: 60px;
+    padding-inline: 10px;
 
-// A phone's targets: the run-out line, one or two lines of text, reaches into the room around it,
-// and the footer's links take a row beneath its switch.
-@include mobile {
-  .lasting {
-    margin-block: -4px;
-  }
+    .absent,
+    .meter,
+    .poolCell {
+      column-gap: 4px;
 
-  .footEnd {
-    justify-content: space-between;
-    width: 100%;
-
-    > label {
-      flex: 1 1 100%;
+      &::before { font-size: 12px; }
     }
-  }
-}
 
-@include finger {
-  .choose,
-  .pluginLink {
-    @include reach;
-  }
+    .poolFigure strong {
+      font-size: 17px;
+    }
 
-  :global(:root:not([data-mobile])) .footEnd {
-    row-gap: 26px;
+    .poolFigure button {
+      column-gap: 2px;
+      letter-spacing: -0.02em;
+    }
+
+    .poolCell .lasting {
+      padding-bottom: 8px;
+      letter-spacing: -0.02em;
+    }
   }
 }

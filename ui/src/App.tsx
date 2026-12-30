@@ -34,12 +34,12 @@ import { Settings } from '@/features/quota/components/settings/Settings';
 import { QUOTA_VIEWS, providerRank, type QuotaView } from '@/features/quota/constants';
 import { useQuotaPilotSnapshot } from '@/features/quota/hooks/useQuotaPilotSnapshot';
 import { useSettingsStore } from '@/features/quota/hooks/useSettingsStore';
-import { inUse, observedQuota, usageOnlyNote } from '@/features/quota/ledgerModel';
+import { inUse, observedQuota, snapshotAgeParts, usageOnlyNote } from '@/features/quota/ledgerModel';
 import { updatedText } from '@/features/quota/pickText';
 import { readQuotaUiState, writeQuotaUiState } from '@/features/quota/uiState';
 import { keepInPlace } from '@/features/quota/keepInPlace';
 import { unsaved, useSettingsState } from '@/features/quota/settingsStore';
-import { refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
+import { bumpUsageVersion, refreshMessage, refreshUsage } from '@/features/quota/usageRefresh';
 import pageStyles from '@/features/quota/QuotaPage.module.scss';
 import headerStyles from '@/features/quota/components/QuotaHeader.module.scss';
 import settingsStyles from '@/features/quota/components/settings/settings.module.scss';
@@ -64,8 +64,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [refreshed, setRefreshed] = useState<QuotaPilotRefreshResult | 'failed' | null>(null);
   const recovered = useCallback(() => setRefreshed((r) => (r === 'failed' ? null : r)), []);
   useEffect(() => setRefreshed(null), [key]);
-  const snapshot = useQuotaPilotSnapshot(view === 'ledger' || view === 'settings', recovered);
+  const snapshot = useQuotaPilotSnapshot(view !== 'usage', recovered);
   const live = snapshot.status === 'live' ? snapshot.snapshot : null;
+  const [showEmails, setShowEmails] = useState(() => readQuotaUiState()?.showEmails ?? false);
   const [pickedTab, setPickedTab] = useState(() => readQuotaUiState()?.tab ?? 'all');
   const [search, setSearch] = useState('');
   // The quota window the Usage and Forecast views look at: one pick for both, and the Ledger's
@@ -75,10 +76,17 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [refreshing, setRefreshing] = useState(false);
   const store = useSettingsStore(
     key,
-    view === 'settings',
+    view === 'settings' || !!live?.policy,
     snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null
   );
   const state = useSettingsState(store);
+  // Read the newly active account set without waiting for the next polling interval.
+  const digest = state.schema?.active.digest;
+  const lastDigest = useRef(digest);
+  useEffect(() => {
+    if (digest && lastDigest.current && digest !== lastDigest.current) bumpUsageVersion();
+    if (digest) lastDigest.current = digest;
+  }, [digest]);
 
   const { types, counts, sessions, attention, resting } = useMemo(() => {
     const providers = Object.entries(live?.providers ?? {}).filter(
@@ -230,6 +238,11 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     writeQuotaUiState({ tab: next });
   };
   const pickView = (next: QuotaView) => {
+    if (next === view) return;
+    // Usage opens on one provider's windows. All is still available for comparing providers.
+    if (next === 'usage' && tab === 'all' && types[1]) pickTab(types[1]);
+    setSearch('');
+    document.getElementById('root')?.scrollTo(0, 0);
     setVisit({ choices: new Map() });
     setView(next);
     writeQuotaUiState({ view: next });
@@ -260,12 +273,14 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       : refreshed && refreshMessage(t, refreshed);
 
   if (!key) return <KeyPrompt />;
-  const searches = view === 'settings' ? state.status === 'ready' : types.length > 1 || search;
+  const searches = view === 'settings'
+    ? state.status === 'ready'
+    : search || (view === 'usage' ? types.length > 1 : counts.all > 6);
   const searchStyle =
     view === 'settings' ? `${pageStyles.search} ${settingsStyles.find}` : pageStyles.search;
   return (
     <Desk store={store}>
-    <div className={pageStyles.page}>
+    <div className={pageStyles.page} data-section={view}>
       <header className={headerStyles.header}>
         <div className={headerStyles.copy}>
           <h1 className={headerStyles.title}>{t('quota_pilot.title')}</h1>
@@ -274,9 +289,16 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             <p className={headerStyles.meta}>
               {live ? (
                 <>
-                  <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
-                    {t('quota_pilot.meta_sessions', { count: sessions })}
-                  </span>
+                  {view === 'ledger' && sessions > 0 && (
+                    <span title={t('quota_pilot.meta_sessions', { count: sessions })}>
+                      {t('quota_usage.sessions', { count: sessions })}
+                    </span>
+                  )}
+                  {view === 'settings' && (
+                    <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
+                      {t('quota_pilot.meta_sessions', { count: sessions })}
+                    </span>
+                  )}
                   {attention > 0 && (
                     <span className={headerStyles.metaAttention}>
                       {t('quota_pilot.meta_attention', { count: attention })}
@@ -287,7 +309,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
                       {t('quota_pilot.meta_resting', { count: resting })}
                     </span>
                   )}
-                  <SnapshotAge generatedAtMs={live.generatedAtMs} />
+                  <SnapshotAge
+                    generatedAtMs={live.generatedAtMs}
+                    compact={view === 'ledger' && sessions > 0 && attention + resting > 0}
+                  />
                 </>
               ) : (
                 <span className={headerStyles.metaMuted}>{t('quota_ledger.source_loading')}</span>
@@ -406,6 +431,12 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'settings' ? (
           <Settings
+            resolvedTheme={resolvedTheme}
+            showEmails={showEmails}
+            onShowEmailsChange={(value) => {
+              setShowEmails(value);
+              writeQuotaUiState({ showEmails: value });
+            }}
             snapshot={snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null}
             failure={snapshot.status === 'loading' ? null : snapshot.failure}
             search={search}
@@ -413,6 +444,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'usage' ? (
           <QuotaUsage
+            key={tab}
+            policy={state.policy}
             snapshot={snapshot}
             tab={tab}
             search={search}
@@ -423,6 +456,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : view === 'forecast' ? (
           <QuotaForecast
+            policy={state.policy}
             snapshot={live}
             tab={tab}
             search={search}
@@ -432,6 +466,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
           />
         ) : (
           <QuotaLedger
+            showEmails={showEmails}
+            policy={state.policy}
             snapshot={snapshot}
             tab={tab}
             search={search}
@@ -440,7 +476,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
               open({ view: 'forecast', provider: provider ?? tab, kind: next })
             }
             onClearSearch={() => setSearch('')}
-            onOpenSettings={(to) => open({ view: 'settings', provider: tab, kind, ...to })}
+            onOpenSettings={(to) => open({ view: 'settings', kind, ...to })}
             onOpenUsage={openProductUsage}
             saving={unsaved(state)}
           />
@@ -453,15 +489,27 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
 }
 
 /** How old the snapshot is, ticking by the second on its own. */
-function SnapshotAge({ generatedAtMs }: { generatedAtMs: number | null }) {
+function SnapshotAge({
+  generatedAtMs,
+  compact,
+}: {
+  generatedAtMs: number | null;
+  compact: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const now = useNow(true, SECOND_CLOCK);
   if (generatedAtMs === null) return null;
-  return (
-    <span className={headerStyles.metaMuted}>
-      {updatedText(t, generatedAtMs, now, i18n.resolvedLanguage)}
-    </span>
-  );
+  const locale = i18n.resolvedLanguage;
+  const full = updatedText(t, generatedAtMs, now, locale);
+  const age = snapshotAgeParts(generatedAtMs, now);
+  if (compact && age && age.value < 60 && (locale === 'en' || locale === 'ru')) {
+    return (
+      <span title={full} className={headerStyles.metaMuted}>
+        {new Intl.RelativeTimeFormat(locale, { style: 'short' }).format(-age.value, age.unit)}
+      </span>
+    );
+  }
+  return <span className={headerStyles.metaMuted}>{full}</span>;
 }
 
 /** Asks for the management key when the panel did not save one, or the one in use was refused. */

@@ -8,6 +8,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -15,6 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconChevronDown, IconLaptop, IconZap } from '@/components/ui/icons';
 import type {
@@ -29,6 +31,7 @@ import type {
 import { getTypeLabel } from '@/utils/providers';
 import { formatRelativeInstant } from '@/utils/time/relativeTime';
 import { useQuotaPilotUsageSession } from '../hooks/useQuotaPilotUsage';
+import { chartBlocks } from '../usageChart';
 import { Navigation, useVisitState } from '../visit';
 import { searchText } from '../searchText';
 import { useUsageFocus } from '../usageFocus';
@@ -46,7 +49,6 @@ import {
   formatTokens,
   coveredFrom,
   modelName,
-  projectColours,
   projectLabel,
   projectSources,
   providerColour,
@@ -70,6 +72,9 @@ import styles from './QuotaUsage.module.scss';
 /** Sessions listed under an open project before "show N more". */
 const SESSION_PREVIEW = 8;
 
+const temporary = (project: QuotaPilotUsageProject) =>
+  /^(\/private)?(\/tmp|\/var\/folders|\/var\/tmp)\//.test(project.path);
+
 /** The open state of a project's automated row, kept beside the projects': no folder name holds a NUL. */
 const autoKey = (key: string) => `\u0000${key}`;
 
@@ -90,16 +95,21 @@ interface Row {
 export function UsageTable({
   usage,
   windowLabel,
+  chartTitle,
+  explanation,
   controls,
   lead,
   search,
   now,
   onClearSearch,
   tokensOnly = false,
+  loading = false,
 }: {
   usage: QuotaPilotUsage;
   /** The share column's head: the window the shares are parts of. */
   windowLabel: string;
+  chartTitle?: string;
+  explanation?: ReactNode;
   /** Shown in the table's bar, before its own switch: the view's period. */
   controls?: ReactNode;
   /** Shown between the bar and the rows: when the quota went, above where it went. */
@@ -110,9 +120,12 @@ export function UsageTable({
   onClearSearch?: () => void;
   /** No quota is read for the scope: tokens are all a row can show, so there is no switch. */
   tokensOnly?: boolean;
+  loading?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
+  const noteId = useId();
+  const [explained, setExplained] = useState(false);
   const [picked, setColumns] = useVisitState<Columns>('columns', 'quota');
   // Among all providers, none of whose quota is read, there is no quota column either.
   const noQuota =
@@ -136,6 +149,9 @@ export function UsageTable({
     return usage.projects
       .map((project) => {
         if (searchText(projectLabel(t, project.name)).includes(query)) return project;
+        if (temporary(project) && searchText(t('quota_usage.folders')).includes(query)) {
+          return project;
+        }
         const sessions = project.sessions.filter(
           (s) => searchText(s.title).includes(query) || s.id.includes(query)
         );
@@ -144,6 +160,11 @@ export function UsageTable({
       .filter((project) => project.sessions.length > 0);
   }, [usage.projects, query, t]);
 
+  const folders = projects.filter(temporary);
+  const regular = projects.filter((project) => !temporary(project));
+  const folderKey = '\u0000folders';
+  const expanded = open[folderKey] ?? Boolean(query);
+  const visible = [...regular, ...(expanded ? folders : [])];
   const all = usage.mode === 'all';
   const codexView =
     usage.mode !== 'all' && scopeAccounts(usage).every((a) => a.provider === 'codex');
@@ -185,7 +206,8 @@ export function UsageTable({
       return;
     }
     handled.current = focus.ask;
-    const key = project.name || '-';
+    const key = project.path || project.name || '-';
+    if (temporary(project)) setOpen((o) => ({ ...o, [folderKey]: true }));
     const { listed, automated } = splitAutomated(project.sessions, sourcesOf);
     const inGroup = automated.some((x) => x.id === id);
     const at = (inGroup ? automated : listed).findIndex((x) => x.id === id);
@@ -207,13 +229,15 @@ export function UsageTable({
     });
   }, [open, more, detail]);
 
-  const colourOf = projectColours(usage.projects);
+  const { colourOf } = useMemo(() => chartBlocks(usage), [usage]);
   // One quota column per provider whose quota is read; another's tokens show under Tokens.
   const providers = usage.providers.filter((p) => !p.observed).map((p) => p.provider);
   const covered = coveredFrom(scopeAccounts(usage).filter((a) => a.beforeLog > 0));
-  const peak = Math.max(...usage.projects.map((p) => p.used), 0);
+  const subtotal = sumRows(folders);
+  const peak = Math.max(...usage.projects.map((p) => p.used), subtotal.used);
   const layout = columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : 'quota';
-  const when = (ms: number | null) => (ms ? formatRelativeInstant(ms, now, locale) : '—');
+  const when = (ms: number | null) =>
+    ms ? formatRelativeInstant(ms, now, locale).replace(/\u00a0/g, ' ') : '—';
   const unread = (
     <span className={styles.value} title={t('quota_usage.no_reading')}>
       —
@@ -262,7 +286,7 @@ export function UsageTable({
             {unread}
           </span>
         )}
-        <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
+        <span role="cell" className={`${styles.num} ${styles.muted} ${styles.lastUse}`}>
           {when(row.lastMs)}
         </span>
       </>
@@ -337,13 +361,50 @@ export function UsageTable({
     </div>
   );
 
+  function folderRow() {
+    return (
+      <div role="row" className={`${styles.row} ${styles.projectRow}`} data-layout={layout}>
+        <span role="cell" className={styles.name}>
+          <button
+            type="button"
+            className={styles.rowButton}
+            aria-expanded={expanded}
+            onClick={() => setOpen({ ...open, [folderKey]: !expanded })}
+          >
+            <IconChevronDown size={14} className={styles.chevron} data-open={expanded} />
+            <span className={styles.dot} style={{ background: 'var(--usage-other)' }} />
+            <span className={styles.projectText}>
+              <span className={styles.projectName}>{t('quota_usage.folders')}</span>
+              <span className={styles.projectSummary}>
+                {t('quota_usage.folder_count', { count: folders.length })}
+              </span>
+            </span>
+          </button>
+        </span>
+        {cells(subtotal, 'var(--usage-other)', [...new Set(folders.flatMap((p) =>
+          p.sessions.flatMap((session) => session.providers)
+        ))])}
+      </div>
+    );
+  }
+
   return (
     <div className={styles.tableBlock} data-observed-usage={tokensOnly || undefined}>
       <div className={styles.tableBar}>
-        <h3 className={styles.tableTitle}>
-          {t('quota_usage.table_title')}
-          {usage.projects.length > 0 && (
-            <span>{t('quota_usage.projects_count', { count: usage.projects.length })}</span>
+        <h3 className={styles.tableTitle} hidden={loading}>
+          {loading ? null : explanation ? (
+            <button
+              type="button"
+              data-explain=""
+              aria-controls={noteId}
+              aria-expanded={explained}
+              onClick={() => setExplained(!explained)}
+            >
+              {chartTitle || t('quota_usage.table_title')}
+            </button>
+          ) : chartTitle || t('quota_usage.table_title')}
+          {!loading && query && regular.length > 0 && (
+            <span>{t('quota_usage.projects_count', { count: regular.length })}</span>
           )}
         </h3>
         <span className={styles.tableControls}>
@@ -372,9 +433,12 @@ export function UsageTable({
           )}
         </span>
       </div>
-      {lead}
+      {!loading && explanation && <div id={noteId} hidden={!explained}>{explanation}</div>}
+      {!loading && lead}
 
-      {usage.projects.length === 0 ? (
+      {loading ? (
+        <Skeleton height={220} rounded={12} />
+      ) : usage.projects.length === 0 ? (
         <p className={styles.foot}>{t('quota_usage.empty_scope')}</p>
       ) : projects.length === 0 ? (
         <EmptyState
@@ -405,7 +469,7 @@ export function UsageTable({
                 ) : (
                   <span role="columnheader">{windowLabel}</span>
                 )}
-                <span role="columnheader" className={`${styles.num} ${styles.optional}`}>
+                <span role="columnheader" className={`${styles.num} ${styles.lastUse}`}>
                   {t('quota_usage.col_last')}
                 </span>
               </>
@@ -433,13 +497,14 @@ export function UsageTable({
             )}
           </div>
 
-          {projects.map((project, index) => {
-            const key = project.name || '-';
-            const isOpen = open[key] ?? ((index === 0 && !query) || Boolean(query));
+          {visible.map((project, index) => {
+            const key = project.path || project.name || '-';
+            const isOpen = open[key] ?? (index === 0 || Boolean(query));
             const colour = colourOf(project.name);
             const summary = projectSources(project.sessions, sourcesOf);
-            // Tags every session shares are said once, on the project; otherwise on each row.
-            const tagsOf = (x: QuotaPilotUsageSession) => (summary.shared ? [] : sourcesOf(x));
+            // State a shared source once. Mixed devices stay beside their sessions.
+            const showSource = summary.shared && (!tokensOnly || summary.sessions === 1);
+            const tagsOf = (x: QuotaPilotUsageSession) => (showSource ? [] : sourcesOf(x));
             const { listed, automated } = splitAutomated(project.sessions, sourcesOf);
             const groupKey = autoKey(key);
             const groupOpen = open[groupKey] ?? Boolean(query);
@@ -447,7 +512,7 @@ export function UsageTable({
               <SessionRows
                 key={session.id || 'none'}
                 session={session}
-                tags={tag ? tagsOf(session) : []}
+                tags={tagsOf(session).filter((source) => tag || source.kind !== 'auto')}
                 inner={inner}
                 project={project}
                 layout={layout}
@@ -476,6 +541,7 @@ export function UsageTable({
               );
             return (
               <div key={key} role="rowgroup" className={styles.projectGroup}>
+                {expanded && folders[0] === project && folderRow()}
                 <div role="row" className={`${styles.row} ${styles.projectRow}`} data-layout={layout}>
                   <span role="cell" className={styles.name}>
                     <button
@@ -498,7 +564,7 @@ export function UsageTable({
                       />
                       <span className={styles.projectText}>
                         <span className={styles.projectName}>{projectLabel(t, project.name)}</span>
-                        {tokensOnly && summary.sessions > 0 && !summary.none ? (
+                        {(tokensOnly || (isOpen && !showSource)) && summary.sessions > 1 && !summary.none ? (
                           <span className={styles.projectSummary}>
                             {t('quota_usage.sessions', { count: summary.sessions })}
                           </span>
@@ -551,6 +617,7 @@ export function UsageTable({
             );
           })}
 
+          {!expanded && folders.length > 0 && folderRow()}
           {!all && columns === 'quota' && !query && (
             <>
               {usage.beforeLog > 0 &&
@@ -606,7 +673,10 @@ function SourceTags({ sources }: { sources: SessionSource[] }) {
 /** "75 sessions · [Automated] 74 sessions", "[Other device] 3 sessions", "Requests not in any session". */
 function ProjectSummary({ summary }: { summary: ProjectSources }) {
   const { t } = useTranslation();
-  const sessions = t('quota_usage.sessions', { count: summary.sessions });
+  const sessions = summary.sessions > 1
+    ? t('quota_usage.sessions', { count: summary.sessions })
+    : null;
+  if (!sessions && !summary.shared && !summary.none) return null;
   const parts: ReactNode[] = summary.shared
     ? [
         <>
@@ -615,7 +685,15 @@ function ProjectSummary({ summary }: { summary: ProjectSources }) {
         </>,
       ]
     : summary.sessions > 0
-      ? [sessions]
+      ? [
+          ...(sessions ? [sessions] : []),
+          ...summary.sources.map(({ source, count }) => (
+            <>
+              <SourceTags sources={source} />
+              {t('quota_usage.source_count', { count })}
+            </>
+          )),
+        ]
       : [];
   if (summary.none)
     parts.push(t(summary.sessions > 0 ? 'quota_usage.session_none_also' : 'quota_usage.session_none'));
@@ -669,7 +747,6 @@ function SessionRows({
   session: QuotaPilotUsageSession;
   /** Shown beside the title: the session's tags where its project's sessions differ. */
   tags: SessionSource[];
-  /** Said in full in the session's detail. */
   /** Listed under its project's automated row. */
   inner: boolean;
   project: QuotaPilotUsageProject;
@@ -705,8 +782,14 @@ function SessionRows({
             onClick={onToggle}
             title={name}
           >
-            <span className={styles.sessionTitle}>{name}</span>
-            <SourceTags sources={tags} />
+            <span className={styles.sessionTitle}>
+              {name}
+            </span>
+            {tags.length > 0 && (
+              <span className={styles.sessionOrigin}>
+                <SourceTags sources={tags} />
+              </span>
+            )}
           </button>
         </span>
         {children}
@@ -714,6 +797,12 @@ function SessionRows({
       {open && (
         <div className={inner ? styles.innerDetail : undefined}>
           <SessionDetail
+            sources={sessionSources(
+              session.origin,
+              session.providers.includes('codex'),
+              session.remote,
+              session.device
+            )}
             id={session.id}
             title={name}
             project={project.name}
@@ -733,6 +822,7 @@ const UNIT_MS = { '10m': 600_000, hour: 3_600_000, day: 86_400_000 } as const;
 
 /** Everything about one session within the view's scope and range, read when it opens. */
 function SessionDetail({
+  sources,
   id,
   title,
   project,
@@ -741,6 +831,7 @@ function SessionDetail({
   range,
   kind,
 }: {
+  sources: SessionSource[];
   id: string;
   title: string;
   project: string;
@@ -772,6 +863,7 @@ function SessionDetail({
       )}
       <SessionDetailView
         tokensOnly={tokensOnly}
+        sources={sources}
         detail={state.detail}
         title={title}
         project={project}
@@ -800,6 +892,7 @@ const TIER_NAMES = new Set([
 
 export function SessionDetailView({
   tokensOnly,
+  sources = [],
   detail: d,
   title,
   project,
@@ -808,6 +901,7 @@ export function SessionDetailView({
   locale,
 }: {
   tokensOnly?: boolean;
+  sources?: SessionSource[];
   detail: QuotaPilotUsageSessionDetail;
   title: string;
   project: string;
@@ -936,6 +1030,13 @@ export function SessionDetailView({
       <div className={styles.detailHead}>
         <strong>{d.title || title}</strong>
         <span>{meta.join(' · ')}</span>
+        {sources.length > 0 && (
+          <span className={styles.detailSource}>
+            <SourceTags sources={sources} />
+            {sources.filter((source) => source.kind === 'auto')
+              .map((source) => t(`quota_usage.${source.key}`)).join(' ')}
+          </span>
+        )}
       </div>
       <div className={styles.detailGrid}>
         <Composition

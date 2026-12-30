@@ -872,6 +872,12 @@ export interface QuotaPilotTimelineAccount {
 
 /** A pace's burn rate and that pace continued. */
 export interface QuotaPilotTimelinePace {
+  /** Local projection details. The service's raw timeline has no such fields. */
+  projection?: {
+    basis: 'combined' | 'active';
+    rates: Map<string, number>;
+    pauses: { start: number; end: number }[];
+  };
   pace: QuotaPilotPace;
   /** Per hour, in parts of one account's window. */
   burn: number;

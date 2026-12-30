@@ -10,7 +10,7 @@ import {
   lentUntil,
   payerRules,
   payingNow,
-  queueOf,
+  displayQueue,
   serving,
   standing,
   stepsTaken,
@@ -24,6 +24,7 @@ import {
   type Serving,
   type World,
 } from '../../accountChoice';
+import { figure } from '../../pages/outlook';
 import { levelOf } from '../../constants';
 import type { Clients } from '../../hooks/usePayerSelectors';
 import { orderOf } from '../../settingsDraft';
@@ -49,7 +50,7 @@ export interface RowLine {
   name: string;
   /** Percent as the Ledger rounds it; null when it was not read yet. */
   left: number | null;
-  low: boolean;
+  level?: ReturnType<typeof levelOf>;
   stale: boolean;
   /** Null when none is to come, or none is known. */
   resetAt: number | null;
@@ -112,14 +113,14 @@ function linesOf(v: Voice, a: AccountFacts, now: number): RowLine[] {
   const say = accountWords(v);
   const find = (kind: string) => a.limits.find((limit) => limit.kind === kind);
   const line = (key: RowLine['key'], label: string, name: string, limit?: Limit): RowLine => {
-    const left = limit ? Math.min(100, Math.max(0, Math.round(limit.left))) : null;
+    const left = limit ? limit.left : null;
     const resetAt = limit?.resetAt ?? null;
     return {
       key,
       label,
       name,
       left,
-      low: left !== null && levelOf(left) === 'low',
+      level: left === null ? undefined : levelOf(left),
       stale: !!limit?.stale,
       resetAt: resetAt !== null && resetAt > now ? resetAt : null,
       // As the Ledger: a stale reading without a reset is one whose reset has passed.
@@ -138,12 +139,12 @@ function linesOf(v: Voice, a: AccountFacts, now: number): RowLine[] {
   const label = other ? kindLabel(v.t, other.kind, v.locale) : '';
   const five = a.absent.includes('5h') && !find('5h') ? null : find('5h');
   const lines = [
+    ...(five === null ? [] : [line('five', say('line_five'), say('five'), five)]),
     ...(other
       ? [line('week', label, label, other)]
       : a.absent.includes('7d') && !find('7d') && five !== null
         ? []
         : [line('week', say('line_week'), say('week'), find('7d'))]),
-    ...(five === null ? [] : [line('five', say('line_five'), say('five'), five)]),
   ];
   return lines;
 }
@@ -195,13 +196,13 @@ export function rowOf(v: Voice, w: World, p: Policy, a: AccountFacts, now: numbe
   const alone = s.using.length === 1 && s.rest.length > 0;
   const lines = linesOf(v, a, now);
   const large = lines.length === 1 ? lines[0].key : a.cannot?.why === '5h' && why ? 'five' : 'week';
-  const place = queueOf(s, orderOf(p, a.provider).by).findIndex(is) + 1;
+  const place = displayQueue(s, orderOf(p, a.provider).by).findIndex(is) + 1;
   const card = { now: alone ? 'card_only' : 'card_first', next: 'card_on', off: 'card_off' }[state];
   const gone = why === 'removed' || why === 'disabled' || why === 'login' ? why : null;
   const said = gone
     ? []
     : lines.flatMap(({ name, left, stale, resetAt, unset }) => [
-        `${name} ${left === null ? t('quota_ledger.reason_unknown') : `${left}%`}`,
+        `${name} ${left === null ? t('quota_ledger.reason_unknown') : `${figure(left)}%`}`,
         stale ? t('quota_ledger.stale') : '',
         resetAt !== null
           ? say('resets', { when: when(resetAt) })

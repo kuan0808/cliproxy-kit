@@ -31,7 +31,14 @@ import styles from './rules.module.scss';
 
 type Ready = SettingsState & { policy: Policy; schema: NonNullable<SettingsState['schema']> };
 
-export function Numbers({ store, snapshot, now, goto, onArrive }: PartProps) {
+export function Numbers({
+  store,
+  snapshot,
+  now,
+  goto,
+  onArrive,
+  children,
+}: PartProps & { children?: ReactNode }) {
   const state = useSettingsState(store);
   const { t, locale } = useSay(now);
   const say = (key: string) => t(`quota_rules.${key}`);
@@ -94,6 +101,7 @@ export function Numbers({ store, snapshot, now, goto, onArrive }: PartProps) {
             </button>
           </li>
         ))}
+        {children}
       </ul>
       {open && (
         <Layer

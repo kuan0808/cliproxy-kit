@@ -1,5 +1,5 @@
 /**
- * The Ledger's likely pick: choose a model (and, if wanted, a session in use) and read which
+ * The likely pick in Settings: choose a model (and, if wanted, a session in use) and read which
  * account a request for it would get, why, against the account ranked after it, and what the
  * preview cannot know. Read-only: it words the plugin's codes and acts on none (docs/adr/0007).
  */
@@ -83,9 +83,7 @@ export function PickPanel({
           </p>
         ) : state.status === 'loading' ? (
           <p className={styles.muted}>{t('quota_ledger.pick_loading')}</p>
-        ) : (
-          <p className={styles.muted}>{t('quota_ledger.pick_title')}</p>
-        )}
+        ) : null}
         {state.status === 'live' && state.failure && (
           <p className={styles.failed} role="status">
             {t('quota_pilot.not_updated', { why: failureText(t, state.failure) })}
@@ -193,7 +191,7 @@ function PickSummary({
       )}
       {decision.assumesNoPayer && <p className={styles.notes}>{t('quota_settings.pick_payer')}</p>}
       {why && (
-        <details className={styles.why}>
+        <details className={styles.why} data-note>
           <summary>{t(reason ? 'quota_ledger.why' : 'quota_forecast.details')}</summary>
           {why}
         </details>
@@ -231,7 +229,7 @@ export function References({ pick, nameOf }: { pick: LedgerPick; nameOf: NameOf 
   const { t } = useTranslation();
   const [copied, setCopied] = useState('');
   return (
-    <details className={styles.references}>
+    <details className={styles.references} data-note>
       <summary>{t('quota_ledger.pick_references')}</summary>
       <ul>
         {pick.references.map((item) => (

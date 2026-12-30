@@ -65,7 +65,7 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 34px;
+  min-height: 44px;
   padding: 5px 12px;
   border: 0;
   border-radius: 10px;
@@ -318,8 +318,8 @@
   justify-content: center;
   gap: 8px;
   flex: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 1.5px dashed var(--border-hover);
   border-radius: 50%;
@@ -1025,5 +1025,21 @@
   .stepper input,
   .size input {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 900px) {
+  .pairs {
+    grid-template-columns: minmax(0, 1fr);
+    background: var(--plate);
+    > li:nth-child(2) > button::before { opacity: 1; }
+  }
+}
+
+@media (max-width: 360px) {
+  .path[data-lay='rows'] .step {
+    padding-inline: 8px;
+    img { margin-right: 6px; }
+    > svg:last-child { padding-left: 6px; }
   }
 }

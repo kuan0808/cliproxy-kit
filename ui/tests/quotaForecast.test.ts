@@ -433,7 +433,7 @@ describe('timeline chart model', () => {
     expect(dayTicks(frame(300))).toEqual(wide.filter((_, i) => i % 3 === 0));
   });
 
-  test('a pool of different plans says so', () => {
+  test('mixed plans retain balances and list the plans in Details', () => {
     expect(mixedPlans('claude', week)).toEqual([]);
     const accounts = week.accounts.map((a) => (a.id === B ? { ...a, plan: 'pro' } : a));
     const mixed = { ...week, accounts };
@@ -451,7 +451,8 @@ describe('timeline chart model', () => {
         state: { status: 'ready', timeline: shown, failure: null, latest: shown },
       })
     );
-    expect(markup).toContain('Plans · max, pro');
+    expect(markup).toContain('120%');
+    expect(markup).not.toContain('Different plans');
     expect(renderToStaticMarkup(createElement(QuotaForecastView, props))).not.toContain('Plans · ');
   });
 
@@ -716,24 +717,25 @@ const chartOf = (markup: string) => inside(markup, 'role="slider"', '</svg>');
 const count = (markup: string, needle: string) => markup.split(needle).length - 1;
 
 describe('Forecast view', () => {
-  test('says what is left, and in one line the pace and when it runs out', () => {
+  test('shows a remaining balance with a labelled disclosure instead of a footer', () => {
     const markup = render();
     expect(markup).toContain('aria-pressed="true">24 h</button>');
     expect(markup).toContain('aria-pressed="true">7 days</button>');
-    const words = text(markup);
-    expect(words).toContain('Remaining');
-    expect(markup).toContain('>60%</span>');
-    expect(words).toContain('2 of 2 read');
-    expect(paceText(markup)).toBe('Last 24 h · 5.0%/h per account');
-    expect(count(words, formatDayTime(NOW + 132 * H, 'en'))).toBe(1);
-    // The view counts what is left; nothing on it reads as used.
-    expect(words).not.toMatch(/\d% used|Weekly used/);
+    expect(markup).toContain('aria-expanded="false"');
+    expect(markup).toContain('Weekly quota left');
+    expect(markup).toContain('>120%</span>');
+    expect(markup).toContain('/ 200%');
+    expect(paceText(markup)).toContain('Runs out around');
+    expect(markup).toEndWith('</article></section>');
+    expect(count(text(markup), formatDayTime(NOW + 132 * H, 'en'))).toBe(1);
+    expect(text(markup)).not.toMatch(/\d% used|Weekly used/);
   });
 
-  test('marks where it runs out with one line, and leaves when it serves again to that point', () => {
+  test('keeps the deadline above the chart and labels the point in Details', () => {
     const markup = render();
-    expect(markText(markup)).toBe(`Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`);
-    expect(count(inside(markup, 'class="runOut"', '</g>'), '<text')).toBe(1);
+    expect(inside(markup, 'class="runOut"', '</g>')).toContain('<circle');
+    expect(markText(markup)).toBe('');
+    expect(markText(render({ details: ['claude'] }))).toBe('Runs out around 12/18 00:00');
     // Nothing tells when it serves again until that point is picked; the card starts at now.
     expect(text(markup)).not.toContain('Serves again');
   });
@@ -747,10 +749,10 @@ describe('Forecast view', () => {
       expect(chart).not.toContain(`class="${off}"`);
     expect(markup).not.toContain('class="legend"');
     // Every account full, half of it, and nothing.
-    expect([...markup.matchAll(/class="axis"[^>]*>(\d+)</g)].map((m) => m[1])).toEqual([
+    expect([...markup.matchAll(/class="axis"[^>]*>(\d+)%</g)].map((m) => m[1])).toEqual([
       '0',
-      '1',
-      '2',
+      '100',
+      '200',
     ]);
     expect(markup).toMatch(/<input type="checkbox" name="forecast-details-claude"(?![^>]*checked)/);
   });
@@ -792,7 +794,7 @@ describe('Forecast view', () => {
     expect(markup).not.toContain('class="pop"');
     expect(text(markup)).not.toContain(`Now · ${formatDayTime(NOW, 'en')}`);
     expect(markup).toContain(
-      `aria-valuetext="Now · ${formatDayTime(NOW, 'en')}: 60% left · 2 accounts · Read"`
+      `aria-valuetext="Now · ${formatDayTime(NOW, 'en')}: 120% left · 2 accounts · Read"`
     );
   });
 
@@ -822,7 +824,7 @@ describe('Forecast view', () => {
       details: ['codex'],
       state: { status: 'ready', timeline: codex, failure: null, latest: codex },
     });
-    expect(markup).toContain('Different plans or unknown limits');
+    expect(markup).not.toContain('Different plans or unknown limits');
     expect(markup).toContain('<small>Edu plus</small>');
     expect(accounts[0].plan).toBe('Edu_plus');
   });
@@ -840,23 +842,39 @@ describe('Forecast view', () => {
 
   test('a week that lasts says so; a 5-hour window stopping the pool is marked on the line', () => {
     const markup = render({
+      details: ['claude'],
       state: { status: 'ready', timeline: stall, failure: null, latest: stall },
     });
-    expect(paceText(markup)).toBe(
-      `Last 24 h · 5.0%/h per account · Estimated through ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
-    );
+    expect(paceText(markup)).toBe('Estimated through 12/19 12:00');
     // The mark tells the stall, as the plugin gives it.
-    expect(markText(markup)).toBe(`No account can serve ${formatDayTime(NOW + 2 * H, 'en')}`);
+    expect(markText(markup)).toBe('No account can serve 12/12 14:00');
     // On the dashed line at 110% of a 200% axis, not at 0%: 20 px of top padding, 188 px of plot.
     const mark = inside(markup, 'class="runOut"', '</g>');
     const cy = Number(mark.match(/<circle cx="[^"]+" cy="([^"]+)"/)?.[1]);
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
   });
 
+  test('lists every short interruption only in Details and shows the rate rule once', () => {
+    const sample = structuredClone(timeline);
+    sample.providers[0].views[0].paces[0].projection = {
+      basis: 'combined',
+      rates: new Map([[A, 0.012]]),
+      pauses: [1, 6].map((h) => ({ start: NOW + h * H, end: NOW + (h + 1) * H })),
+    };
+    const state = { status: 'ready' as const, timeline: sample, failure: null, latest: sample };
+    const plain = text(render({ state }));
+    expect(plain).not.toContain('5-hour quota pauses');
+    expect(plain).toContain('Based on total use across accounts');
+    const detail = render({ details: ['claude'], state });
+    expect(count(detail, '5-hour quota pauses')).toBe(1);
+    expect(count(inside(detail, 'class="pauses"', '</dl>'), '<span>')).toBe(2);
+    expect(text(detail)).toContain('About 1.2%/h');
+  });
+
   test('a pace that lasts says so, and how little it used', () => {
-    expect(paceText(render({ pace: '1h' }))).toBe(
-      `No usage in 1 h · Estimated through ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
-    );
+    const html = render({ pace: '1h' });
+    expect(paceText(html)).toBe('Estimated through 12/19 12:00');
+    expect(text(html)).toContain('About 0%/h');
   });
 
   test('offers each window of the provider, and a search lists the accounts it finds', () => {
@@ -876,7 +894,7 @@ describe('Forecast view', () => {
     // Claude has no Opus week to show: its card stays on its week.
     const opus = render({ kind: '7d_opus' });
     expect(opus).toContain('aria-pressed="true">Weekly</button>');
-    expect(text(opus)).toContain('Remaining');
+    expect(text(opus)).toContain('Weekly quota left');
   });
 
   test("on a provider's tab, a page window the timeline does not chart keeps its week", () => {
@@ -887,6 +905,19 @@ describe('Forecast view', () => {
       expect(markup).toContain('role="slider"');
       expect(text(markup)).not.toContain('No history for this limit');
     }
+  });
+
+  test('history stays visible without presenting its last balance as a live reading', () => {
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    for (const account of snapshot.providers.claude.credentials) {
+      account.windows = [];
+      account.absent = [];
+      account.reason = 'quota unknown';
+    }
+    const markup = render({ snapshot, tab: 'claude', details: ['claude'] });
+    expect(markup).toContain('role="slider"');
+    expect(markup).toContain('quota unknown');
+    expect(markup).not.toContain('class="bigValue"');
   });
 
   test('says when it cannot read, has nothing to chart, or is loading', () => {
@@ -1028,7 +1059,6 @@ describe('Ledger', () => {
             resolvedTheme: 'light',
             snapshot: { status: 'live', snapshot, failure: null },
             showEmails: false,
-            onShowEmailsChange: () => {},
             now: NOW_MS,
             lasting,
             onOpenForecast: () => {},
@@ -1036,16 +1066,16 @@ describe('Ledger', () => {
         )
       );
     expect(ledger(lastingOf(timeline))).toContain(
-      `Runs out around ${formatDayTime(NOW + 132 * H, 'en')}`
+      'Runs out around 12/18 00:00'
     );
     // A 5-hour window that stops every account leaves the week lasting.
     expect(ledger(lastingOf(stall))).toContain(
-      `Lasts past ${formatDayTime(NOW + 7 * DAY_MS, 'en')}`
+      'Lasts past 12/19 12:00'
     );
     expect(ledger({})).not.toMatch(/Runs out around|Lasts past/);
     // Readings that cannot carry the pace on claim neither.
     const unknown = text(ledger(lastingOf(unknownPace('unread', [B]))));
-    expect(unknown).toContain('Run-out unknown');
+    expect(unknown).not.toContain('Run-out unknown');
     expect(unknown).not.toMatch(/Runs out around|Lasts past/);
   });
 });
@@ -1094,8 +1124,8 @@ describe("the chart's card", () => {
     expect(pinned(page.host)).toBe(true);
     expect(card(page.host)?.textContent).toContain(formatDayTime(NOW - 2 * H, 'en'));
     await page.run(() => key(chart, 'Escape'));
-    expect(pinned(page.host)).toBe(false);
-    expect(card(page.host)?.textContent).toContain('Now ·');
+    expect(card(page.host)).toBeNull();
+    expect(document.activeElement).toBe(chart);
     await page.run(() => chart.blur());
     expect(card(page.host)).toBeNull();
     page.unmount();
@@ -1119,6 +1149,22 @@ describe("the chart's card", () => {
     const words = card(page.host)?.textContent ?? '';
     expect(words).toMatch(new RegExp(`Serves again\\s*${formatDayTime(NOW + 4 * H, 'en')}`));
     expect(words).not.toContain(formatDayTime(NOW + 2 * H, 'en'));
+    page.unmount();
+  });
+
+  test('pace and history expose every choice directly and mark the current ones', async () => {
+    const onPace = mock((_value: string) => {});
+    const onRange = mock((_value: string) => {});
+    const page = await open({ onPace, onRange });
+    const controls = [...page.host.querySelectorAll('.toolbar [role="group"]')];
+    expect(controls.map((group) => group.querySelectorAll('button').length)).toEqual([5, 3]);
+    for (const group of controls) {
+      expect(group.querySelectorAll('button[aria-pressed=true]').length).toBe(1);
+      const second = group.querySelectorAll('button')[1];
+      await page.run(() => second.click());
+    }
+    expect(onPace.mock.calls).toEqual([['3h']]);
+    expect(onRange.mock.calls).toEqual([['14d']]);
     page.unmount();
   });
 
@@ -1147,9 +1193,9 @@ test('an estimate names the weakest observation, counts seats once and gives one
     a.plan = 'max';
     a.observedAtMs = a.id === A ? NOW - H : NOW - H / 2;
   }
-  const markup = render({ state: { status: 'ready', timeline: sample, latest: sample, failure: null } });
-  expect(markup).toContain('60%');
-  expect(markup).toContain('2 of 2 read');
+  const markup = render({ details: ['claude'], state: { status: 'ready', timeline: sample, latest: sample, failure: null } });
+  expect(markup).toContain('120%');
+  expect(markup).toContain('/ 200%');
   expect(markup).toContain('Last read ' + formatDayTime(NOW - H, 'en'));
   expect(text(markup).split(formatDayTime(NOW + 132 * H, 'en'))).toHaveLength(2);
 });

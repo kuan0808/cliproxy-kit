@@ -7,6 +7,8 @@ export type Destination = {
   kind: string;
   account?: string;
   session?: string;
+  /** An explicit Usage total can include accounts no longer in the current snapshot. */
+  usageScope?: string;
   /** For Settings: the model whose replacements were asked for, and whether it was who may pay. */
   choice?: string;
   permissions?: boolean;
@@ -15,7 +17,7 @@ export type Destination = {
 };
 
 /** The place in Settings that a link of the Ledger leads to. */
-export type SettingsPlace = Pick<Destination, 'choice' | 'permissions' | 'accounts'>;
+export type SettingsPlace = Pick<Destination, 'provider' | 'account'>;
 
 export type Visit = {
   target?: Destination;

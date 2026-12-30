@@ -87,10 +87,10 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/ledger-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/ledger-light.png" alt="帳本：Claude 的 5 小時、每週和每週 Fable 用量，以及預估的下一個帳號和原因">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/ledger-light.png" alt="帳本列出可用的 Claude 帳號、剩餘額度和恢復時間">
 </picture>
 
-**帳本**會列出每個模型預估的下一個帳號和原因。
+**帳本**在頁首顯示使用中的對話總數，列出可用帳號、剩餘額度和重設時間。合計時會扣除來不及使用就會重設的模型額度。額度用完時，看「恢復」就知道何時能再用該帳號。點帳號狀態或名稱就能開啟選單。在**設定**的帳號順序下方選擇模型，可查看新對話預估會用哪個帳號和原因。
 
 新對話和程式碼審查預設用每週額度最快重設的可用帳號，之後就留在那裡，保住 prompt 快取。只有手動切換、帳號用完或出問題，或對話閒置超過一小時，才可能換帳號。
 
@@ -100,7 +100,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/settings-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/settings-light.png" alt="設定：Claude 各帳號的剩餘額度和重設時間。兩個正在使用，第三個先不用，等每週額度重設再恢復">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/settings-light.png" alt="設定列出帳號順序、剩餘額度和重設時間">
 </picture>
 
 在**設定**關掉一個帳號，就不會再用它。其他帳號用完時也一樣，除非你[讓它接手](docs/panel.zh-TW.md#在管理面板裡)。
@@ -116,7 +116,7 @@
   <img align="right" width="400" src="docs/images/zh-TW/readme/usage-light.png" alt="用量：每天用掉的額度依專案堆疊，下面是各專案和對話占一份每週額度的比例">
 </picture>
 
-**用量**把額度或 token 依專案、對話和日期拆開。
+**用量**可以查哪個專案、對話或裝置用掉了額度。選「每週」看整週用量，也能單看 Fable。手機上，額度占比下方會顯示最後使用時間。
 
 可以看目前時段、近 7 天或近 30 天。**跨供應商**會依時間列出換過供應商的對話。
 
@@ -129,9 +129,9 @@
   <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="預測：Claude 近 7 天的每週剩餘額度，接著用虛線畫到預估用完的時間">
 </picture>
 
-**預測**畫出剩餘額度，標出用完和恢復的時間。
+**預測**畫出剩餘額度，標出用完和恢復的時間。Fable 也會消耗 Claude 的每週額度，每週額度用完就不能再用 Fable。
 
-可以選擇依最近多久的速度推算，從一小時到一週。
+在圖表上方選擇速度和過去紀錄的天數。開啟「細節」可看各帳號的用量速度和 5 小時額度可能中斷的時段。
 
 <br clear="all">
 

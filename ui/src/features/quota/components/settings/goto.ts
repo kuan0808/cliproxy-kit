@@ -11,6 +11,7 @@ export type Goto =
   /** `model` is a `provider:model` whose path is shown, or started. */
   | { part: 'models'; model?: string }
   | { part: 'extra' }
+  | { part: 'pick' | 'emails' | 'plugins' }
   | { part: RowKey; field?: string };
 
 /** The button of Help: it has the focus once the Help that a hit opened is closed. */

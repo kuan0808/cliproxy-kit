@@ -26,20 +26,18 @@ const ROOT = resolve(import.meta.dir, '../..');
 const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
-/** Each view's card: its tab, the model to choose, what its heading starts with and the height of its
- *  tile, which ends between two lines: under the likely next account, under the forecast's dates, and under
- *  Claude's accounts, before Codex. */
+/** The tab to open, the card heading to find and the height of its tile in CSS pixels. */
 const CARDS = [
-  { view: 'ledger', tab: 'all', model: 'claude-fable-5-2', heading: '^Claude$', high: 484 },
+  { view: 'ledger', tab: 'all', heading: '^Claude$', high: 733, zhHigh: 591 },
   {
     view: 'usage',
     tab: 'claude',
-    model: '',
-    heading: '^(Projects and sessions|專案與對話)',
-    high: 452,
+    heading: '^(Quota used|已用額度)',
+    high: 468,
+    zhHigh: 450,
   },
-  { view: 'forecast', tab: 'claude', model: '', heading: '^Claude$', high: 484 },
-  { view: 'settings', tab: 'claude', model: '', heading: '^Claude$', high: 532 },
+  { view: 'forecast', tab: 'claude', heading: '^Claude$', high: 522 },
+  { view: 'settings', tab: 'claude', heading: '^Claude$', high: 570 },
 ];
 /** The stand-in's accounts and policy: a file of plugin/testdata/scenes. */
 const SCENE = 'readme';
@@ -204,8 +202,6 @@ async function cards(chrome: Page) {
         );
         await chrome.open(url);
         const what = `${lang} ${card.view} ${theme}`;
-        if (card.model)
-          await until(`${what}: its model list`, 60_000, () => chrome.run(choose, card.model));
         const { box, under } = await settled(chrome, what, card.heading);
         for (const side of ['x', 'y', 'width', 'height'] as const)
           box[side] = Math.round(box[side] * 2) / 2;
@@ -213,23 +209,12 @@ async function cards(chrome: Page) {
         const image = await chrome.picture(box);
         // One CSS px is one pixel of the picture here: Chrome sets an image on whole CSS px, and would
         // stretch a card that ends on half of one.
-        const height = card.high * 2 + 40;
+        const high = lang === 'zh-TW' ? (card.zhHigh ?? card.high) : card.high;
+        const height = high * 2 + 40;
         await chrome.window(1080, height, 1, theme);
-        const { png } = await shoot(chrome, tile(image, under, theme, card.high), height);
+        const { png } = await shoot(chrome, tile(image, under, theme, high), height);
         await keep(card.view, lang, theme, png);
       }
-}
-
-/** Chooses a model in the page's select, as a reader does; false while the list is not there. */
-function choose(model: string) {
-  const select = [...document.querySelectorAll('select')].find((s) =>
-    [...s.options].some((o) => o.value.includes(model))
-  );
-  if (!select) return false;
-  const { value } = [...select.options].find((o) => o.value.includes(model))!;
-  Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value);
-  select.dispatchEvent(new Event('change', { bubbles: true }));
-  return true;
 }
 
 /** The card under a heading, framed or a plain tray, with the page's colour under it and its words

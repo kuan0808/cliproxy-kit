@@ -7,73 +7,86 @@
 ## In the management panel
 
 Open **Quota Pilot** under **Plugins**. The page uses the panel's login when "remember password" is
-ticked, else it asks for the management key once per tab. Its four views share the
-search, all but **Settings** share the provider filter and the window you look at, and it opens as
-you left it.
+ticked, else it asks for the management key once per tab. The page remembers the last view.
+Ledger, Usage and Forecast share the provider filter. Usage and Forecast also share the
+selected quota window. Switching views clears the search.
 
-- **Ledger** shows each account in routing order. Read percentages as used. For each limit
-  the mean covers comparable readings only. Two sign-ins for one account or two readings of
-  one shared limit count once. The count shows coverage. A missing reading stays unknown.
-  Different plans stay separate. If you [switched an account off](configuration.md#accounts-in-use),
-  the mean covers only the accounts in use, and the line beside it says how many that is. The
-  account that is left out keeps its row and figures, set back, with "Not used for now" or the time
-  it is back. A new account that waits and one that takes over for now say so too. **Choose
-  accounts** beside the provider's name opens Settings, where you change it.
+- **Ledger** lists accounts in the same order as **Settings**. Each percentage is the quota left. Tap **Total left**
+  for the calculation. Every account in use with that limit contributes 100% regardless of plan.
+  Two sign-ins for the same account and two readings of a shared limit count once. Unread accounts
+  are named separately. An account you [switch off](configuration.md#accounts-in-use) keeps its
+  figures and leaves the total. If all accounts are off, there is no total.
+  Green means at least 70% left, red means under 30%, and amber covers the rest. A grey family
+  balance with diagonal stripes is blocked. If a model has 79% left but resets with the exhausted
+  shared week, those 79 points expire unused. They count toward neither the total left nor usage.
+  A balance that will still be there when the account returns stays in the total.
+  Look for **Back** beside the limit that must reset before the account can serve again.
+  On a phone, each limit gets a line. On a larger screen the same limits line up across providers.
+  Press the account's status, or its name when there is no status, to open its menu in **Settings**.
   Select a percentage for **Usage** or the weekly estimate
   for **Forecast**. The in-page Back button restores your selection and position.
-  Claude's extra usage line shows its state before you pick a model, and its age when that is not
-  the account's. The monthly limit, used amount and balance appear only when reported, in the
-  reported currency. A last known reading may be stale. Claude may still charge after included
-  quota runs out even with both permissions off. **Edit extra usage permissions** opens Settings.
+  When Claude reports extra usage as enabled, Ledger shows the state beside the account's
+  included quota. If the two readings differ in age, each has its own time. The monthly limit,
+  amount spent and balance appear only when Claude reports them, in the reported currency. A last known reading may be stale. Claude may still charge after included
+  quota runs out even with both permissions off. Manage permissions in **Settings** under **Extra usage**.
   A weekly estimate can still show headroom after
   the 30-day limit runs out. A fresh zero on a shared limit rules
   that account out for switches and fallback offers. If every account
   the proxy offers is used up, a new session still gets the highest-ranked one, unless you
   [switched an account off](configuration.md#accounts-in-use): then the request stops and says why.
   Only a real week counts for `quota-pool`'s weekly verdict; its schema 2 judges any window by name.
-  Each meter shows when its limit resets and the reading's age, with a status only when the
-  reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that
+  Each meter shows its reset time. The header shows the total active sessions across accounts
+  and the update time. A meter warns when the reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that
   include them. After an idle spell, **Confirming** can appear
-  beside a `~` while the Ledger checks a drop within the same window. The countdown shows the longest
+  beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
   the old figure can stay in force. A limit missing or invalid in a usage answer turns stale
   immediately, and the valid ones beside it stay current. A network or HTTP error leaves all
   to age.
-  Codex credits appear beside the plan with their own update time. Both meters and credits
+  The account menu shows Codex credits and their update time. Both meters and credits
   show whole hours after an hour and whole days after 24 hours. See
   [quota readings](architecture.md#reading-quota) for missing limits and reset times.
-- **Likely next:** choose a model above the Ledger to see which account a new session would likely
-  get and why, against the account ranked after it. Choose a session in use as well to see what its
-  next request would meet, with its bound account and the one that would take over. A turn its
-  route cannot run is shown as stopped, with what clears it. The accounts
-  follow that order. Open **Why this account?** for the deciding comparison.
-  Before starting, choose a model in the Ledger. This sends no model request.
+- **Which account will a new session use?** appears below the account order in **Settings**.
+  Pick a model to see the likely account and why. Choose a running session to see which account
+  would keep it or take over and what would stop the request. Expand **Account order and quotas**
+  for the ranked accounts. **Edit replacements** opens the model's route.
+  Checking the order sends no model request.
   When all accounts rest, the warning gives the earliest reliable retry time and says
   starting now may still use a resting account. A rate limit alone tells you nothing
   about remaining quota.
 - **Usage** separates current readings from dated proxy activity. Pick a provider or
-  account and a window. Project shares use one account's limit as their unit, so a sum
+  account and a window. The cards show how much of the current limit you have used.
+  A device shared by all sessions appears once beside the project. Long project names on desktop
+  can use space from the bars without changing their relative scale. On phones, last activity
+  appears below the quota share. Project shares use one account's limit as their unit, so a sum
   over accounts or weeks can exceed 100%. The 5-hour breakdown covers the current run.
   Weekly and model-week breakdowns also offer the last 7 or 30 days in your time zone.
   A 30-day **limit** without history still shows attempts, replies and tokens. Choosing
-  30 **days** changes the activity period. Open Details for partial coverage and exclusions.
+  30 **days** changes the activity period. Press the chart heading for request counts,
+  tokens, cache and the calculation. Chart details explain partial coverage and exclusions.
   Reasoning is part of output. Tool tokens add no attempt. Tokenless failures still count.
 - **Across providers** shows each session's legs in time order. A return to the first
   provider starts another leg. Compare the actual model with any different request and
   see who chose the switch when known. A provider filter keeps all legs of matching
   sessions. Select the title to inspect its replies and failures. Quota stays separate
   by provider. An unmeasured increase has no percentage.
-- **Forecast** shows the mean remaining and the last observation for comparable accounts.
-  The vertical scale counts full accounts. Choose 7, 14 or 38 days of history and a pace
+- **Forecast** shows when the current week may run out and when an account can return.
+  Claude uses the total pace when the readings cover the same accounts. Codex uses each
+  account's recent active pace in turn. A Claude model uses its own total pace. Its quota
+  can run out before the shared week ends, never later. Without measured use in the
+  selected period the model shows its history without a deadline. If there is no current
+  quota reading, the chart still shows past readings.
+  If the shared week limits a model, the amount left and the amount usable appear together.
+  Press the balance for the calculation or open **Details** for individual rates and possible
+  5-hour pauses grouped by date.
+  The vertical scale counts full accounts. Use the buttons above the chart to choose 7, 14 or 38 days of history and a pace
   over 1, 3, 6 or 24 hours or 7 days. The dashed week ahead starts at the 24-hour pace.
-  A point on the line says when no account can serve, which a used-up 5-hour window can bring before the week
-  runs out; pick it to see when one can again. Pick any point, or step with the arrow keys, to see
+  The dot marks when the selected quota reaches zero. A 5-hour limit can interrupt work sooner.
+  Pick any point, or step with the arrow keys, to see
   the accounts, resets and source behind it. **Details** on a card adds each account's line, every
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
-  and model weeks. A model is constrained by the lower of the two remaining shares. Where the readings cannot carry a pace on, the card
-  draws nothing ahead and says why instead of a date: an account on the proxy has no reading of
-  the window or is measured on another window, the accounts are on different plans, a limit
-  changed within the pace, or requests ran while the reading did not change.
+  and model weeks. The lower of the shared and model-specific balances limits use on each account.
+  A projection requires current readings and enough matching history for each account.
 - **Google products** share a section in the Ledger. **View usage** opens the selected
   product's last seven days of attempts through this proxy, including failures. Switch to
   30 days or choose one sign-in. Multiple keys for a project count as one project.
@@ -115,6 +128,8 @@ you left it.
   they mean: when 5-hour quota is low, when an idle session changes accounts, accounts that keep
   failing, the [reminder](configuration.md#low-quota-reminders), how often quota is read and the
   context size of a model. The reminder needs **Asks first** under **Switching to Codex**.
+  Turn on **Show emails in Ledger** to reveal addresses in this browser. This does not change the
+  proxy's policy. The last row, **Manage plugins in the panel**, opens the host's plugin manager.
 - **Help** (at the top of Settings) explains the page, what happens when quota runs out, and how to
   set up the tools on your computer. You fill in the address and key yourself: the page sends
   nothing and asks for neither.
@@ -141,7 +156,7 @@ you left it.
   each with its time and model; a session whose every request failed still gets a row,
   `No successful replies`.
 
-![Projects and sessions behind Claude's Fable week, one tagged with the device that ran it, with what Fable had used before its first reading](images/projects.png)
+![Claude weekly Fable usage by project and session, including last activity](images/projects.png)
 
 ## Serving accounts
 
@@ -191,13 +206,17 @@ because it identifies the same account across sign-ins.
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **If the reset moves later** and a new window begins, the Ledger shows the new quota
-  immediately. The proxy's [cooldown](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
-  can still be in effect while Quota Pilot confirms the reset.
-- **The forecast is the pace continued,** not a guess at your week: it spends first the account
-  whose week resets soonest, refills only the 5-hour and weekly windows, and counts each
-  account as 100%, so it makes none for accounts on different plans. A model's week counts the
-  accounts the proxy serves that model with. Fable's week before its first reading
+- **A reset in place** can clear the proxy's cooldown once if quota remains before the scheduled
+  reset. Usage polls or response headers must show both the high and a drop of more than
+  five percentage points for the same account, limit and plan. The Ledger shows the wait.
+  A matching reading by that method after a minute can confirm the drop early. Otherwise
+  a qualifying drop settles after five minutes.
+  [Cooldown rules](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
+  explain which reset times and readings count.
+- **Forecasts** respect each account's reset times, including across different plans. An indefinite pause leaves an account out. A timed pause ends at the later of the
+  scheduled return and any blocking reset. A model's week counts the
+  accounts the proxy serves that model with. An account without a separate model limit
+  draws on its shared week alone. Fable's week before its first reading
   is estimated from Fable requests and drawn dotted with **Details** on. See
   [quota left over time](architecture.md#quota-left-over-time).
 - **Fast modes:** Codex's Fast (`service_tier = "fast"`) uses included limits 2.5 times as fast, and

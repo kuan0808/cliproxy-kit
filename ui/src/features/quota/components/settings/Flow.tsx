@@ -28,6 +28,8 @@ import {
 import { useDeck } from '../../hooks/useDeck';
 import type { Clients } from '../../hooks/usePayerSelectors';
 import { still } from '../../motion';
+import { useClaudeModelCooling } from '../../hooks/useQuotaPilotPick';
+import { withinClaude } from '../../pickModel';
 import { fallbackSource } from '../../pickText';
 import { TRANSFER_MODES } from '../../settingsDraft';
 import { allowed, clientGone, usable } from '../../settingsExtra';
@@ -79,6 +81,12 @@ export function Flow(props: PartProps & { clients: Clients }) {
   const v = useSay(now);
   const say = (key: string, params: Record<string, unknown> = {}) =>
     t(`quota_rules.${key}`, params);
+  const cooling = useClaudeModelCooling(
+    Object.entries(policy?.fallback_map ?? {}).some(([from, steps]) =>
+      steps.some((step) => withinClaude(from, step.provider))
+    ),
+    snapshot?.generatedAtMs ?? null
+  );
   const [open, setOpen] = useState<Open>(null);
   /** A model being added: it counts with its first step, and goes again without one. */
   const [fresh, setFresh] = useState('');
@@ -149,6 +157,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
             key={path.key}
             {...props}
             path={path}
+            cooling={cooling}
             policy={policy}
             live={live}
             world={world}
@@ -303,6 +312,7 @@ function Path({
   clients,
   now,
   onGo,
+  cooling,
   path,
   policy,
   live,
@@ -314,6 +324,7 @@ function Path({
 }: PartProps & {
   clients: Clients;
   path: PathOf;
+  cooling: ReturnType<typeof useClaudeModelCooling>;
   policy: Policy;
   /** With the permissions that count now, to ask who pays. */
   live: Policy;
@@ -451,6 +462,14 @@ function Path({
     >
       <div className={styles.from}>
         <strong>{asTitle(name)}</strong>
+        {(cooling === false || cooling === 'unknown') &&
+          steps.some((step) => withinClaude(key, step.provider)) && (
+            <small className={styles.may}>
+              {t(cooling === false
+                ? 'quota_ledger.fallback_cooling_off'
+                : 'quota_ledger.fallback_cooling_unchecked')}
+            </small>
+          )}
         {asked.length > 0 && (
           <small className={styles.may}>
             {say('pays_press', { account: asked.join(say('or')) })}

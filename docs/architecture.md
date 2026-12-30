@@ -134,7 +134,7 @@ across priorities (`plugin/main.go`) and keeps only each candidate's id and prov
 
 A replacement within Claude, such as Fable to Opus, also needs the proxy's per-model
 cooldown for Claude (`upstream.claude.model-level-cooling: true`): off, its default, one Fable
-refusal holds the whole account back and the fallback has no account to run on. The Ledger reads
+refusal holds the whole account back and the fallback has no account to run on. Settings reads
 that one setting by its own path and notes beside such a rule when it is off or cannot be read
 ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)).
 
@@ -2177,39 +2177,52 @@ Browser history carries only an index. A return reads the current report again.
 The Ledger and Usage use one current reading per provider, account and limit. A duplicate
 sign-in counts once. A shared scope within that limit contributes its latest observation once.
 Absent limits leave the denominator. Unread accounts count toward coverage only.
-Comparable plans show mean used with a segment per reading. Different or unknown plans
-keep their individual figures. A percentage opens Usage at that account or provider.
+The Ledger adds the remaining percentages and Usage adds the spent percentages across plans.
+When a positive model balance resets at or before the end of a known block, it contributes zero
+points to the total left. Its actual reading still determines usage. The two numbers no longer
+have to sum to capacity.
+Each independent applicable limit contributes 100 points to capacity. These totals cannot predict
+how many requests a plan can serve. Selecting **Total left** explains this unit. A percentage opens
+Usage at that account or provider. Ledger and Settings share the same colour thresholds for remaining
+quota. A model balance blocked by an empty account limit stays visible in grey. The last blocking
+reset governs one account, and the first account that can return governs an exhausted pool.
+
+When the report identifies a policy, the Ledger reads the Settings store for the effective order.
+Both views use `displayQueue` for active accounts, followed by the same resting accounts. While
+waiting for that data the Ledger keeps the order in the snapshot. This does not change routing.
+The account menu holds Codex credits. The Ledger shows the session total across providers
+in the header, including sessions still bound to unavailable accounts. Usable accounts also
+show their own count. Ledger and Settings use the same reset clock and date formatter.
 
 While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
 accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
 and counts neither as read nor as unread. One disabled on the proxy has no segment and no part. With
-nobody in use, or no such account read, the figure is a dash, also for a window that only a disabled
-account reports. The Ledger's total row then says how many accounts are in use, by the snapshot's
-`choice`, which leaves out the disabled ones too; a search that hides accounts counts the shown ones.
+nobody in use the Ledger omits the total. A missing reading in a known column shows a dash.
+If the provider has no readings yet, Ledger labels the unknown quota on the account itself.
+Forecast keeps any history without presenting its last point as a current balance.
+The total row counts accounts in use according to the snapshot's `choice`. With a search it counts
+only the accounts shown.
 With disabled accounts alone there is no such count, here, in the band or in `quota-session`.
 The row of an account that is left out stays in its place with its figures, set back, and says that
 it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
 in says that it takes over for now. This stands before the reason the row gives. **First for new
 sessions** marks the first account in use that is ready. A model chosen changes none of this: an
-account that is off and serves that model alone still reads as off. **Choose accounts** beside the
-provider's name opens Settings at that provider's accounts; the Ledger itself changes nothing.
+account that is off and serves that model alone still reads as off. The status or, without one, the name opens that account's
+existing Settings menu. Back restores the filter, scroll position and focus.
 
-Only weeks with
-a [forecast](#quota-left-over-time) show when they run out at the 24-hour pace (`week_empty_at`)
-or that they last the week, and a week whose 24-hour pace has `unknown` (other than `no_reading`)
-says its run-out is unknown. Selecting that line opens the Forecast for the window. A search
-that hides accounts also hides the line. Each account row shows future resets as a countdown
-under a day or a date beyond it, with the other form on hover. A stale reading without a reset time
-says that its reset is unknown, as after a 5-hour reset that passed unread; a fresh one without a
-reset time says that no reset is pending. With fewer than two accounts
-shown there is no total row. A provider with one account has its run-out line in that
-account's row. The footer lists the active replacement rules. Beside a rule from one Claude
-model to another, one caveat says when `upstream.claude.model-level-cooling` is off or could not
-be read.
+A dated estimate opens Forecast. An empty limit shows its next known reset. The page never
+presents a past or current time as a future exhaustion. The account row shows each reset as a
+clock time, with a date when needed. A stale reading with no reset says the time is unknown.
+Wide cards share the visible set of window columns across providers. On a phone each applicable
+limit has its own line. A confirmed absence takes a short line with no bar. A missing reading stays visible.
+For an unavailable account in use, the Ledger marks the last known blocking reset as **Back**
+using the same account facts as Settings. A failed read, a stale or confirming shared limit,
+a rest, or an unknown return time leaves only quota clocks. A family limit resetting with its
+blocker marks the expiring balance instead of repeating the clock.
+A single account carries its own estimate. Active replacement sessions remain visible in Ledger.
+The editable routes and the per-model cooling caveat live in Settings.
 
-Until a model is chosen above the cards, **Next account** stands beside the list it names. A model
-chosen there (every model the provider's accounts registered, from the
-management snapshot) heads the Ledger with its likely pick, read from the model snapshot's
+Below the account order in Settings, a model selected from the management snapshot opens its
 [preview](#serving-accounts) each time the snapshot is: the account a new session likely gets
 and why, against the account ranked after it (the deciding reading or reset), or why the plugin
 leaves the model to the proxy (no account serves it, or which do is not known yet). A second
@@ -2241,7 +2254,12 @@ live only in memory and the page. Claude can charge for a request once included 
 with no payer preference.
 
 Usage offers the provider, individual accounts and all providers. A longer list uses one
-selector. The live cards and the dated activity report are independent. Without a logged
+selector. The cards state the current amount used. The dated activity report is independent.
+The first project opens by default. Only projects with named chart segments use distinct
+colours in the table. The account buttons, card segments and Forecast detail rows follow the
+Ledger order, with historical accounts after those still listed. The quota table prints a shared source once beside its
+project and puts differing sources beside the sessions. On phones the last activity time sits
+under the share in a second grid row with its own accessible column heading. Without a logged
 window, Usage shows proxy attempts, failures, replies and tokens over 7 or 30 days and
 suppresses allocation. A current 5-hour run has its own report. For weekly limits, shares
 measure parts of one seat's limit and can sum above 100% across accounts or weeks.
@@ -2252,8 +2270,8 @@ cards link to each provider's windows. The combined split covers weeks. A bar's
 figures show while it is pointed at or has the keyboard's focus, and stay in the page while it is
 picked; picking it again, or Escape, lets it go. The cards read the accounts the proxy holds now:
 one it no longer holds still counts in the chart and the table, and a note under the chart names
-it. Details explains exclusions. Token composition is folded below. With more than seven bars, a
-chart prints the first, the last and every fifth time or date, so that none covers the next. The
+it. Details explains exclusions. The chart title opens request counts, token composition, cache
+and attribution. Long series scroll horizontally to preserve each date. The
 table's Tokens layout keeps two figure columns, as on a phone, until the table is 900 px wide.
 
 Where more than one provider is known, a switch before the chips turns Usage to the sessions that
@@ -2278,17 +2296,32 @@ sign-in filters and tokens. It assigns no quota shares. Forecast links to
 the same report. There is no Google pick, order, forecast or route.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
-weeks in that timeline. Comparable accounts show mean remaining and the oldest of their
-last observations (`observed_at`, Unix milliseconds). A repeated value advances the observation.
-A family forecast takes the lesser remaining share of the family and the shared week.
-An unsupported window shows current readings only. For different plans the accounts stand
-apart. Otherwise the pooled line and dashed forecast use an axis in account equivalents, with a point where no account can serve
-(`empty_at`) and one line of words, called the week running out when `empty_at` is `week_empty_at`.
-Under 400 px the label sits below the chart. Otherwise the words go to the place nearest the point that crosses neither line nor any point, right of now by
+weeks in that timeline. The balance opens the calculation. The panel projects fresh matched
+readings in ten-minute steps. For Claude's week it uses the measured pooled burn when
+every contributor matches an included account. A mixed-plan timeline supplies this observation
+even when it withholds its own projection. This estimates percentage points of pooled demand,
+without asserting equal request capacity. For Codex or an unmatched pool it uses each
+account's last active pace in turn for the provider week. Claude model weeks require
+their own measured total pace over the selected period. Without one they show history only.
+The timeline identifies the accounts eligible to serve a model. When an eligible account
+reports that it has no separate model limit, its shared week supplies its balance.
+The panel projects the shared week first. At each step it caps each model balance by the
+same account's projected weekly balance before choosing the next account and recording
+interruptions. The model can therefore run out earlier than the shared week, never later.
+Both methods apply the observed five-hour to weekly consumption ratio where available.
+Each account refills at its own reset. A temporary pause cannot end before both its
+scheduled return and any blocking reset. An indefinite pause contributes no forecast. A model
+week is limited by the smaller of its own and the shared weekly balances. With the shared week
+empty, the family balance remains visible but the chart starts at zero usable quota. Historical
+measurements remain separate from the panel's simulated points. The point where their
+sum reaches zero drives both the Ledger estimate and the Forecast headline.
+The pace and history buttons each change the projection in one tap. The deadline sits above
+the chart. Only Details on charts at least 400 px wide also labels the point. Its text goes
+to the nearest position that crosses neither line nor any point, right of now by
 preference. A place across now (now's line breaks around the words) wins when it is more than 40 px
 nearer the point than the nearest clear place right of now; one over the past only when nothing else
-is clear. The headline gives burn per account and the weekly estimate when it differs
-from the chart marker. For a pace with `unknown` it says the run-out is unknown and
+is clear. Below the plot are the recovery time and the calculation rule. Details adds
+the individual hourly rates and the short interruptions grouped by date. For a pace with `unknown` it says the run-out is unknown and
 why, naming the accounts, a flat pace reads as no change read rather than nothing used, and the
 chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point
 where no account can serve, or where the week runs out, tells when one can again (`back_at`,
@@ -2316,7 +2349,7 @@ Settings shows every account of both providers, one row each, and changes count 
   used up and until when, off, off until a time, new), its weekly and 5-hour limits, and when each
   resets on one line of time: the next five hours, then seven days. The limit that decides now is
   larger. An old reading is marked stale, an unknown one is a dash, and a limit nobody has used
-  since its reset has no reset pending. Emails and [references](#serving-accounts) never appear.
+  since its reset has no reset pending. The order always uses masked labels. The model check has a folded list of references.
 - **On the plate** lie the accounts in use, in the order they are tried; below it the others. A row
   is dragged by mouse or finger, moved with the arrow keys, Home and End, switched, or pressed for
   its menu: use it first, use only it, leave it out until a reset or until it is turned on, bring
@@ -2336,9 +2369,8 @@ Settings shows every account of both providers, one row each, and changes count 
   it is set to now, and goes to the one that is picked. The provider tabs are for the other views,
   which keep the picked one.
 
-The Ledger's likely pick opens Settings at the path of its model, and its line about extra
-usage opens **Extra usage**, each with a way back;
-**Plugin settings** still opens the panel's own page. Leaving through it fires no `beforeunload`,
+The pick opens the model editor in place. **Extra usage** owns its permission controls.
+**Other settings** holds the browser's email preference and a link to the host plugin manager. Leaving through it fires no `beforeunload`,
 so the page asks first while a change is being saved, or needs an answer because another page
 changed something too. A question that comes before a change has saved nothing, so leaving is free.
 
@@ -2485,20 +2517,20 @@ root:
    `all`, `forecast` and `settings` with `claude`), `cli-proxy-language` to
    `{"state":{"language":"en"}}` (or `zh-TW`) and `cli-proxy-theme` to `{"state":{"theme":"dark"}}`
    (or `light`) with the browser's colour scheme the same, and any key in `sessionStorage`
-   `quota-pilot.managementKey`; reload. For the Ledger, choose `claude-fable-5-2` in the page's
-   model select for the likely pick. For Settings, use the live stand-in with the `config.yaml` of
+   `quota-pilot.managementKey`, then reload. The model picker is in Settings, below the account
+   order. For Settings, use the live stand-in with the `config.yaml` of
    its scene as `LAB_CONFIG`, or the page waits for the proxy to load the file.
-5. The READMEs show one card of each view, in both themes, with one Claude account left out until
-   its reset (`LAB_SCENE=readme`): Claude in the Ledger and in the Forecast, Projects and sessions
-   in Usage, and the accounts in Settings. Put the card on a tile of the page's colour, 540 CSS px
-   wide, 20 px from the top and the sides, or in the middle when it is shorter. The tile is 452 px
-   high for Usage, 484 px for the Ledger and the Forecast, and 532 px for Settings, so that it ends
-   between Claude's accounts and Codex's. Round the tile by 12 px, give it a 1 px edge, and leave 20
+5. The READMEs show Claude in the Ledger and Forecast, **Quota used** in Usage, and the
+   accounts in Settings. The screenshot script uses `LAB_SCENE=readme`. Put the card on a tile
+   of the page's colour, 540 CSS px wide, 20 px from the top and sides, or in the middle when it
+   is shorter. The heights in `CARDS` in `scripts/dev/readme-pictures.ts` allow for different
+   line breaks in the two languages. End between rows when a card is too tall to fit in full.
+   Round the tile by 12 px, give it a 1 px edge, and leave 20
    clear px under it. Save `ledger`, `usage`, `forecast`
    and `settings` as `docs/images/readme/<name>-dark.png` and `-light.png` (or under
    `docs/images/zh-TW/readme/`).
 6. For `projects.png`, open Usage on Claude at 1100 CSS px, pick the Weekly Fable card and shoot only
-   the Projects and sessions card below it.
+   the **Quota used** card below it.
 
 `readme/band-*.png`, `readme/buttons-*.png`, `desktop.png` and `fable.png` show the band, drawn as in
 [Desktop preview](#desktop-preview). `readme/codex-*.png` is the end of a real Codex 0.179.0 screen:

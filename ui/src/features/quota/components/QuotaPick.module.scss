@@ -7,7 +7,7 @@
 
 .panel {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   grid-template-areas:
     'summary choices'
     'references references';
@@ -24,10 +24,10 @@
   min-width: 0;
 }
 
-// Until a model is chosen the words only name the list, so they stand beside it.
-.panel[data-idle] > .summary {
-  align-self: center;
-  justify-self: end;
+.panel[data-idle] {
+  display: block;
+
+  .choices { justify-content: flex-start; }
 }
 
 .head {
@@ -89,7 +89,7 @@
 
 .select {
   max-width: 100%;
-  height: 36px;
+  height: 44px;
   padding: 0 32px 0 12px;
   border: 1px solid var(--border-color);
   border-radius: 10px;
@@ -154,6 +154,7 @@
 .refName {
   font-weight: 600;
   color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 
 .refCode {
@@ -166,6 +167,8 @@
 
 .copy,
 .settingsLink {
+  min-width: 44px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   background: none;
@@ -193,8 +196,7 @@
   text-align: left;
 }
 
-// The Ledger is the container (QuotaLedger.module.scss).
-@container ledger (max-width: 560px) {
+@container (max-width: 560px) {
   .panel {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
@@ -204,23 +206,18 @@
     row-gap: 10px;
   }
 
-  .panel[data-idle] > .summary {
-    justify-self: start;
-  }
-
   .choices {
     justify-content: stretch;
+    min-width: 0;
 
     .select {
       flex: 1 1 100%;
+      min-width: 0;
     }
   }
 }
 
 @include finger {
-  .select {
-    height: 44px;
-  }
   .settingsLink {
     @include reach;
 
@@ -230,4 +227,8 @@
       transform: translateX(-50%);
     }
   }
+}
+
+:global([data-theme='dark']) .select {
+  color-scheme: dark;
 }

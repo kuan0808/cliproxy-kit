@@ -107,3 +107,92 @@
     display: none;
   }
 }
+
+// The segment rail is 36px high. Each button still gets the full 44px row.
+.tabs {
+  position: relative;
+  display: inline-flex;
+  gap: 2px;
+  min-width: 0;
+  padding-inline: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px 0;
+    border: 1px solid var(--border-color);
+    border-radius: 999px;
+    background: var(--bg-tertiary);
+    pointer-events: none;
+  }
+
+  button {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 6px;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    background: transparent;
+    white-space: nowrap;
+    cursor: pointer;
+    isolation: isolate;
+
+    &::before {
+      content: '';
+      position: absolute;
+      inset: 8px 0;
+      z-index: -1;
+      border-radius: inherit;
+    }
+
+    span {
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &[aria-pressed='true'] {
+      color: var(--text-primary);
+      font-weight: 650;
+
+      &::before {
+        background: var(--floating-surface, var(--bg-primary));
+        border: 1px solid var(--border-hover);
+      }
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      &:hover { color: var(--text-primary); }
+    }
+
+    &:focus-visible {
+      outline-offset: -5px;
+    }
+  }
+}
+
+@media (max-width: 460px) {
+  .tabs button {
+    padding-inline: 9px;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 370px) {
+  .tabs button {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+}

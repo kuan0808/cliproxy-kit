@@ -144,7 +144,7 @@ $selected: color-mix(in srgb, var(--text-primary) 72%, transparent);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
+  min-height: 30px;
   max-width: 100%;
   padding: 0 11px;
   border: 1px solid var(--border-color);
@@ -347,8 +347,7 @@ button.lensCard {
   border-radius: 50%;
 }
 
-// A few days spread out at a bar's width rather than stretch into blocks; the axis does the same,
-// so each label stays under its bar.
+// Each date has an equal slot in both the plot and its axis.
 .chart {
   display: flex;
   align-items: flex-end;
@@ -502,21 +501,29 @@ button.lensCard {
 }
 
 // A session in a day's card: opens it in the table below.
+.barEntry {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  vertical-align: middle;
+  gap: 5px;
+  margin-inline-end: 12px;
+}
+
 .barCardLink {
-  display: inline-block;
+  min-width: 44px;
+  min-height: 44px;
   max-width: min(18em, 100%);
   padding: 0;
   border: none;
   background: none;
   color: inherit;
   font: inherit;
+  text-align: start;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 2px;
-  vertical-align: bottom;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   cursor: pointer;
 
   &:hover {
@@ -795,7 +802,7 @@ button.lensCard {
   column-gap: 20px;
 
   &[data-layout='quota'] {
-    grid-template-columns: minmax(0, 1fr) clamp(150px, 26%, 240px) 96px;
+    grid-template-columns: minmax(0, 1fr) 44% 96px;
   }
 
   &[data-layout='tokens'] {
@@ -824,7 +831,7 @@ button.lensCard {
   font-variant-numeric: tabular-nums;
 }
 
-.projectGroup {
+.projectGroup:not(:last-child) {
   border-bottom: 1px solid var(--border-color);
 }
 
@@ -1363,6 +1370,7 @@ button.lensCard {
   }
 
   .lens {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 104px), 1fr));
     gap: 6px;
   }
 
@@ -1379,12 +1387,50 @@ button.lensCard {
     }
   }
 
+  // The clock shares the numeric column. Let the project take the rest of the row.
+  .row:is([data-layout='quota'], [data-layout='quotaAll']) {
+    padding-inline: 0;
+    column-gap: 8px;
+
+    .name,
+    .sessionName,
+    .specialName {
+      grid-row: 1 / 3;
+      align-self: center;
+    }
+
+    .rowButton { gap: 5px; }
+    // A value such as <0.1% can be wider than a whole percentage.
+    .share {
+      grid-template-columns: minmax(0, 1fr) minmax(42px, max-content);
+      gap: 5px;
+    }
+
+    .lastUse {
+      grid-column: 2 / -1;
+      align-self: start;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+
+    [role='columnheader']:nth-child(2):not(.num) { text-align: end; }
+
+    [role='columnheader'].lastUse {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+  }
+
   .row[data-layout='quota'] {
-    grid-template-columns: minmax(0, 1fr) 102px;
+    grid-template-columns: minmax(0, 1fr) min(33%, 102px);
   }
 
   .row[data-layout='quotaAll'] {
-    grid-template-columns: minmax(0, 1fr) repeat(var(--providers, 2), 62px);
+    grid-template-columns: minmax(0, 1fr) repeat(var(--providers, 2), 49px);
+    [role='columnheader'].num { word-break: keep-all; }
     column-gap: 6px;
 
     [role='columnheader'],
@@ -1392,10 +1438,6 @@ button.lensCard {
     .summaryPart {
       white-space: normal;
       overflow-wrap: anywhere;
-    }
-
-    .rowButton {
-      gap: 5px;
     }
   }
 
@@ -1603,6 +1645,8 @@ button.lensCard {
 }
 
 .sessionLink {
+  min-width: 44px;
+  min-height: 44px;
   color: var(--text-primary);
   background: none;
   border: 0;
@@ -1619,7 +1663,7 @@ button.lensCard {
 .scopePicker {
   min-width: 0;
   max-width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 10px;
   border: 1px solid var(--border-color);
   border-radius: 8px;
@@ -1630,9 +1674,206 @@ button.lensCard {
   text-overflow: ellipsis;
 }
 
-// A bar keeps its share of the chart on a phone, where every other button is at least 44 px wide.
-@include mobile {
-  .chartDay {
-    min-width: 0;
+// Long series pan independently. Keep the selected day's card in the viewport.
+.chartStrip {
+  overflow-x: auto;
+  padding-block: 7px;
+  margin-block: -7px;
+  scrollbar-width: thin;
+
+  .chart, .chartAxis {
+    gap: 2px;
+    min-width: min-content;
+  }
+  .chartDay, .chartAxis span { min-width: 44px; }
+  .chartDay:focus-visible { outline-offset: -2px; }
+}
+
+// Keep the small controls visually separate while giving their hit areas room.
+.usage .viewBar .scopeChip,
+.usage .segmented button {
+  @include reach;
+  min-width: 44px;
+  min-height: 30px;
+}
+
+.segmented { flex-wrap: wrap; row-gap: 16px; }
+
+.lensUsed {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 5px;
+}
+
+.lensSegments { margin-top: auto; }
+
+.projectRow,
+.sessionRow {
+  min-height: 44px;
+  padding-block: 6px;
+}
+
+// Let the longest project borrow space from the share column on wide screens.
+// Keep one scale across rows, including expanded sessions. Preserve the usual
+// 44% share when names fit. The outside tracks include the rows' 6px padding.
+@supports (grid-template-columns: subgrid) {
+  @container usage (min-width: 901px) {
+    .table:has(> .head[data-layout='quota']) {
+      --share-width: calc((100% - 12px) * 0.44);
+      --last-width: 102px;
+      display: grid;
+      column-gap: 20px;
+      grid-template-columns:
+        minmax(calc(100% - var(--share-width) - var(--last-width) - 40px), max-content)
+        minmax(240px, 1fr) var(--last-width);
+
+      .projectGroup,
+      .row {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+      }
+
+      .projectGroup > :not(.row) {
+        grid-column: 1 / -1;
+      }
+
+      .sessionName {
+        contain: inline-size;
+      }
+    }
+  }
+}
+
+@container usage (min-width: 581px) {
+  .tableBlock { padding-top: 8px; gap: 6px; }
+  .tableBar { gap: 8px 12px; }
+  .chart { height: 88px; }
+
+  .chartDay,
+  .chartAxis span {
+    max-width: none;
+  }
+
+  .chartDay > span {
+    width: 60%;
+    margin-inline: auto;
+  }
+}
+
+.tableTitle button { font: inherit; color: inherit; }
+.detailSource { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+@container usage (max-width: 580px) {
+  .scopeChip { padding-inline: 9px; }
+  .tableBlock { padding: 9px 12px 4px; }
+  .tableTitle span { margin-left: 5px; }
+  .tableBar { gap: 5px 12px; }
+  .projectText { align-items: start; gap: 3px; }
+  .projectSummary { font-size: 12px; }
+  .sessionRow { padding-block: 1px; }
+  .sessionRow .sessionTitle { white-space: normal; overflow-wrap: anywhere; }
+  .report .method { font-size: 13px; }
+  .lensCard { padding-inline: 8px; }
+  .lensUsed { gap: 2px 4px; }
+  .lensName { color: var(--text-primary); }
+}
+
+@container usage (max-width: 580px) {
+  .sessionRow .sessionName { padding-left: 44px; }
+  .sessionRow .sessionName.inner { padding-left: 56px; }
+  .sessionRow { scroll-margin-top: 85px; }
+  .summaryPart { flex-wrap: wrap; white-space: normal; }
+  .chart { height: 96px; }
+}
+
+.sessionOrigin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+@container usage (max-width: 580px) {
+  .sessionRow .rowButton:has(.sessionOrigin) {
+    padding-block: 5px;
+    gap: 4px;
+  }
+  .sessionOrigin { margin-left: 0; }
+}
+
+// A single swipeable list keeps the window cards in view even with many accounts.
+.viewBar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-block: 7px;
+  margin-block: -7px;
+  gap: 8px;
+  scrollbar-width: thin;
+
+  .scopes, .scopeGroup {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .scopeChip {
+    flex: none;
+    &:focus-visible { outline-offset: -3px; }
+    max-width: min(75cqw, 360px);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@container usage (max-width: 580px) {
+  .tableControls {
+    gap: 12px 4px;
+    padding-block: 5px;
+    justify-content: space-between;
+    width: 100%;
+
+    .segmented button {
+      padding-inline: 6px;
+      font-size: 12.5px;
+    }
+
+    .segmented:only-child { margin-left: auto; }
+  }
+}
+
+@container usage (max-width: 326px) {
+  .lens { grid-template-columns: repeat(auto-fit, minmax(82px, 1fr)); gap: 6px; }
+  .lensName { overflow-wrap: anywhere; }
+  .lensCard { padding-inline: 6px; }
+  .lensFigure strong { font-size: 17px; }
+  .lensUsed { column-gap: 3px; }
+
+  // The source can use the space below the bar. The time keeps its own column.
+  .projectRow[data-layout='quota']:lang(zh) {
+    grid-template-columns: minmax(0, 1fr) 20px 62px;
+    column-gap: 4px;
+
+    .name {
+      grid-area: 1 / 1 / 3 / -1;
+      align-self: start;
+    }
+
+    .share, .noSuccess {
+      grid-area: 1 / 2 / 2 / -1;
+      align-self: start;
+    }
+
+    .lastUse { grid-area: 2 / 3; }
+    .rowButton { align-items: flex-start; padding-top: 1px; }
+    .chevron { margin-top: 3px; }
+    .dot { margin-top: 6px; }
+    .projectName { margin-inline-end: 94px; }
+    .projectSummary { margin-inline-end: 62px; }
+  }
+
+  .tableControls .segmented button { padding-inline: 5px; }
+  .row[data-layout='quota'] .share {
+    grid-template-columns: minmax(0, 1fr) minmax(36px, max-content);
   }
 }

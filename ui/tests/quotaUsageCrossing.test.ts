@@ -257,13 +257,14 @@ describe('sessions across providers', () => {
   test('by provider stays the default view, the switch offered where more than one provider is known', async () => {
     const host = render({ view: undefined });
     expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();
-    const views = [...host.querySelectorAll('[aria-label="What Usage shows"] button')];
-    expect(views.map(text)).toEqual(['By provider', 'Across providers']);
+    const toggle = host.querySelector('.viewBar > button');
+    expect(text(toggle)).toBe('Across providers');
+    expect(toggle?.getAttribute('aria-pressed')).toBe('false');
     const single = normalizeQuotaPilotUsage({ ...raw, providers: raw.providers.slice(0, 1) })!;
     const one = render({
       state: { status: 'ready', usage: single, failure: null, latest: single },
     });
-    expect(one.querySelector('[aria-label="What Usage shows"]')).toBeNull();
+    expect(one.querySelector('.viewBar > button')).toBeNull();
 
     const picked: string[] = [];
     const view = await mount(
@@ -358,7 +359,7 @@ describe('sessions across providers', () => {
     const host = render({
       state: { status: 'ready', usage: single, failure: null, latest: single },
     });
-    expect(host.querySelector('[aria-label="What Usage shows"]')).toBeNull();
+    expect(host.querySelector('.viewBar > button')).toBeNull();
     expect(host.querySelector('[aria-label="Whose usage"]')).not.toBeNull();
     expect(host.querySelector('[data-session="s-cross"] ol')).toBeNull();
     expect(text(host)).not.toContain('Sessions across providers');
@@ -378,7 +379,7 @@ describe('sessions across providers', () => {
     })!;
     const host = render({ state: { status: 'loading', latest: claude } });
     expect(text(host)).not.toContain('No session crossed providers');
-    expect(host.querySelector('[aria-label="What Usage shows"]')).not.toBeNull();
+    expect(host.querySelector('.viewBar > button')).not.toBeNull();
     expect(host.querySelector('[aria-busy]')).not.toBeNull();
   });
 });
@@ -392,7 +393,7 @@ describe('the Usage page across providers', () => {
     window.localStorage.clear();
   });
 
-  test('a saved Across providers view reads the scope again once the report knows one provider', async () => {
+  test('a saved Across providers view reuses the All report with only one provider', async () => {
     window.localStorage.setItem('quota-pilot.uiState', JSON.stringify({ usageView: 'crossing' }));
     submitKey('k1');
     globalThis.fetch = (async (url: string) => {
@@ -413,11 +414,12 @@ describe('the Usage page across providers', () => {
       })
     );
     for (let i = 0; i < 5 && asked.length < 2; i++) await page.run(() => {});
-    // The first read is every provider's week; with one provider known, the page asks for its
-    // first scope, Claude's two accounts, and offers the chips to pick another.
-    expect(asked.map((q) => q.get('account'))).toEqual(['all', 'provider:claude']);
-    expect(page.host.querySelector('[aria-label="Whose usage"]')).not.toBeNull();
-    expect(page.host.querySelector('[aria-label="What Usage shows"]')).toBeNull();
-    page.unmount();
+    try {
+      expect(asked.map((q) => q.get('account'))).toEqual(['all']);
+      expect(page.host.querySelector('[aria-label="Whose usage"]')).not.toBeNull();
+      expect(page.host.querySelector('.viewBar > button')).toBeNull();
+    } finally {
+      page.unmount();
+    }
   });
 });

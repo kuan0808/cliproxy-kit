@@ -39,7 +39,6 @@ function ledger(credentials: unknown[], showEmails = false) {
       search=""
       resolvedTheme="light"
       showEmails={showEmails}
-      onShowEmailsChange={() => {}}
       now={NOW_MS}
     />
   );
@@ -114,9 +113,7 @@ test('with a model preview open, a second sign-in still names the counted one by
       search=""
       resolvedTheme="light"
       showEmails={false}
-      onShowEmailsChange={() => {}}
       now={NOW_MS}
-      choice="claude|claude-fable-5-2"
       pick={{ status: 'live', pick, failure: null }}
     />
   );
@@ -126,7 +123,7 @@ test('with a model preview open, a second sign-in still names the counted one by
   expect(markup).not.toContain('Same account as b•••');
 });
 
-test('a shared reading counts once, with unread seats outside the mean', () => {
+test('a shared reading counts once and unread accounts stay named', () => {
   const seat = (id: string, scope: string, remaining?: number) => ({
     id,
     label: id,
@@ -135,15 +132,15 @@ test('a shared reading counts once, with unread seats outside the mean', () => {
   });
   const rows = [seat('A', 'one', 0), seat('B', 'one', 0), seat('C', 'two', 0.5), seat('D', 'three')];
   const page = ledger([...rows, { ...rows[2], id: 'E', same_as: 'C' }]);
-  expect(page).toContain('75%');
-  expect(page).toContain('2 of 3 read');
+  expect(page).toContain('<strong>50%</strong><span class="capacity">/ 300%</span>');
+  expect(page).toContain('Not read yet: D');
   expect(page).not.toContain('250%');
-  expect(ledger([rows[0], { ...rows[2], plan: 'Team' }])).toContain('Different plans');
+  expect(ledger([rows[0], { ...rows[2], plan: 'Team' }])).toContain('/ 200%');
 });
 
 withDom();
 
-test('Ledger to activity to Forecast keeps the selected limit and returns without storing identity', async () => {
+test('Ledger to activity keeps the selected limit and returns without storing identity', async () => {
   const original = globalThis.fetch;
   localStorage.clear();
   submitKey('fixture');
@@ -193,12 +190,9 @@ test('Ledger to activity to Forecast keeps the selected limit and returns withou
     expect(page.host.textContent).toContain('7 attempts · 1 failed · 6 replies');
     expect(page.host.textContent).toContain('10/4');
     await click('30 days');
-    await click('Forecast · Codex · 30-day');
-    expect(page.host.textContent).toContain('38% left');
-    expect(page.host.textContent).toContain('No history for this limit');
-    expect(page.host.textContent).not.toContain('Weekly quota left');
-    await click('Back to Usage');
-    expect(page.host.querySelector('button[aria-pressed=true].lensCard')?.textContent).toContain('62%');
+    expect(page.host.textContent).not.toContain('Forecast · Codex');
+    const lens = page.host.querySelector('button[aria-pressed=true].lensCard');
+    expect(lens?.querySelector('.lensUsed')?.textContent).toBe('Used 62%');
     expect([...page.host.querySelectorAll('button[aria-pressed=true]')].some(
       (b) => b.textContent === '30 days'
     )).toBe(true);
@@ -247,13 +241,13 @@ test('Refresh keeps the keyboard focus while it reads, and reads once', async ()
   }
 });
 
-test('the figures at the top leave out accounts that are not in use, and count every session', async () => {
+test('the Ledger counts all sessions once, even for blocked or paused accounts', async () => {
   const original = globalThis.fetch;
   localStorage.clear();
   submitKey('fixture');
   const [first, second] = rawSnapshot.providers.claude.credentials;
   const rest = { until: '2099-01-01T00:00:00Z', moments: 2 };
-  const all = ['3 sessions active', '1 account unavailable', '1 account resting'];
+  const all = ['1 account unavailable', '1 account resting'];
   const top = async (a: string, b: string) => {
     const credentials = [
       { ...first, use: a },
@@ -267,14 +261,15 @@ test('the figures at the top leave out accounts that are not in use, and count e
     const page = await mount(<App />);
     const said = page.host.querySelector('header')!.textContent!;
     page.unmount();
+    expect(said.match(/3 sessions/g)).toHaveLength(1);
     return all.filter((words) => said.includes(words));
   };
   try {
     expect(await top('on', 'on')).toEqual(all);
     expect(await top('lent', 'filling')).toEqual(all);
-    expect(await top('off', 'on')).toEqual([all[0], all[2]]);
-    expect(await top('on', 'new')).toEqual([all[0], all[1]]);
-    expect(await top('off', 'off')).toEqual([all[0]]);
+    expect(await top('off', 'on')).toEqual([all[1]]);
+    expect(await top('on', 'new')).toEqual([all[0]]);
+    expect(await top('off', 'off')).toEqual([]);
   } finally {
     globalThis.fetch = original;
   }
@@ -579,13 +574,13 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
   };
 }
 
-test("a Forecast card's Usage link for a one-account provider opens with that account selected", async () => {
+test("a Ledger meter opens Usage with that account selected", async () => {
   const original = globalThis.fetch;
   const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
   try {
-    await click((b) => b.id === 'view-forecast', 'the Forecast tab');
+    await click((b) => b.id === 'view-ledger', 'the Ledger tab');
     await click(
-      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · Codex · '),
+      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · c••• · '),
       "the Codex card's Usage link"
     );
     expect(lastAccount()).toBe(carol.id);
@@ -603,8 +598,8 @@ test("under All providers, a one-account provider's window card selects that acc
   const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
   try {
     await click((b) => b.id === 'view-usage', 'the Usage tab');
-    await click((b) => b.textContent === 'All providers', 'the All providers chip');
-    expect(pressedScopes()).toEqual(['All providers']);
+    await click((b) => /^All\s*\(\d+\)$/.test(b.textContent ?? ''), 'the All filter');
+    expect(pressedScopes()).toEqual([]);
     await click(
       (b) => b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex '),
       'the Codex window card'
@@ -622,18 +617,18 @@ test("a provider total that holds a removed account's usage stays selectable", a
   const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount({ removed: true });
   try {
     await click((b) => b.id === 'view-usage', 'the Usage tab');
-    await click((b) => b.textContent === 'All providers', 'the All providers chip');
+    await click((b) => /^All\s*\(\d+\)$/.test(b.textContent ?? ''), 'the All filter');
     await click(
       (b) => b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex '),
       'the Codex window card'
     );
     expect(lastAccount()).toBe('provider:codex');
-    expect(pressedScopes()).toEqual(['Codex Total']);
+    expect(pressedScopes()).toEqual(['Total']);
     await click((b) => b.textContent === carol.label, "carol's chip");
     expect(pressedScopes()).toEqual([carol.label]);
-    await click((b) => b.textContent === 'Codex Total', 'the Codex Total chip');
+    await click((b) => b.matches('.scopeChip') && b.textContent === 'Total', 'the Codex total chip');
     expect(lastAccount()).toBe('provider:codex');
-    expect(pressedScopes()).toEqual(['Codex Total']);
+    expect(pressedScopes()).toEqual(['Total']);
   } finally {
     page.unmount();
     globalThis.fetch = original;
@@ -644,9 +639,9 @@ test("one account signed in twice opens Usage on that account's chip", async () 
   const original = globalThis.fetch;
   const { page, click, lastAccount, pressedScopes } = await mountOneCodexAccount({ twin: true });
   try {
-    await click((b) => b.id === 'view-forecast', 'the Forecast tab');
+    await click((b) => b.id === 'view-ledger', 'the Ledger tab');
     await click(
-      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · Claude · '),
+      (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · a••• · '),
       "the Claude card's Usage link"
     );
     expect(lastAccount()).toBe(alice.id);

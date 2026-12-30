@@ -17,6 +17,8 @@ import type {
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
 import { planLabel } from './usageFormat';
+import { displayQueue, serving, worldOf, type Policy } from './accountChoice';
+import { orderOf } from './settingsDraft';
 
 export const LEDGER_WEEKLY_KIND = '7d';
 
@@ -41,7 +43,7 @@ export interface LedgerWindow {
   reading?: QuotaPilotWindow['reading'];
   observedAtMs: number | null;
   kind: string;
-  /** Remaining percent, rounded, 0..100. */
+  /** Remaining percent, unrounded, 0..100. */
   remaining: number;
   resetAtMs: number | null;
   stale: boolean;
@@ -67,6 +69,8 @@ export interface LedgerRow {
   serving: boolean;
   next: boolean;
   unavailable: boolean;
+  /** The account-wide limit whose reset ends the block, if known. */
+  returnsOn?: string;
   /** How the choice of accounts sees it, and when that ends by itself. */
   use: QuotaPilotUse;
   useUntilMs: number | null;
@@ -105,11 +109,14 @@ export interface LedgerGroup {
 }
 
 export interface LedgerPool {
+  /** Points left after removing balances that expire while their account is blocked. */
+  left: number;
   /**
    * Distinct readings of this limit, with unknowns kept out of the mean. `off` is an account that is
    * not in use: it has no figure here, read or not, and counts in none below.
    */
-  segments: { label: string; used: number | null; off?: true }[];
+  segments: { label: string; used: number | null; off?: true; blocked?: true }[];
+  stop?: WindowStop;
   comparable: boolean;
   stale: boolean;
   /** Percent used, added over the accounts in use that were read. */
@@ -149,13 +156,21 @@ export function maskEmail(email: string): string {
   return first ? `${first}•••` : '•••';
 }
 
-const toPercent = (fraction: number) => Math.min(100, Math.max(0, Math.round(fraction * 100)));
+const toPercent = (fraction: number) => Math.min(100, Math.max(0, fraction * 100));
 
 const kindRank = (kind: string) => (kind === '5h' ? 0 : kind === LEDGER_WEEKLY_KIND ? 1 : 2);
 
 /** Match the snapshot order even when the first account lacks a window. */
 export function compareKinds(a: string, b: string): number {
   return kindRank(a) - kindRank(b) || (a < b ? -1 : a > b ? 1 : 0);
+}
+
+/** Keep report-only accounts after the visible Ledger rows, preserving their relative order. */
+export function inLedgerOrder<T extends { id: string }>(items: T[], group?: LedgerGroup): T[] {
+  if (!group) return items;
+  const rank = new Map(group.rows.map((row, i) => [row.key, i]));
+  const position = (item: T) => rank.get(item.id) ?? group.rows.length;
+  return [...items].sort((a, b) => position(a) - position(b));
 }
 
 export const compareProviders = (a: string, b: string) =>
@@ -202,8 +217,27 @@ export function usedOfShown({ choice, rows, accounts }: LedgerGroup) {
   return { used: shown.filter(inUse).length, total: shown.length };
 }
 
-const segment = (row: LedgerRow, used: number | null): LedgerPool['segments'][number] =>
-  inUse(row) ? { label: row.label, used } : { label: row.label, used: null, off: true };
+type Reading = Pick<LedgerWindow, 'kind' | 'remaining' | 'resetAtMs' | 'stale'>;
+export type WindowStop = Pick<Reading, 'kind' | 'resetAtMs'>;
+
+/** A family can have quota left while an account-wide limit prevents using it. */
+export function windowStop(windows: Reading[], kind: string, now: number): WindowStop | null {
+  const family = kind.startsWith('7d_') || kind.includes('@');
+  let stop: Reading | null = null;
+  for (const w of windows) {
+    if (w.remaining > 0 || w.stale || (w.resetAtMs !== null && w.resetAtMs <= now)) continue;
+    if (w.kind !== kind && !(family && (w.kind === '7d' || w.kind === '5h'))) continue;
+    if (!stop || (w.resetAtMs ?? Infinity) > (stop.resetAtMs ?? Infinity)) stop = w;
+  }
+  return stop && { kind: stop.kind, resetAtMs: stop.resetAtMs };
+}
+
+/** A known reset at or before the end of a block forfeits this balance, without spending it. */
+export function expiresDuringBlock(window: Reading, stop: WindowStop | null | undefined) {
+  return !!stop && stop.kind !== window.kind && window.remaining > 0 &&
+    !window.stale && window.resetAtMs !== null && stop.resetAtMs !== null &&
+    window.resetAtMs <= stop.resetAtMs;
+}
 
 /**
  * One window kind across a provider's accounts: what those read used, out of every account that has
@@ -211,7 +245,7 @@ const segment = (row: LedgerRow, used: number | null): LedgerPool['segments'][nu
  * one that is not in use keeps an empty segment and counts in nothing. While the choice leaves an
  * account out, one disabled on the proxy is in no figure, as in the plugin's count.
  */
-const poolOf = (all: LedgerRow[], kind: string, limited: boolean): LedgerPool | null => {
+const poolOf = (all: LedgerRow[], kind: string, limited: boolean, now: number): LedgerPool | null => {
   const rows = accountRows(limited ? all.filter(enabled) : all);
   // The opaque scope is reused across durations. Deduplicate within one provider and kind.
   const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
@@ -233,11 +267,27 @@ const poolOf = (all: LedgerRow[], kind: string, limited: boolean): LedgerPool | 
   const readings = [...distinct.values()].filter(({ row }) => inUse(row));
   const awaited = unread.filter(inUse);
   const plans = new Set(readings.map(({ row }) => row.plan));
+  const byRow = new Map([...distinct.values()].map(({ row, window }) => [row, window]));
+  const missing = new Set(unread);
+  const stops = readings.map(({ row }) => windowStop(row.windows, kind, now));
+  // A total is unavailable only if every applicable account is blocked. The first reset wins.
+  const stop = !awaited.length && stops.length && stops.every((s) => s !== null)
+    ? stops.reduce((a, b) => (a.resetAtMs ?? Infinity) <= (b.resetAtMs ?? Infinity) ? a : b)
+    : null;
   return {
-    segments: [
-      ...[...distinct.values()].map(({ row, window }) => segment(row, 100 - window.remaining)),
-      ...unread.map((row) => segment(row, null)),
-    ],
+    ...(stop && { stop }),
+    left: readings.reduce(
+      (sum, { window }, i) => sum + (expiresDuringBlock(window, stops[i]) ? 0 : window.remaining),
+      0
+    ),
+    segments: rows.flatMap<LedgerPool['segments'][number]>((row) => {
+      const entry = byRow.get(row);
+      if (!entry && !missing.has(row)) return [];
+      const label = row.label;
+      if (!inUse(row)) return [{ label, used: null, off: true }];
+      const blocked = entry && entry.remaining > 0 && windowStop(row.windows, kind, now);
+      return [{ label, used: entry ? 100 - entry.remaining : null, ...(blocked && { blocked: true }) }];
+    }),
     comparable: readings.length < 2 || (plans.size === 1 && !plans.has('')),
     stale: readings.some(({ window }) => window.stale),
     used: readings.reduce((sum, { window }) => sum + 100 - window.remaining, 0),
@@ -265,7 +315,8 @@ function buildGroup(
   rows: LedgerRow[],
   accounts: number,
   choice: QuotaPilotChoice | null,
-  fallbacks: QuotaPilotFallback[]
+  fallbacks: QuotaPilotFallback[],
+  now: number
 ): LedgerGroup {
   return {
     provider,
@@ -276,7 +327,7 @@ function buildGroup(
     pools: Object.fromEntries(
       [...new Set(rows.flatMap((row) => row.windows.map((window) => window.kind)))].map((kind) => [
         kind,
-        poolOf(rows, kind, choice?.limited ?? false),
+        poolOf(rows, kind, choice?.limited ?? false, now),
       ])
     ),
     noLimit: noLimitOf(rows),
@@ -299,14 +350,29 @@ export function buildLedger(
   snapshot: QuotaPilotSnapshot,
   tab: QuotaTabId,
   search: string,
-  nowMs: number
+  nowMs: number,
+  policy?: Policy | null
 ): Ledger {
   const query = search.trim().toLowerCase();
+  // Reuse Settings' verdict, including the last of simultaneous stops and duplicate sign-ins.
+  const world = worldOf(snapshot, policy ?? null);
   const groups = Object.keys(snapshot.providers)
     .filter((provider) => tab === 'all' || provider === tab)
     .sort(compareProviders)
     .map((provider) => {
       const view = snapshot.providers[provider];
+      const stops = new Map(
+        world.accounts.filter((a) => a.provider === provider).map((a) => [a.id, a.cannot])
+      );
+      const returnsOn = (cred: QuotaPilotCredential) => {
+        if (!cred.unavailable || !inUse(cred) || cred.readFailure || cred.rest) return;
+        if (cred.reason !== 'weekly quota used up' && cred.reason !== '5-hour quota used up') return;
+        const stop = stops.get(cred.id);
+        if (!stop?.until || stop.until <= nowMs) return;
+        const limits = cred.windows.filter((w) => w.kind === '5h' || w.kind === '7d');
+        if (limits.some((w) => w.stale || w.confirming)) return;
+        return limits.find((w) => w.remaining === 0 && w.resetAtMs === stop.until)?.kind;
+      };
       // "Next" is a routing fact, so it is decided before the search narrows the rows.
       const nextId = view.credentials.find(
         (cred) => inUse(cred) && cred.tier === 1 && !cred.unavailable
@@ -336,6 +402,7 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
+          returnsOn: returnsOn(cred),
           use: cred.use,
           useUntilMs: cred.useUntilMs,
           extraUsage: cred.extraUsage,
@@ -364,8 +431,15 @@ export function buildLedger(
           resting: cred.rest && cred.rest.untilMs > nowMs ? cred.rest : null,
           readFailure: cred.readFailure ? { why: cred.readFailure, status: cred.readStatus } : null,
         }));
+      if (policy && (provider === 'claude' || provider === 'codex')) {
+        const state = serving(world, policy, provider, nowMs);
+        const order = [...displayQueue(state, orderOf(policy, provider).by), ...state.rest];
+        const place = new Map(order.map((account, i) => [account.id, i]));
+        const rank = (row: LedgerRow) => place.get(accountOf(row)) ?? Infinity;
+        rows.sort((a, b) => rank(a) - rank(b));
+      }
       const accounts = view.credentials.filter((cred) => !byId.has(cred.sameAs)).length;
-      return buildGroup(provider, view.health, rows, accounts, view.choice, view.fallbacks);
+      return buildGroup(provider, view.health, rows, accounts, view.choice, view.fallbacks, nowMs);
     })
     .filter((group) => group.rows.length > 0);
 

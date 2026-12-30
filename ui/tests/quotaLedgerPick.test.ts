@@ -67,9 +67,7 @@ const ledger = (pick: LedgerPick, props: Partial<QuotaLedgerViewProps> = {}) =>
       resolvedTheme: 'light',
       snapshot: { status: 'live', snapshot, failure: null },
       showEmails: false,
-      onShowEmailsChange: () => {},
       now: NOW_MS,
-      choice: 'claude|claude-fable-5-2',
       pick: { status: 'live', pick, failure: null },
       ...props,
     })
@@ -446,7 +444,7 @@ describe('the chosen model preflight', () => {
     };
     const observed = { gemini };
     const live = { status: 'live' as const, snapshot: { ...snapshot, observed }, failure: null };
-    expect(ledger(pick, { snapshot: live })).toContain('name="pick-model"');
+    expect(ledger(pick, { snapshot: live })).not.toContain('name="pick-model"');
     const tabbed = ledger(pick, { snapshot: live, tab: 'gemini' });
     expect(tabbed).not.toContain('name="pick-model"');
     expect(tabbed).toContain('aria-label="Gemini API" data-observed="true"');
@@ -954,43 +952,10 @@ describe('the account order in words', () => {
   });
 });
 
-describe('the Ledger around the pick', () => {
-  test('keeps the plugin settings link and adds no other', () => {
-    const html = ledger(buildLedgerPick(view));
-    expect(text(html)).toContain('Plugin settings');
-    expect(html).not.toMatch(/href="[^"]*settings/i);
-  });
-
-  test('a Claude-to-Claude rule notes model-level cooling from the host setting alone', () => {
-    const rule = (provider: string) => ({
-      ...snapshot,
-      config: {
-        ...snapshot.config,
-        fallbackMap: {
-          'claude:claude-fable-5-2': [
-            { provider, model: 'claude-opus-5-5', mode: 'auto', stop: '', offer: '', after: 0 },
-          ],
-        },
-      },
-    });
-    const words = (cooling: boolean | 'unknown' | null, provider = 'claude') =>
-      text(
-        ledger(buildLedgerPick(view), {
-          snapshot: { status: 'live', snapshot: rule(provider), failure: null },
-          cooling,
-        })
-      );
-    const off = 'One refusal puts the whole account on proxy cooldown · model-level-cooling off';
-    const unchecked =
-      'One refusal may put the whole account on proxy cooldown · model-level-cooling unchecked';
-    expect(words(false)).toContain(off);
-    expect(words('unknown')).toContain(unchecked);
-    expect(words(false)).not.toContain(unchecked);
-    for (const quiet of [words(true), words(null), words(false, 'codex')]) {
-      expect(quiet).toContain('Opus 5.5');
-      expect(quiet).not.toContain('model-level-cooling');
-    }
-  });
+test('a model ranking has no second settings link or copy of the replacement order', () => {
+  const html = ledger(buildLedgerPick(view));
+  expect(text(html)).not.toContain('Plugin settings');
+  expect(html).not.toContain('When any Claude model is used up');
 });
 
 describe('reading the pick changes nothing', () => {

@@ -1,3 +1,5 @@
+@use '../../../styles/mixins' as *;
+
 /* ============================================================
  * Forecast view: a card per provider with its pooled quota left,
  * the pace's burn and when it runs out, a chart of the past and
@@ -12,8 +14,8 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 
 .forecast {
   // The providers' own colours, as the Usage view draws them, and the marks of resets in place.
-  --usage-claude: #d97757;
-  --usage-codex: #10a37f;
+  --usage-claude: #bf5939;
+  --usage-codex: #087f65;
   --usage-rest: color-mix(in srgb, var(--text-secondary) 55%, transparent);
   --forecast-reset: #3fa77a;
   --forecast-limit: #c99a2e;
@@ -26,6 +28,8 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
 :global([data-theme='dark']) .forecast {
+  --usage-claude: #ee8765;
+  --usage-codex: #37c79c;
   --forecast-reset: #52bd8d;
   --forecast-limit: #e2b650;
 }
@@ -147,6 +151,15 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
   gap: 10px 24px;
   margin: 14px 0 6px;
 }
+
+.balance {
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+  text-align: start;
+}
+
+.big[data-blocked] .bigValue { color: var(--text-secondary); }
 
 .caption {
   font-size: 13px;
@@ -435,11 +448,9 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
 
 .accountName {
   min-width: 0;
-  overflow: hidden;
+  overflow-wrap: anywhere;
   color: var(--text-primary);
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 
   small {
     margin-left: 8px;
@@ -526,4 +537,141 @@ $selected-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
     margin: 0;
     overflow-wrap: anywhere;
   }
+}
+
+.method {
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  p { margin-block: 6px; }
+}
+
+// Match the small visual controls to the host tabs without shrinking their touch areas.
+.forecast .segmented {
+  flex-wrap: wrap;
+  row-gap: 16px;
+
+  button {
+    @include reach;
+    min-width: 44px;
+    min-height: 30px;
+  }
+}
+
+.toolbar { row-gap: 12px; }
+.detailsSwitch label { min-height: 44px; }
+.card { padding-top: 10px; }
+.bigValue { font-size: 26px; }
+
+.cardHead .segmented button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--text-primary);
+  color: var(--text-primary);
+  background: var(--bg-primary);
+}
+
+.headline .caption {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.familyNote {
+  margin: 4px 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.pauses {
+  flex-basis: 100%;
+  margin-block: 8px;
+  font-variant-numeric: tabular-nums;
+
+  strong { color: var(--text-primary); }
+  dl, dd { margin: 0; }
+  dl > div {
+    display: grid;
+    grid-template-columns: 4em 1fr;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  dd {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 16px;
+  }
+}
+
+// Keep the disclosure beside the label, clear of both numbers.
+.headline button.balance[data-explain] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 4px;
+
+  &::after {
+    grid-area: 1 / 2;
+    margin-bottom: 0;
+  }
+
+  .big { grid-column: 1 / -1; }
+}
+
+.pace {
+  display: grid;
+  gap: 3px;
+
+  strong { font-weight: 500; }
+
+  span {
+    font-size: 17px;
+    font-weight: 650;
+    color: var(--text-primary);
+  }
+}
+
+.notes { font-size: 13px; }
+
+@container forecast (min-width: 720px) {
+  .notes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 20px;
+  }
+
+  .notes p:nth-child(n + 3) { flex-basis: 100%; }
+}
+.notes .recovery {
+  margin-bottom: 5px;
+  color: var(--text-primary);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+@container forecast (max-width: 580px) {
+  .control { gap: 6px; }
+  .toolbar .segmented button { padding-inline: 7px; }
+  .cardHead { row-gap: 5px; }
+  .headline { align-items: flex-end; gap: 8px; }
+  .pace { text-align: right; }
+  .pace span { font-size: 15px; }
+}
+
+@container forecast (max-width: 480px) {
+  .headline:is(:lang(en), :lang(ru)) {
+    flex-direction: column;
+    align-items: start;
+
+    .pace { text-align: start; }
+  }
+}
+
+@container forecast (max-width: 340px) {
+  .toolbar .segmented button { padding-inline: 4px; font-size: 12px; }
+  .headline { gap: 6px; }
+  .bigValue { font-size: 22px; }
+  .big { gap: 4px; }
+  .pace span { font-size: 13px; }
+  .notes { text-wrap: pretty; }
+  .card { padding-inline: 10px; }
 }

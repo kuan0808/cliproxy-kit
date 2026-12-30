@@ -1,6 +1,7 @@
 import type { TFunction } from 'i18next';
 import type { ReadFailure } from '@/services/api';
-import { unbroken } from '@/utils/time/relativeTime';
+import type { WindowStop } from './ledgerModel';
+import { formatRelativeInstant, unbroken } from '@/utils/time/relativeTime';
 import type {
   QuotaPilotTokens,
   QuotaPilotUsage,
@@ -70,9 +71,42 @@ export function formatDate(ms: number, locale?: string): string {
   return unbroken(text);
 }
 
+/** A dated reset or run-out time, including the weekday on narrow cards. */
+export function formatQuotaDeadline(ms: number, locale?: string): string {
+  if (!locale?.startsWith('zh')) return formatDayTime(ms, locale);
+  const date = formatDate(nearestMinute(ms), locale).replace(/[（(]([^）)]+)[）)]/, ' $1');
+  return `${date} ${formatTime(ms, locale)}`;
+}
+
 /** "10/5" or "Oct 5", for chart axes. */
 export function formatDay(ms: number, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(ms);
+}
+
+/** A reset has a clock today and a date later. The tooltip gives the time until it resets. */
+export const ledgerReset = (t: TFunction, atMs: number | null, now: number, locale?: string) => {
+  if (atMs === null || atMs <= now) return null;
+  const sameDay = new Date(nearestMinute(atMs)).toDateString() === new Date(now).toDateString();
+  const text = sameDay
+    ? t('quota_ledger.time_today', { time: formatTime(atMs, locale) })
+    : locale?.startsWith('zh')
+      ? formatQuotaDeadline(atMs, locale)
+      : `${formatDay(nearestMinute(atMs), locale)} ${formatTime(atMs, locale)}`;
+  return { text, title: formatRelativeInstant(atMs, now, locale) };
+};
+
+export function windowStopText(
+  t: TFunction,
+  stop: WindowStop,
+  kind: string,
+  now: number,
+  locale?: string
+) {
+  const when = ledgerReset(t, stop.resetAtMs, now, locale)?.text;
+  const why = stop.kind === kind
+    ? t('quota_ledger.health_exhausted')
+    : t('quota_ledger.blocked_by', { window: kindLabel(t, stop.kind, locale) });
+  return when ? `${why} · ${t('quota_usage.resets_at', { when })}` : why;
 }
 
 /** "08:40". */

@@ -7,49 +7,29 @@
   padding: var(--page-pad-top, 70px) var(--page-pad-x, 32px) var(--page-pad-bottom, 40px);
 }
 
-/* The panel's fade under its floating controls (.top-gradient-blur), which it leaves out over a
- * plugin's frame: drawn here the same, so what scrolls up under the controls fades as on the
- * panel's own pages. */
+// Keep the total, its capacity and the forecast together even on the narrowest phone.
+@media (max-width: 335px) {
+  .page {
+    padding-inline: max(8px, calc(50vw - 152px));
+  }
+}
+
+/* What scrolls up under the panel's floating controls is covered to their lower edge and fades just
+ * below it, so the words of the page and the controls are never read through each other. */
 .topFade {
   position: fixed;
   top: 0;
   right: 0;
   left: 0;
   z-index: 998;
-  height: 141px;
+  height: 76px;
   pointer-events: none;
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--bg-secondary) 88%, #0d0c0a) 0%,
-    color-mix(in srgb, var(--bg-secondary) 54%, transparent) 36%,
-    color-mix(in srgb, var(--bg-secondary) 22%, transparent) 66%,
+    var(--bg-secondary) 0%,
+    var(--bg-secondary) 88%,
     transparent 100%
   );
-  --glass-blur: 22px;
-  backdrop-filter: var(--glass-backdrop-filter);
-  -webkit-backdrop-filter: var(--glass-backdrop-filter);
-  mask-image: linear-gradient(
-    to bottom,
-    #000 0%,
-    rgb(0 0 0 / 0.9) 24%,
-    rgb(0 0 0 / 0.58) 48%,
-    rgb(0 0 0 / 0.22) 72%,
-    transparent 100%
-  );
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    #000 0%,
-    rgb(0 0 0 / 0.9) 24%,
-    rgb(0 0 0 / 0.58) 48%,
-    rgb(0 0 0 / 0.22) 72%,
-    transparent 100%
-  );
-}
-
-@include mobile {
-  .topFade {
-    height: 114px;
-  }
 }
 
 .prompt {

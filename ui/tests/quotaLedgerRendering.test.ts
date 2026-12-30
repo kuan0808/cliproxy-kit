@@ -19,7 +19,6 @@ const baseProps: QuotaLedgerViewProps = {
   resolvedTheme: 'light',
   snapshot: { status: 'live', snapshot, failure: null },
   showEmails: false,
-  onShowEmailsChange: () => {},
   now: NOW_MS,
 };
 
@@ -42,6 +41,40 @@ const ages = (markup: string) =>
     .map((part) => part.replace(/<[^>]+>/g, ''));
 
 describe('QuotaLedger rendering', () => {
+  test('the total explains itself and the Ledger ends with the accounts', () => {
+    const html = render({ onOpenSettings: () => {} });
+    expect(html).toContain('aria-expanded="false">Total left</button>');
+    expect(html).toContain('hidden="" class="method"');
+    expect(html).not.toContain('name="pick-model"');
+    expect(html).not.toContain('name="show-emails"');
+    expect(html).toEndWith('</ol></section></section>');
+  });
+
+  test('a first reading still pending describes the included quota once', () => {
+    const live = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        claude: {
+          credentials: [
+            {
+              id: 'first',
+              reason: 'quota unknown',
+              windows: [],
+              extra_usage: {
+                enabled: 'unknown',
+                left: 'unknown',
+                reason_code: 'extra_usage_unread',
+              },
+            },
+          ],
+        },
+      },
+    })!;
+    const html = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
+    expect(html).toContain('quota unknown');
+    expect(html).not.toContain('class="extraReading"');
+  });
+
   test('an 8h limit uses the local long hour unit in headings, meters and reasons', async () => {
     const result = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
@@ -79,7 +112,7 @@ describe('QuotaLedger rendering', () => {
         const card = locale === 'zh-TW' ? markup.replace(/8 小時/g, hours) : markup;
         expect(card).toContain(`<span>${hours}</span>`);
         expect(card).toContain(`data-label="${hours}"`);
-        expect(card).toContain(`>${hours} </span>100%`);
+        expect(card).toContain(i18n.t('quota_ledger.left_value', { value: '0' }));
         expect(card).toContain(reason.replace('{hours}', hours));
       }
     } finally {
@@ -137,11 +170,10 @@ describe('QuotaLedger rendering', () => {
     const markup = render({ snapshot: { status: 'live', snapshot: result, failure: null } });
     expect(result.providers.codex.credentials[0].plan).toBe('Edu_plus');
     expect(markup).toContain('>Edu plus</span>');
-    expect(markup).toContain('Weekly </span>25%');
-    expect(markup).toContain('30-day Astra </span>90%');
+    expect(markup).toContain('Weekly </span>75% left');
+    expect(markup).toContain('30-day Astra </span>10% left');
     // The column names the window; a line under the bar only says what is not an ordinary reading.
     expect(ages(markup)).toEqual([
-      'Updated 3\u00a0min ago',
       'Stale Updated 3\u00a0min ago',
       'Stale',
       'Confirming',
@@ -182,7 +214,7 @@ describe('QuotaLedger rendering', () => {
         ] as const) {
           const later = renderAt(Date.parse(at) + elapsed);
           const text = locale.startsWith('zh') ? later.replace(/[\s\u2060]/g, '') : later;
-          expect(text.match(new RegExp(expected, 'g'))).toHaveLength(2);
+          expect(text.match(new RegExp(expected, 'g'))).toHaveLength(1);
         }
       }
     } finally {
@@ -190,7 +222,7 @@ describe('QuotaLedger rendering', () => {
     }
   });
 
-  test('a provider no-limit note yields to a window reported by a duplicate credential', () => {
+  test('reports a duplicate credential’s own window without listing absent windows', () => {
     const weeklyOnly = normalizeQuotaPilotSnapshot({
       ...rawSnapshot,
       providers: {
@@ -221,7 +253,7 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
-    expect(markup).toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
+    expect(markup).not.toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(markup).not.toContain('data-label="5-hour"');
     expect(markup).not.toContain('title="Scope ');
 
@@ -239,235 +271,48 @@ describe('QuotaLedger rendering', () => {
     ];
     twin.absent = ['5h'];
     const updated = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
-    expect(updated).toContain('The provider reports no separate quota for: 5-hour</p>');
+    expect(updated).not.toContain('The provider reports no separate quota for:');
     expect(updated).not.toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(updated).toContain('>Weekly Fable</span>');
-    expect(updated).toContain('>Weekly Fable </span>20%<');
+    expect(updated).toContain('>Weekly Fable </span>80% left<');
   });
 
-  test('a fallback is told twice: its order in the footer, and the sessions that run it under their provider', async () => {
-    const fell = normalizeQuotaPilotSnapshot({
-      ...rawSnapshot,
-      config: {
-        ...rawSnapshot.config,
-        fallback_map: {
-          'claude:claude-fable*': [
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' },
-          ],
-          'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer: 'offered' }],
-          'claude:claude-opus-5-5': [
-            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
-          ],
-        },
-      },
-      providers: {
-        ...rawSnapshot.providers,
-        claude: {
-          ...rawSnapshot.providers.claude,
-          fallbacks: [{ from: 'claude-fable-5-2', model: 'claude-opus-5-5', sessions: 2 }],
-        },
-      },
-    })!;
-    const markup = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
-    expect(markup).toContain('2 sessions run Opus 5.5 while Fable 5.2 is used up');
-    expect(markup).toContain(
-      '<span>When a Claude model starting with claude-fable is used up:</span>' +
-        '<span>1. Opus 5.5 (Claude)</span>' +
-        '<span>2. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
-    );
-    expect(markup).toContain(
-      '<span>When any Claude model is used up:</span>' +
-        '<span>1. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
-    );
-    expect(markup).toContain('<span>When Opus 5.5 (Claude) is used up:</span>');
-    expect(markup).not.toMatch(/claude:\*|claude-fable\*/);
-    try {
-      await i18n.changeLanguage('zh-TW');
-      const zh = render({ snapshot: { status: 'live', snapshot: fell, failure: null } });
-      expect(zh).toContain(
-        '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
-          '<span>1. Opus 5.5（Claude）</span>' +
-          '<span>2. gpt-6-sol（Codex），在 Claude Code 的額度列由你選擇</span>'
-      );
-      expect(zh).toContain('<span>任何 Claude 模型用完時：</span>');
-    } finally {
-      await i18n.changeLanguage('en');
-    }
+  test('active replacement sessions stay on their provider without the settings route', () => {
+    const live = structuredClone(snapshot);
+    live.providers.claude.fallbacks = [
+      { from: 'claude-fable-5-2', model: 'claude-opus-5-5', sessions: 2 },
+    ];
+    const html = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
+    expect(html).toContain('2 sessions run Opus 5.5 while Fable 5.2 is used up');
+    expect(html).not.toContain('When any Claude model is used up');
+    expect(html).not.toContain('gpt-6-sol');
   });
 
-  test('a fallback rule says when no account serves its target, or the plugin could not check', () => {
-    const stopped = normalizeQuotaPilotSnapshot({
-      ...rawSnapshot,
-      config: {
-        ...rawSnapshot.config,
-        fallback_map: {
-          'claude:claude-fable*': [
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'unserved' },
-            {
-              provider: 'codex',
-              model: 'gpt-6-sol',
-              mode: 'ask',
-              stop: 'unchecked',
-            },
-          ],
-        },
-      },
-    })!;
-    const markup = render({ snapshot: { status: 'live', snapshot: stopped, failure: null } });
-    expect(markup).toContain('>1. Opus 5.5 (Claude) · Skipped · no account serves this model<');
-    expect(markup).toContain('>2. gpt-6-sol (Codex) · Stops · accounts unverified<');
-  });
-
-  test('a step after one the walk would choose reads as an ordinary backup', () => {
-    const backup = normalizeQuotaPilotSnapshot({
-      ...rawSnapshot,
-      config: {
-        ...rawSnapshot.config,
-        fallback_map: {
-          'claude:claude-fable*': [
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
-          ],
-        },
-      },
-    })!;
-    const markup = render({ snapshot: { status: 'live', snapshot: backup, failure: null } });
-    expect(markup).toContain('<span>2. Sonnet 5.5 (Claude)');
-    expect(markup).not.toContain('Won’t run');
-  });
-
-  test('every step after the one that ends the walk says it will not run', async () => {
-    const ended = normalizeQuotaPilotSnapshot({
-      ...rawSnapshot,
-      config: {
-        ...rawSnapshot.config,
-        fallback_map: {
-          'claude:claude-fable*': [
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto', stop: 'target_unread' },
-            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto', after: 1 },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', after: 1 },
-          ],
-        },
-      },
-    })!;
-    const markup = () => render({ snapshot: { status: 'live', snapshot: ended, failure: null } });
-    expect(markup()).toContain(
-      '<span>1. Opus 5.5 (Claude) · Stops · quota unknown</span>' +
-        '<span>2. Sonnet 5.5 (Claude) · Won’t run after step 1</span>' +
-        '<span>3. gpt-6-sol (Codex) · Won’t run after step 1</span>'
-    );
-    try {
-      await i18n.changeLanguage('zh-TW');
-      expect(markup()).toContain(
-        '<span>2. Sonnet 5.5（Claude） · 第 1 步後不再嘗試</span>' +
-          '<span>3. gpt-6-sol（Codex） · 第 1 步後不再嘗試</span>'
-      );
-    } finally {
-      await i18n.changeLanguage('en');
-    }
-  });
-
-  // The plugin marks an offered step used up while every Codex account serving its target is, when
-  // the band shows no choice; it is offered again once a reading has quota left.
-  test('an offered step says when it is used up for now, and when it is a choice again', async () => {
-    const withOffer = (offer: string) =>
-      normalizeQuotaPilotSnapshot({
-        ...rawSnapshot,
-        config: {
-          ...rawSnapshot.config,
-          fallback_map: {
-            'claude:*': [{ provider: 'codex', model: 'gpt-6-sol', mode: 'ask', offer }],
-          },
-        },
-      })!;
-    const markup = (offer: string) =>
-      render({ snapshot: { status: 'live', snapshot: withOffer(offer), failure: null } });
-    expect(markup('used_up')).toContain(
-      '<span>1. gpt-6-sol (Codex), used up for now</span>'
-    );
-    expect(markup('used_up')).not.toContain('your choice in');
-    expect(markup('offered')).toContain(
-      '<span>1. gpt-6-sol (Codex), your choice in Claude Code&#x27;s quota band</span>'
-    );
-    try {
-      await i18n.changeLanguage('zh-TW');
-      expect(markup('used_up')).toContain(
-        '<span>1. gpt-6-sol（Codex），目前已用完</span>'
-      );
-      expect(markup('offered')).toContain(
-        '<span>1. gpt-6-sol（Codex），在 Claude Code 的額度列由你選擇</span>'
-      );
-    } finally {
-      await i18n.changeLanguage('en');
-    }
-  });
-
-  test('a suspended question keeps the next replacement visible', async () => {
-    const unoffered = normalizeQuotaPilotSnapshot({
-      ...rawSnapshot,
-      config: {
-        ...rawSnapshot.config,
-        transfer: 'off',
-        fallback_map: {
-          'claude:claude-fable*': [
-            { provider: 'claude', model: 'claude-opus-5-5', mode: 'auto' },
-            { provider: 'codex', model: 'gpt-6-sol', mode: 'ask', stop: 'transfer_off' },
-            { provider: 'claude', model: 'claude-sonnet-5-5', mode: 'auto' },
-          ],
-        },
-      },
-    })!;
-    const markup = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
-    expect(markup).toContain(
-      '<span>When a Claude model starting with claude-fable is used up:</span>' +
-        '<span>1. Opus 5.5 (Claude)</span>' +
-        '<span>2. gpt-6-sol (Codex) · Skipped · switching to Codex is off</span>' +
-        '<span>3. Sonnet 5.5 (Claude)</span>'
-    );
-    expect(markup).not.toContain('your choice in');
-    try {
-      await i18n.changeLanguage('zh-TW');
-      const zh = render({ snapshot: { status: 'live', snapshot: unoffered, failure: null } });
-      expect(zh).toContain(
-        '<span>開頭為 claude-fable 的 Claude 模型用完時：</span>' +
-          '<span>1. Opus 5.5（Claude）</span>' +
-          '<span>2. gpt-6-sol（Codex） · 略過，「改用 Codex」是「關閉」</span>' +
-          '<span>3. Sonnet 5.5（Claude）</span>'
-      );
-      expect(zh).not.toContain('在額度列由你選擇');
-    } finally {
-      await i18n.changeLanguage('en');
-    }
-  });
-
-  test('live: a pool row per window, routing markers, stale marker and the footer line', () => {
+  test('live: a pool row per window, routing markers and stale readings', () => {
     const markup = render();
-    expect(markup).toContain('title="Sessions bound now: 2"');
+    expect(markup).not.toContain('title="Sessions bound now: 2"');
     expect(markup).toContain(
       'title="New sessions get this account first, unless their model&#x27;s own quota on it is used up"'
     );
-    // Read as used, as the band and the usage view do, and said so once above the columns.
-    expect(markup).toContain('<span>Used</span><span>5-hour</span><span>Weekly</span>');
-    // Only comparable readings enter the mean. A missing family limit does not count as zero.
-    expect(markup).toContain('Mean used');
-    expect(markup).toContain('<strong>16%</strong>');
-    expect(markup).toContain('<strong>69%</strong>');
-    expect(markup).toContain('1 of 2 read');
+    expect(markup).toContain('<span></span><span>5-hour</span><span>Weekly</span>');
+    expect(markup).toContain('Total left');
+    expect(markup).toContain('<strong>168%</strong>');
+    expect(markup).toContain('<strong>63%</strong>');
+    expect(markup).toContain('/ 200%');
     expect(markup.match(/class="row poolRow"/g)).toHaveLength(1);
     expect(markup).toContain('claude-a•••@e•••.com.json');
-    expect(markup).toContain('In use by 2 sessions');
+    expect(markup).not.toContain('In use by 2 sessions');
     expect(markup).toContain('>Max 20x<');
     expect(markup).toContain('First for new sessions');
     expect(markup).toContain('Weekly Fable');
-    expect(markup).toContain('>Weekly Fable </span>0%<span aria-hidden="true">~</span>');
+    expect(markup).toContain('>Weekly Fable </span>100% left<span aria-hidden="true">~</span>');
     expect(markup).toContain('Stale <span class="ageValue">Updated 4\u00a0hours\u00a0ago</span>');
-    expect(markup).toContain('>Weekly </span>100%<');
+    expect(markup).toContain('>Weekly </span>0% left<');
     expect(markup).toContain('weekly quota used up');
-    expect(markup).toContain('When any Claude model is used up:');
+    expect(markup).not.toContain('When any Claude model is used up:');
     expect(markup).toContain('No reading yet'); // The second account lacks a Fable window.
     expect(markup).not.toContain('Seq ');
-    expect(markup).toContain('>Plugin settings<');
+    expect(markup).not.toContain('>Plugin settings<');
   });
 
   test('masks identities unless emails are shown', () => {
@@ -486,7 +331,7 @@ describe('QuotaLedger rendering', () => {
   test('keeps the snapshot read before when a read fails, and says why', () => {
     const markup = render({ snapshot: { status: 'live', snapshot, failure: { kind: 'timeout' } } });
     expect(markup).toContain('Last reading · Request timed out');
-    expect(markup).toContain('Sessions bound now');
+    expect(markup).toContain('Weekly </span>63% left');
   });
 
   test('with no account at all, says how to add one; with a filter, that nothing matches', () => {
@@ -696,11 +541,64 @@ describe('QuotaLedger rendering', () => {
     expect(markup).not.toContain('Total');
   });
 
-  test('a reset says how long from now within a day and the day beyond, the other form on hover', () => {
+  test('a blocked model with the same clock refers to the shared reset only once', () => {
+    const live = structuredClone(snapshot);
+    const windows = live.providers.claude.credentials[0].windows;
+    const family = windows.find((w) => w.kind === '7d_fable')!;
+    const week = windows.find((w) => w.kind === '7d')!;
+    family.stale = false;
+    family.resetAtMs = week.resetAtMs;
+    const account = () =>
+      render({
+        snapshot: { status: 'live', snapshot: live, failure: null },
+        search: 'alice@',
+      }).replace(/<[^>]+>/g, ' ');
+
+    const shared = account();
+    expect(shared).toContain('Unavailable this week');
+    expect(shared.match(/Today 12:00/g)).toHaveLength(1);
+
+    family.resetAtMs = NOW_MS + 15 * 3_600_000;
+    const separate = account();
+    expect(separate).toContain('Weekly quota used up');
+    expect(separate).toContain('Today 15:00');
+    expect(separate).not.toContain('Unavailable this week');
+    family.resetAtMs = NOW_MS + 3_600_000;
+    expect(account()).toContain('Unavailable this week');
+  });
+
+  test('only the final fresh account limit marks when the account returns', () => {
+    const live = structuredClone(snapshot);
+    const account = live.providers.claude.credentials[0];
+    const five = account.windows.find((w) => w.kind === '5h')!;
+    const week = account.windows.find((w) => w.kind === '7d')!;
+    five.remaining = 0;
+    five.resetAtMs = NOW_MS + 3_600_000;
+    const read = () =>
+      render({
+        snapshot: { status: 'live', snapshot: live, failure: null },
+        search: 'alice@',
+      });
+
+    expect(read()).toContain('Back Today 12:00');
+    expect(read()).not.toContain('Back Today 01:00');
+    week.remaining = 0.26;
+    account.reason = '5-hour quota used up';
+    expect(read()).toContain('Back Today 01:00');
+    week.stale = true;
+    expect(read()).not.toContain('Back Today');
+    week.stale = false;
+    account.use = 'off';
+    expect(read()).not.toContain('Back Today');
+    account.use = 'on';
+    five.resetAtMs = null;
+    expect(read()).not.toContain('Back Today');
+  });
+
+  test('reset clocks have relative times on hover', () => {
     const markup = render();
-    // a's week resets in 11 hours, b's in 6 days: both forms carry the weekday.
-    expect(markup).toContain(`title="${day('Sun, 10/4, 12:00')}">Resets ${day('in 11 hours')}<`);
-    expect(markup).toContain(`title="${day('in 6 days')}">Resets ${day('Sat, 10/10, 00:00')}<`);
+    expect(markup).toContain(`title="${day('in 11 hours')}">Back Today 12:00`);
+    expect(markup).toContain(`title="${day('in 6 days')}">10/10 00:00`);
   });
 });
 
@@ -717,15 +615,14 @@ describe('when a pool runs out', () => {
 
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
-    // The date is one piece, so no width parts it from its weekday or its time.
-    expect(markup).toContain(`>Runs out around ${day('Tue, 10/6, 12:00')}<`);
-    expect(markup).toContain(`>Lasts past ${day('Sun, 10/11, 00:00')}<`);
+    expect(markup).toContain(`>Runs out around 10/6 12:00<`);
+    expect(markup).toContain(`>Lasts past 10/11 00:00<`);
     // Codex holds one account, so it has no total row: the account's own row says it.
     const codex = markup.slice(markup.indexOf('aria-label="Codex"'));
-    expect(codex).toContain(`>Runs out around ${day('Thu, 10/8, 06:00')}<`);
+    expect(codex).toContain(`>Runs out around 10/8 06:00<`);
     expect(codex).not.toContain('poolRow');
     // A search that shows one of two accounts does not make it the provider's only one.
-    expect(render({ lasting, search: 'bob@' })).not.toContain(day('Tue, 10/6'));
+    expect(render({ lasting, search: 'bob@' })).not.toContain('10/6');
   });
 
   test("a total of some of the provider's accounts does not say when all of them run out", () => {
@@ -747,13 +644,13 @@ describe('when a pool runs out', () => {
       failure: null,
     };
     const all = render({ lasting, snapshot: three });
-    expect(all).toContain('>3 accounts<');
-    expect(all).toContain(day('Tue, 10/6, 12:00'));
+    expect(all).not.toContain('>3 accounts<');
+    expect(all).toContain('10/6 12:00');
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
-    expect(two).toContain('>2 accounts<');
-    expect(two).not.toContain(day('Tue, 10/6'));
-    expect(two).not.toContain(day('Sun, 10/11'));
+    expect(two).not.toContain('>2 accounts<');
+    expect(two).not.toContain('10/6');
+    expect(two).not.toContain('10/11');
   });
 
   describe('pressed', () => {
@@ -767,7 +664,7 @@ describe('when a pool runs out', () => {
       const button = (text: string) =>
         [...page.host.querySelectorAll('button')].find((b) => b.textContent?.startsWith(text))!;
       await page.run(() => button('Lasts past').click());
-      await page.run(() => button('Runs out around Thu').click());
+      await page.run(() => button('Runs out around 10/8').click());
       expect(onOpenForecast.mock.calls).toEqual([['7d_fable', 'claude'], ['7d', 'codex']]);
       page.unmount();
     });
@@ -822,13 +719,13 @@ describe('the choice of accounts', () => {
       .split('class="routing"')
       .slice(1)
       .map((part) => plain(part.slice(1).split('</li>')[0]).trim());
-  const poolRow = (html: string) => plain(html.split('poolRow')[1].split('<ol')[0]);
+  const poolRow = (html: string) => plain(html.split('poolRow')[1].split('<p id=')[0]);
   const on = { use: 'on' };
   const FRIDAY = '2026-10-09T08:00:00Z';
 
   test('says it before the reason, with the time when it has one', () => {
     const says = (use: Use) => routing(page(chosen(use, on, [1, 2])))[0];
-    expect(says({ use: 'off' })).toBe('Not used for now weekly quota used up In use by 2 sessions');
+    expect(says({ use: 'off' })).toBe('Not used for now weekly quota used up');
     expect(says({ use: 'off', use_until: FRIDAY })).toStartWith(
       `Not used until ${formatDayTime(Date.parse(FRIDAY), 'en').replace(/\u00a0/g, ' ')} weekly`
     );
@@ -851,33 +748,31 @@ describe('the choice of accounts', () => {
     const [a, b] = html.split('<li ').slice(1);
     expect(a).not.toContain('data-unused');
     expect(b).toContain('data-unused="true"');
-    expect(b).toContain('>Weekly </span>37%');
+    expect(b).toContain('>Weekly </span>63% left');
     expect(html).toContain('<span class="limit" data-tone="off">Not used for now</span>');
     expect(html).not.toContain('First for new sessions');
-    expect(routing(page(chosen({ use: 'off' }, on, [1, 2])))[1]).toBe('First for new sessions');
+    expect(routing(page(chosen({ use: 'off' }, on, [1, 2])))[1]).toBe('Available · First for new sessions');
   });
 
-  test('the mean counts the accounts in use alone and says how many', () => {
+  test('the total counts the accounts in use alone and says how many', () => {
     const html = page(chosen(on, { use: 'off' }, [1, 2]));
-    expect(poolRow(html)).toContain('Mean used 1 of 2 accounts in use');
+    expect(poolRow(html)).toContain('Total left 1 of 2 accounts in use');
     // a••• alone: 2% of its 5-hour quota and all of its week.
-    expect(poolRow(html)).toContain('2% 1 of 1 read');
-    expect(poolRow(html)).toContain('100% 1 of 1 read');
+    expect(poolRow(html)).toContain('98% / 100%');
+    expect(poolRow(html)).toContain('0% / 100%');
     // An account that is not in use is not waited for: its Fable week is not read.
     expect(html).not.toContain('Not read yet');
   });
 
-  test('nobody in use gives a dash and no figure', () => {
+  test('nobody in use gives no pool or estimate', () => {
     const html = page(chosen({ use: 'off' }, { use: 'off' }, [0, 2]));
-    expect(poolRow(html)).toContain('0 of 2 accounts in use');
-    expect(poolRow(html)).not.toMatch(/%|read|Different plans/);
-    expect(html.split('<strong>—</strong>')).toHaveLength(4);
-    expect(html).not.toMatch(/NaN|Infinity/);
+    expect(html).toContain('No accounts in use');
+    expect(html).not.toMatch(/poolRow|Runs out|NaN|Infinity/);
   });
 
   test('the ones in use not read leave a dash too, and are named', () => {
     const html = page(chosen({ use: 'off' }, on, [1, 2], { windows: [] }));
-    expect(poolRow(html)).toContain('— 0 of 1 read Not read yet: b•••');
+    expect(poolRow(html)).toContain('— Not read yet: b•••');
     expect(html).not.toMatch(/NaN|Infinity/);
   });
 
@@ -886,28 +781,22 @@ describe('the choice of accounts', () => {
     const gone = { reason: 'disabled', unavailable: true };
     const html = page(chosen(unread, { use: 'off' }, [1, 1], gone));
     expect(poolRow(html)).toContain('1 of 1 accounts in use');
-    expect(poolRow(html)).toContain('— 0 of 1 read Not read yet: a•••');
+    expect(poolRow(html)).toContain('— Not read yet: a•••');
     expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
   });
 
   test('disabled accounts alone give dashes and no count of those in use', () => {
     const gone = { use: 'on', reason: 'disabled', unavailable: true };
     const html = page(chosen(gone, { use: 'off' }, [0, 0], gone));
-    expect(poolRow(html)).toContain('Mean used 2 accounts —');
+    expect(poolRow(html)).toContain('Total left —');
     expect(poolRow(html)).not.toMatch(/%|read|in use/);
     expect(html).not.toMatch(/NaN|Infinity|0 of 0/);
   });
 
-  test('with nobody off, only the way to Settings is there', () => {
-    const plainPage = render({ onOpenSettings: () => {} });
-    const without = (label: string) => new RegExp(`<button[^>]*>${label}.*?</button>`, 'g');
-    expect(plainPage).not.toMatch(/accounts in use|data-unused|class="limit"/);
-    expect(plainPage).toContain('2 accounts');
-    expect(
-      plainPage
-        .replace(without('Choose accounts'), '')
-        .replace(without('Edit extra usage permissions'), '')
-    ).toBe(render());
+  test('account choices belong to individual rows, including a provider of one', () => {
+    const html = render({ onOpenSettings: () => {} });
+    expect(html).not.toMatch(/Choose accounts|Edit extra usage permissions/);
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(3);
   });
 
   test('says it in every language', async () => {
@@ -940,22 +829,33 @@ describe('the choice of accounts', () => {
   describe('from a pointer', () => {
     withDom();
 
-    test("each provider's link opens Settings and changes nothing itself", async () => {
+    test('manage the exact account at its state or name and inspect totals separately', async () => {
       const opened: unknown[] = [];
       const { host, run, unmount } = await mount(
         createElement(QuotaLedgerView, { ...baseProps, onOpenSettings: (to) => opened.push(to) })
       );
-      const links = [...host.querySelectorAll('button')].filter(
-        (button) => button.textContent === 'Choose accounts'
-      );
-      expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
-        'Choose accounts · Claude',
-        'Choose accounts · Codex',
-      ]);
-      await run(() => links[0].click());
-      await run(() => links[1].click());
-      expect(opened).toEqual([{ accounts: 'claude' }, { accounts: 'codex' }]);
-      unmount();
+      try {
+        const total = host.querySelector<HTMLButtonElement>('button[data-explain]')!;
+        const note = host.querySelector<HTMLElement>('#' + total.getAttribute('aria-controls'))!;
+        expect(note.hidden).toBe(true);
+        await run(() => total.click());
+        expect([note.hidden, total.getAttribute('aria-expanded')]).toEqual([false, 'true']);
+        await run(() => total.click());
+        expect(note.hidden).toBe(true);
+        const links = host.querySelectorAll<HTMLButtonElement>('[aria-haspopup="dialog"]');
+        expect(links[0].textContent).toContain('weekly quota used up');
+        expect(links[1].textContent).toContain('First for new sessions');
+        expect(links[2].textContent).toContain('Available');
+        expect(links[2].getAttribute('aria-label')).toContain('c•••');
+        for (const button of links) await run(() => button.click());
+        expect(opened).toEqual([
+          { provider: 'claude', account: 'claude-alice@example.com.json' },
+          { provider: 'claude', account: 'claude-bob@example.com.json' },
+          { provider: 'codex', account: 'codex-carol@example.com-pro.json' },
+        ]);
+      } finally {
+        unmount();
+      }
     });
   });
 });
@@ -998,7 +898,7 @@ describe('what the plugin is still confirming or could not read', () => {
     };
     // Claude sends no reset for a 5-hour window that is not running.
     const idle = meter({ stale: false });
-    expect(idle).toContain('0%');
+    expect(idle).toContain('100% left');
     expect(idle).toContain('>No reset pending<');
     // Past its reset the plugin sends the limit unused and stale, without the time that passed
     // (plugin/core/state.go, effective).
@@ -1017,18 +917,17 @@ describe('what the plugin is still confirming or could not read', () => {
         for (const w of bob.windows as Record<string, unknown>[])
           w.observed_at = new Date(NOW_MS - 2 * 60_000).toISOString();
         bob.extra_usage = {
-          enabled: 'no',
-          left: 'unknown',
-          reason_code: 'extra_usage_off',
+          enabled: 'on',
+          left: 'some',
+          reason_code: 'extra_usage_some_left',
           read_at: new Date(NOW_MS - minutes * 60_000).toISOString(),
           stale,
         };
       });
-      expect(ages(markup)).toContain('Updated 2\u00a0min ago');
       const start = markup.indexOf('class="extraReading"');
       return markup.slice(start, markup.indexOf('</div>', start));
     };
-    expect(line(2)).toContain('Off');
+    expect(line(2)).toContain('On');
     expect(line(2)).not.toContain('Updated');
     expect(line(9)).toContain('Updated 9\u00a0min ago');
     expect(line(2, true)).toContain('Updated 2\u00a0min ago');
@@ -1065,8 +964,8 @@ describe('what the plugin is still confirming or could not read', () => {
       coverage: 'confirming',
       confirming,
     });
-    expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
-    expect(markup).toContain('<strong>69%</strong><span>2 of 2 read · Stale');
+    expect(markup).toContain(`>Weekly </span>63% left${staleMark}`);
+    expect(markup).toContain('<strong>63%</strong><span class="capacity">/ 200%</span><span>Stale');
     expect(ages(markup)).toContain('Stale Updated 30\u00a0min ago');
     expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
     expect(markup).toContain('Reported use fell to 0%.');
@@ -1074,10 +973,10 @@ describe('what the plugin is still confirming or could not read', () => {
   });
 
   test('a reading switches from hours to days at 24 hours', () => {
-    expect(weeklyWith({ observed_at: '2026-10-03T00:00:01Z' })).toContain(
+    expect(weeklyWith({ stale: true, observed_at: '2026-10-03T00:00:01Z' })).toContain(
       'Updated 23\u00a0hours\u00a0ago'
     );
-    expect(weeklyWith({ observed_at: '2026-10-03T00:00:00Z' })).toContain(
+    expect(weeklyWith({ stale: true, observed_at: '2026-10-03T00:00:00Z' })).toContain(
       'Updated 1\u00a0day\u00a0ago'
     );
   });
@@ -1087,14 +986,14 @@ describe('what the plugin is still confirming or could not read', () => {
     // The countdown beside the figure says it; the line below adds nothing.
     expect(ages(markup)).not.toContain('Confirming');
     expect(ages(markup)).not.toContain('Stale');
-    expect(markup).toContain('>Weekly </span>37%</span>');
+    expect(markup).toContain('>Weekly </span>63% left</span>');
     expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
   });
 
   test('stale coverage and the older stale flag both mark the visible and spoken figure', () => {
     for (const fields of [{ coverage: 'stale' }, { stale: true }]) {
       const markup = weeklyWith({ ...scoped, ...fields });
-      expect(markup).toContain(`>Weekly </span>37%${staleMark}`);
+      expect(markup).toContain(`>Weekly </span>63% left${staleMark}`);
       expect(ages(markup).filter((age) => age === 'Stale')).toHaveLength(1);
       expect(markup).toContain(
         'The last valid reading may be too old, or the latest reading may be invalid.'
@@ -1112,7 +1011,7 @@ describe('what the plugin is still confirming or could not read', () => {
 
   test('a weekly reading without scope or coverage still shows when a fall counts', () => {
     const markup = weeklyWith({ confirming });
-    expect(markup).toContain('>Weekly </span>37%<');
+    expect(markup).toContain('>Weekly </span>63% left<');
     expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
     expect(markup).toContain('Reported use fell to 0%.');
     expect(markup).toContain('Awaiting confirmation.');

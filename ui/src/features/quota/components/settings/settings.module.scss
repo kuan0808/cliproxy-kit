@@ -1,9 +1,7 @@
 @use '../../../../styles/mixins' as *;
 
 /* Everything stands in a tray with its name on the rim. What counts now lies on the tray's white
-   plate; an account that is not used lies beside the plate, on the tray itself. Green stands once
-   per provider, on the one that new sessions go to. A bar is only ever what is left: dark for that
-   one, lighter for the others, and amber when little is left. */
+   plate; an account that is not used lies beside the plate, on the tray itself. Bar colours use the same remaining-quota levels as Ledger. */
 .settings,
 .help,
 .find {
@@ -14,8 +12,7 @@
   --hair: #ebe8e0;
   --track: #eae6dd;
   --fill: #3f3a34;
-  --next: #938b7f;
-  --low: #d97706;
+  --next: #776f63;
   --on: #5c554c;
   --dots: #c6c0b4;
   --node: #f0ede6;
@@ -34,7 +31,6 @@
   --track: #3a352f;
   --fill: #dcd5cb;
   --next: #8f877b;
-  --low: #e08a24;
   --on: #b9b1a6;
   --dots: #5d564e;
   --node: #37322d;
@@ -84,6 +80,22 @@
   background: var(--plate);
   box-shadow: var(--edge);
 }
+.preview {
+  padding: 4px 16px;
+  font-size: 15px;
+  font-weight: 500;
+  container-type: inline-size;
+
+  &[open] { padding-bottom: 16px; }
+  > section { font-weight: 400; }
+  details { font-size: 13px; }
+}
+
+li.setting {
+  cursor: default;
+  padding-block: 5px;
+}
+
 /* ---------- small things to press ---------- */
 
 .pick,
@@ -108,7 +120,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 8px 4px 10px;
   border: 0;
   border-radius: 9px;
@@ -130,7 +142,7 @@
   }
 }
 .link {
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 0;
   border: 0;
   background: none;
@@ -397,8 +409,8 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  height: var(--row);
-  padding: 0 18px 0 16px;
+  min-height: var(--row);
+  padding: 8px 18px 8px 16px;
   min-width: 0;
   &::before {
     content: '';
@@ -513,14 +525,13 @@
   > span {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 3px 8px;
     min-width: 0;
   }
   strong {
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     font-size: 17px;
     font-weight: 600;
     line-height: 1.4;
@@ -644,7 +655,7 @@
   i {
     display: block;
     height: 100%;
-    background: var(--next);
+    background: var(--quota-fill);
     transform-origin: left;
     transform: scaleX(var(--left));
     transition:
@@ -761,15 +772,9 @@
 }
 
 .row[data-state='now'] {
-  .pill i {
-    background: var(--fill);
-  }
   .ring {
     border-color: var(--fill);
   }
-}
-.row .line[data-low] .pill i {
-  background: var(--low);
 }
 .row[data-state='off']:not([data-held='up']) {
   .who strong,
@@ -1143,15 +1148,12 @@ button.setting:active {
   }
   /* No room for a line of time: the times stand in a column. */
   .axis .lane,
-  .wait,
+  .run,
   .days {
     display: none;
   }
   .axis > span:first-child {
     flex: 1 1 auto;
-  }
-  .axis > span:last-child {
-    padding-left: 17px;
   }
   .bar {
     flex: 1 1 var(--pill);
@@ -1162,12 +1164,6 @@ button.setting:active {
       flex: 1 1 auto;
       padding: 0;
     }
-  }
-  .run {
-    flex: 0 0 17px;
-  }
-  .ring {
-    left: 5px !important;
   }
 }
 
@@ -1240,7 +1236,7 @@ button.setting:active {
         padding-left: calc(20px + var(--kind));
       }
       > span:last-child {
-        padding-left: 17px;
+        padding-left: 0;
       }
     }
   }
@@ -1269,8 +1265,8 @@ button.setting:active {
   .row {
     display: grid;
     grid-template-columns: 22px minmax(0, 1fr) auto auto;
-    grid-template-rows: 62px auto;
-    height: auto;
+    grid-template-rows: minmax(62px, auto) auto;
+    min-height: 0;
     padding: 4px 14px 0 12px;
     column-gap: 4px;
   }
@@ -1338,12 +1334,6 @@ button.setting:active {
       padding: 0;
       font-size: 13px;
     }
-  }
-  .run {
-    flex: 0 0 17px;
-  }
-  .ring {
-    left: 5px !important;
   }
   .wait {
     display: none;
@@ -1780,5 +1770,113 @@ button.setting:active {
   .place button,
   .out span {
     min-height: 44px;
+  }
+}
+
+.settings {
+  .line > b {
+    white-space: nowrap;
+    font-size: 16px;
+    letter-spacing: 0;
+  }
+  .line[data-minor] > b {
+    font-size: 15px;
+  }
+  .line[data-out] > b {
+    color: var(--soft);
+  }
+  .line .lane > em {
+    font-size: 13px;
+  }
+  .accounts {
+    --figure: 74px;
+    --when: 124px;
+  }
+  @container qp (max-width: 365px) {
+    .accounts {
+      --figure: 65px;
+      --when: 111px;
+    }
+    .line > b {
+      font-size: 14px;
+    }
+    .line .bar {
+      min-width: 20px;
+      margin-right: 7px;
+    }
+  }
+}
+
+// Reserve the actual dated reset, including the weekday, ahead of the flexible bar.
+:global(:root[lang^='zh']) .settings .accounts.accounts {
+  --when: 160px;
+
+  @container qp (max-width: 900px) {
+    --when: 138px;
+    --figure: 72px;
+    .line .bar { min-width: 18px; margin-right: 8px; }
+  }
+
+  @container qp (max-width: 365px) {
+    --when: 126px;
+    --figure: 62px;
+    .line > b { font-size: 14px; }
+    .line .lane > em { font-size: 12px; }
+  }
+}
+
+// Keep a gap after the translated percentage even at 100%.
+@container qp (min-width: 431px) {
+  .settings:lang(en) .accounts { --figure: 90px; }
+  .settings:lang(ru) .accounts { --figure: 138px; }
+  .settings:is(:lang(en), :lang(ru)) .line > b { padding-inline-end: 8px; }
+}
+
+@container qp (min-width: 431px) and (max-width: 900px) {
+  .settings:lang(en) .accounts { --when: 152px; }
+  .settings:lang(ru) .accounts { --when: 182px; }
+
+  .settings:is(:lang(en), :lang(ru)) .line {
+    height: auto;
+    min-height: 28px;
+
+    .lane {
+      flex-shrink: 1;
+      min-width: 0;
+      > em { min-width: 0; white-space: normal; }
+    }
+    .bar { min-width: 16px; }
+  }
+}
+
+@container qp (max-width: 430px) {
+  .settings:lang(en) .line, .settings:lang(ru) .line {
+    height: auto;
+    min-height: 36px;
+    gap: 5px;
+
+    > b { font-size: 13px; }
+    .lane {
+      min-width: 0;
+      flex: 1 1 94px;
+      > em { min-width: 0; white-space: normal; font-size: 12px; }
+    }
+    .bar { flex: 1 1 26px; margin-right: 3px; }
+  }
+
+  .settings:lang(ru) .line > b { flex-basis: 95px; }
+  .settings:lang(en) .line > b { flex-basis: 62px; }
+}
+
+@container qp (max-width: 365px) {
+  .settings:lang(ru) .line {
+    display: grid;
+    grid-template-columns: 62px minmax(0, 1fr);
+    gap: 2px 4px;
+    padding-block: 3px;
+
+    .bar { display: none; }
+    .lane { grid-column: 1 / -1; }
+    .lane > em { text-align: start; }
   }
 }

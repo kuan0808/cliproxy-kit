@@ -6,15 +6,12 @@
  * tokens were and how well the cache worked is told apart, on demand (UsageTokens).
  */
 
-import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type {
   QuotaPilotComposition,
   QuotaPilotUsage,
-  QuotaPilotUsageAccount,
   QuotaPilotUsageDay,
-  QuotaPilotUsageProject,
   QuotaPilotUsageWindow,
 } from '@/types';
 import {
@@ -32,106 +29,26 @@ import {
   formatTokens,
   isWindowRange,
   modelOf,
-  projectColours,
   projectLabel,
   providerColour,
   REST_COLOUR,
   rangeKey,
   ranLine,
-  scopeAccounts,
   sessionLabel,
   windowKey,
   type CacheWrites,
 } from '../usageFormat';
 import { getTypeLabel } from '@/utils/providers';
+import { blocksOf, chartBlocks, type Block } from '../usageChart';
 import { BarCard, PickableBars } from './QuotaUsageBars';
 import { focusUsageSession } from '../usageFocus';
 import styles from './QuotaUsage.module.scss';
-
-/** A block names at most this many projects; the rest are its other projects. */
-const NAMED = 5;
-
-/**
- * The projects a block names: its largest that have a colour of their own, so a project keeps one
- * colour across blocks and the table, and grey only ever means the other projects.
- */
-function namedProjects(
-  parts: Record<string, number>,
-  projects: QuotaPilotUsageProject[],
-  colourOf: (name: string) => string
-) {
-  return projects
-    .filter((p) => parts[p.name] > 0 && colourOf(p.name) !== REST_COLOUR)
-    .sort((a, b) => parts[b.name] - parts[a.name])
-    .slice(0, NAMED)
-    .map((p) => p.name);
-}
-
-/** One provider's part of the scope. */
-interface Block {
-  provider: string;
-  accounts: QuotaPilotUsageAccount[];
-  /** Set when the scope is this one account. */
-  account?: QuotaPilotUsageAccount;
-  capacity: number;
-  used: number;
-  known: boolean;
-  beforeLog: number;
-  unplaced: number;
-  undated: number;
-  outside: number;
-  unread: string[];
-}
-
-function blocksOf(usage: QuotaPilotUsage): Block[] {
-  if (usage.mode === 'all') {
-    // A provider whose quota is not read has no share to draw; its own scope shows its counts.
-    return usage.providers.filter((p) => !p.observed).map((p) => ({
-      provider: p.provider,
-      accounts: p.accounts,
-      ...(usage.totals[p.provider] ?? {
-        capacity: p.accounts.length,
-        used: 0,
-        known: false,
-        beforeLog: 0,
-        unplaced: 0,
-        undated: 0,
-        outside: 0,
-        unread: [],
-      }),
-    }));
-  }
-  const accounts = scopeAccounts(usage);
-  return [
-    {
-      provider: usage.provider || accounts[0]?.provider || '',
-      accounts,
-      account: usage.mode === 'account' ? accounts[0] : undefined,
-      capacity: usage.capacity,
-      used: usage.used,
-      known: usage.known,
-      beforeLog: usage.beforeLog,
-      unplaced: usage.unplaced,
-      undated: usage.undated,
-      unread: usage.unread,
-      outside: usage.outside,
-    },
-  ];
-}
-
-/**
- * Whether a bar gets its label: every one of a short chart, else the first, the last and every
- * fifth that leaves the last its room. On a phone a bar is narrower than its label.
- */
-const hasLabel = (i: number, bars: number) =>
-  bars <= 7 || i === 0 || i === bars - 1 || (i % 5 === 4 && bars - 1 - i >= 3);
 
 /** Under a model's own week a note's start is that model's first reading, not the log's. */
 const noteKey = (key: string, kind: string) => `quota_usage.${key}${kind ? '_model' : ''}`;
 
 export function UsageChart({ usage }: { usage: QuotaPilotUsage }) {
-  const colourOf = projectColours(usage.projects);
-  const blocks = blocksOf(usage);
+  const { blocks, colourOf } = chartBlocks(usage);
   const all = usage.mode === 'all';
   return (
     <div className={styles.charts}>
@@ -154,8 +71,8 @@ export function UsageTokens({ usage }: { usage: QuotaPilotUsage }) {
   if (usage.composition.requests === 0) return null;
   const anyBefore = blocksOf(usage).some((b) => b.accounts.some((a) => a.beforeLog > 0));
   return (
-    <details className={styles.method}>
-      <summary>{t('quota_usage.tokens_title')}</summary>
+    <>
+      <p><strong>{t('quota_usage.tokens_title')}</strong></p>
       <div className={styles.split}>
         <Composition
           composition={usage.composition}
@@ -172,7 +89,7 @@ export function UsageTokens({ usage }: { usage: QuotaPilotUsage }) {
         />
         <Efficiency composition={usage.composition} />
       </div>
-    </details>
+    </>
   );
 }
 
@@ -214,11 +131,7 @@ function WindowBlock({
   const range = usage.range;
   const accounts = block.accounts.filter((a) => !a.noWindow);
   const anyKnown = accounts.some((a) => a.known);
-  const parts: Record<string, number> = {};
-  accounts.forEach((a) =>
-    Object.entries(a.projects).forEach(([name, x]) => (parts[name] = (parts[name] ?? 0) + x))
-  );
-  const named = namedProjects(parts, usage.projects, colourOf);
+  const { parts, named } = block;
 
   const notes: string[] = [];
   const before = accounts.filter((a) => a.beforeLog > 0);
@@ -229,23 +142,36 @@ function WindowBlock({
         model: modelOf(usage.kind),
         when: formatDayTime(covered, locale),
         value: formatShare(before.reduce((sum, a) => sum + a.beforeLog, 0), locale),
+        accounts: before
+          .map((a) =>
+            t('quota_usage.before_note_account', {
+              account: a.label,
+              when: a.resetAtMs ? formatDayTime(a.resetAtMs, locale) : '—',
+            })
+          )
+          .join(t('quota_usage.list_separator')),
       })
     );
   }
+  const barred = (id: string) =>
+    Object.values(usage.windows).some((list) => list.some((w) => w.account === id && !w.running));
   // A change of limit starts a new accounting window.
   accounts
     .filter((a) => a.restartedAtMs !== null)
     .forEach((a) =>
       notes.push(
-        t('quota_usage.restart_note',
+        t(
+          range === '5h' && !barred(a.id)
+            ? 'quota_usage.restart_note_5h_unlisted'
+            : windowKey('restart_note', range),
           { account: a.label, when: formatDayTime(a.restartedAtMs ?? 0, locale) }
         )
       )
     );
-  if (!anyKnown) notes.push(t('quota_usage.not_read_note'));
+  if (!anyKnown) notes.push(t(windowKey('not_read_note', range)));
   // Nothing used is said only when every account was read.
   else if (block.used === 0 && accounts.every((a) => a.known))
-    notes.push(t('quota_usage.unused_note'));
+    notes.push(t(windowKey('unused_note', range)));
   else if (Object.keys(parts).length === 0 && block.used > block.beforeLog + block.outside) {
     notes.push(t('quota_usage.not_logged_note'));
   }
@@ -280,7 +206,7 @@ function WindowBlock({
         <DailyChart usage={usage} block={block} named={named} colourOf={colourOf} />
       )}
       {notes.length > 0 && (
-        <details className={styles.method}>
+        <details className={styles.method} data-note>
           <summary>{t('quota_forecast.details')}</summary>
           {notes.map((note) => <p key={note} className={styles.foot}>{note}</p>)}
         </details>
@@ -304,13 +230,9 @@ function RangeBlock({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const days = usage.daily[block.provider] ?? [];
-  const parts: Record<string, number> = {};
-  days.forEach((d) =>
-    Object.entries(d.projects).forEach(([name, x]) => (parts[name] = (parts[name] ?? 0) + x))
-  );
+  const top = block.named;
   const covered = coveredFrom(block.accounts);
   const unread = unreadDays(block);
-  const top = namedProjects(parts, usage.projects, colourOf);
   const anyUnread = days.some((d) => unread(d.day));
 
   // Accounts whose readings begin inside the range, each when it does.
@@ -392,7 +314,7 @@ function RangeBlock({
       )}
       <DailyChart usage={usage} block={block} named={top} colourOf={colourOf} />
       {notes.length > 0 && (
-        <details className={styles.method}>
+        <details className={styles.method} data-note>
           <summary>{t('quota_forecast.details')}</summary>
           {notes.map((note) => <p key={note} className={styles.foot}>{note}</p>)}
         </details>
@@ -509,9 +431,9 @@ function DailyChart({
       peak={peak}
       axis={
         <div className={styles.chartAxis} aria-hidden="true">
-          {days.map((d, i) => (
+          {days.map((d) => (
             <span key={d.day}>
-              {hasLabel(i, days.length) ? formatDay(dayStartMs(d.day), locale) : ''}
+              {formatDay(dayStartMs(d.day), locale)}
             </span>
           ))}
         </div>
@@ -527,9 +449,8 @@ function DailyChart({
               { label: t('quota_usage.readout_projects'), value: projectsOf(d) },
               {
                 label: t('quota_usage.readout_sessions'),
-                value: d.sessions.map((x, j) => (
-                  <Fragment key={x.id || '-'}>
-                    {j > 0 && t('quota_usage.list_separator')}
+                value: d.sessions.map((x) => (
+                  <span className={styles.barEntry} key={x.id || '-'}>
                     <button
                       type="button"
                       className={styles.barCardLink}
@@ -539,7 +460,7 @@ function DailyChart({
                       {sessionLabel(t, x.id, x.title)}
                     </button>
                     {x.used !== null && ` ${formatShare(x.used, locale)}`}
-                  </Fragment>
+                  </span>
                 )),
               },
               {
@@ -654,9 +575,9 @@ function WindowsChart({
         peak={Math.max(1, ...windows.map((w) => w.used))}
         axis={
           <div className={styles.chartAxis} aria-hidden="true">
-            {windows.map((w, i) => (
+            {windows.map((w) => (
               <span key={`${w.account}-${w.fromMs}`}>
-                {hasLabel(i, windows.length) ? formatTime(w.fromMs, locale) : ''}
+                {formatTime(w.fromMs, locale)}
               </span>
             ))}
           </div>
@@ -671,9 +592,8 @@ function WindowsChart({
                 { label: t('quota_usage.readout_projects'), value: projectsOf(w) },
                 {
                   label: t('quota_usage.readout_sessions'),
-                  value: w.sessions.map((x, j) => (
-                    <Fragment key={x.id || '-'}>
-                      {j > 0 && t('quota_usage.list_separator')}
+                  value: w.sessions.map((x) => (
+                    <span className={styles.barEntry} key={x.id || '-'}>
                       {w.running && listed.has(x.id) ? (
                         <button
                           type="button"
@@ -687,7 +607,7 @@ function WindowsChart({
                         sessionLabel(t, x.id, x.title)
                       )}
                       {x.used !== null && ` ${formatShare(x.used, locale)}`}
-                    </Fragment>
+                    </span>
                   )),
                 },
                 {

@@ -106,7 +106,7 @@ const handles = (name: string) =>
 const strip = () => part().querySelector<HTMLElement>('.trouble');
 
 describe('what a row says', () => {
-  const BOTH = ['*Weekly 50% Mon 10:37', '5-hour 80% 22:30'];
+  const BOTH = ['5-hour 80% left resets Today 22:30', '*Weekly 50% left resets 12/28 10:37'];
   const lent = (until: number | null) =>
     lend(worldWith([a, b, c]), without('a'), ['acc_a'], until, NOW);
   const filled = setWhenUsedUp(worldWith([a, b, c]), without('a'), 'claude', 'others', NOW);
@@ -136,7 +136,7 @@ describe('what a row says', () => {
         small: '5-hour used up',
         stop: true,
         handles: 'menu, grip, switch on',
-        lines: ['Weekly 50% Mon 10:37', '*5-hour 0% 22:30'],
+        lines: ['*5-hour 0% left resets Today 22:30', 'Weekly 50% left resets 12/28 10:37'],
       },
     ],
     [
@@ -156,7 +156,7 @@ describe('what a row says', () => {
         small: 'Weekly used up',
         stop: true,
         handles: 'menu, grip, switch on',
-        lines: ['*Weekly 0% Mon 09:00', '5-hour 80% 22:30'],
+        lines: ['5-hour 80% left resets Today 22:30', '*Weekly 0% left resets 12/28 09:00'],
       },
     ],
     [
@@ -269,8 +269,8 @@ describe('what a row says', () => {
     const said = () => named(cover('a•••'));
     await draw([account('a', { sessions: 2, fiveResetAt: TONIGHT }), b]);
     expect(said()).toBe(
-      'a•••, new sessions start here, Weekly left 50%, Resets Mon, 12/28, 10:37, ' +
-        '5-hour left 80%, Resets 22:30, In use by 2 sessions'
+      'a•••, new sessions start here, 5-hour left 80%, Resets Today 22:30, ' +
+        'Weekly left 50%, Resets 12/28 10:37, In use by 2 sessions'
     );
     await draw([a, b], without('b', 'stop', 'ab'));
     expect(said()).toStartWith('a•••, the only one in use, ');
@@ -288,26 +288,32 @@ describe('the figures of a row', () => {
   });
   const one = (...limits: AccountFacts['limits']) => draw(abc({ limits }));
 
-  test('rounded as the Ledger rounds, amber when little is left, red at nothing', async () => {
-    const marks = () =>
-      [...row('a•••').querySelectorAll<HTMLElement>('[data-kind]')].map(({ dataset }) =>
-        ['low', 'out'].filter((mark) => mark in dataset).join()
-      );
-    await one(limit('7d', 54.4, FRIDAY), limit('5h', 29.6, TONIGHT));
-    expect([lines('a•••'), marks()]).toEqual([
-      ['*Weekly 54% Fri 16:00', '5-hour 30% 22:30'],
-      ['', ''],
-    ]);
+  test('a reset within the hour still gives its clock and a later one includes the date', async () => {
+    await i18n.changeLanguage('zh-TW');
+    await one(limit('5h', 25, at('23T20:39')), limit('7d', 64, at('27T21:00')));
+    const clocks = lines('a•••');
+    expect(clocks[0]).toContain('今天 20:39 重設');
+    expect(clocks[1]).toContain('12/27 週日 21:00 重設');
+    expect(named(cover('a•••'))).toContain('12/27 週日 21:00 重設');
+  });
+
+  test('uses the Ledger levels at each threshold and preserves positive fractions', async () => {
+    const levels = () =>
+      [...row('a•••').querySelectorAll<HTMLElement>('[data-kind]')].map((el) => el.dataset.level);
+    await one(limit('7d', 70, FRIDAY), limit('5h', 30, TONIGHT));
+    expect(levels()).toEqual(['medium', 'high']);
     await one(limit('7d', 29.4, FRIDAY), limit('5h', 0.2, TONIGHT));
-    expect([lines('a•••'), marks()]).toEqual([
-      ['*Weekly 29% Fri 16:00', '5-hour 0% 22:30'],
-      ['low', 'low,out'],
+    expect(lines('a•••')).toEqual([
+      '5-hour <1% left resets Today 22:30',
+      '*Weekly 29% left resets 12/25 16:00',
     ]);
+    expect(levels()).toEqual(['low', 'low']);
+    expect(row('a•••').querySelector('[data-out]')).toBeNull();
   });
 
   test('not read yet: a dash, an empty bar, and nothing on the scale', async () => {
     await one();
-    expect(lines('a•••')).toEqual(['*Weekly —', '5-hour —']);
+    expect(lines('a•••')).toEqual(['5-hour —', '*Weekly —']);
     expect(row('a•••').querySelector('.ring')).toBeNull();
     expect(row('a•••').querySelector<HTMLElement>('.pill')!.style.getPropertyValue('--left')).toBe(
       '0'
@@ -317,16 +323,16 @@ describe('the figures of a row', () => {
 
   test('a stale reading and an unknown reset say so', async () => {
     await one(limit('7d', 40, null, true), limit('5h', 60, TONIGHT));
-    const [week, five] = row('a•••').querySelectorAll('[data-kind]');
+    const [five, week] = row('a•••').querySelectorAll('[data-kind]');
     expect(plain(week.querySelector('.bar small')!)).toBe('stale');
     expect(plain(week.querySelector('.lane em')!)).toBe('Reset unknown');
     expect([week, five].map((line) => !!line.querySelector('.ring'))).toEqual([false, true]);
     // The same words for both lines stand there once.
     await one(limit('7d', 40, null, true), limit('5h', 60, null, true));
-    expect(lines('a•••')).toEqual(['*Weekly 40% Reset unknown', '5-hour 60%']);
+    expect(lines('a•••')).toEqual(['5-hour 60% left', '*Weekly 40% left Reset unknown']);
     // As in the Ledger: a limit nobody has used yet has no reset to come.
     await one(limit('7d', 40, FRIDAY), limit('5h', 100));
-    expect(lines('a•••')).toEqual(['*Weekly 40% Fri 16:00', '5-hour 100% No reset pending']);
+    expect(lines('a•••')).toEqual(['5-hour 100% left No reset pending', '*Weekly 40% left resets 12/25 16:00']);
   });
 
   test('a limit the provider does not have is left out', async () => {
@@ -336,7 +342,7 @@ describe('the figures of a row', () => {
     // With neither of the two, its longest one stands there.
     const other = { absent: ['5h', '7d'], limits: [limit('8h', 70), limit('30d', 40, FRIDAY)] };
     await draw([account('e', other, 'codex'), account('f', {}, 'codex')]);
-    expect(lines('e•••')).toEqual(['*30-day 40% Fri 16:00']);
+    expect(lines('e•••')).toEqual(['*30-day 40% left resets 12/25 16:00']);
   });
 });
 
@@ -505,11 +511,11 @@ describe('the choices of an account', () => {
     await openSettings();
   };
   const UNTIL = [
-    'Until the weekly resetMon, 12/28, 09:00',
-    'Until the 5-hour reset22:30',
+    'Until the 5-hour resetToday 22:30',
+    'Until the weekly reset12/28 09:00',
     'Until I turn it on',
   ];
-  const BACK = ['At the weekly resetMon, 12/28, 09:00', 'At the 5-hour reset22:30'];
+  const BACK = ['At the 5-hour resetToday 22:30', 'At the weekly reset12/28 09:00'];
 
   test('in use, not the first', async () => {
     await setup(PLAIN);
@@ -552,7 +558,7 @@ describe('the choices of an account', () => {
       back_at: '2026-12-28T09:00:00Z',
     });
     await menuOf('a');
-    expect(offered()[1]).toEqual([`*${BACK[0]}`, BACK[1], 'When I turn it on']);
+    expect(offered()[1]).toEqual([BACK[0], `*${BACK[1]}`, 'When I turn it on']);
   });
 
   test('lent: keep using it after that time', async () => {

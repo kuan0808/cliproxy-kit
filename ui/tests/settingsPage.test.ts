@@ -305,9 +305,28 @@ describe('the message', () => {
 });
 
 describe('the way in and out', () => {
+  test('the browser can show and hide Ledger emails without changing the policy', async () => {
+    await openSettings();
+    const emails = () => button('Show emails in Ledger');
+    await until(emails);
+    expect(emails().closest('[data-part="rest"]')).toBeTruthy();
+    expect(emails().getAttribute('aria-checked')).toBe('false');
+    await press(emails());
+    await press(tab('ledger'));
+    await until(() => document.body.textContent?.includes('a@example.com'));
+    await press(tab('settings'));
+    await until(emails);
+    expect(emails().getAttribute('aria-checked')).toBe('true');
+    await press(emails());
+    await press(tab('ledger'));
+    await until(() => document.body.textContent?.includes('a•••'));
+    expect(document.body.textContent).not.toContain('a@example.com');
+    expect(proxy.writes).toEqual([]);
+  });
+
   test('a question that comes up on another view is said there, and leads to it', async () => {
     await openPage('ledger');
-    await until(() => button(/^Plugin settings/));
+    await until(() => button('Manage a•••'));
     await press(tab('settings'));
     await until(() => part());
     expect(leaves()).toBe(true);
@@ -322,9 +341,7 @@ describe('the way in and out', () => {
         'All accounts are off. New messages will fail and say why.Settings'
     );
     expect([dialog(), proxy.writes, leaves()]).toEqual([null, [], false]);
-    await until(() => button(/^Plugin settings/));
-    await press(button(/^Plugin settings/));
-    expect([ask.asked.length, ask.opened.length]).toEqual([1, 0]);
+    expect(button('Manage plugins in the panel')).toBeFalsy();
 
     await press(button('Settings', banner()!));
     await until(dialog);
@@ -336,25 +353,39 @@ describe('the way in and out', () => {
     expect([focused(), layout(), leaves(), proxy.writes]).toEqual(['Settings', 'a|cb', true, []]);
   });
 
-  test('the links of the Ledger lead to their part, and the way back is there', async () => {
-    proxy.view = rawModelView;
+  test('an account menu names the limit blocking a positive family balance', async () => {
+    proxy.more.b = {
+      windows: [
+        windowOf('7d', 0, '28T09:00'),
+        windowOf('7d_fable', 79, '28T09:00'),
+      ],
+    };
+    await openSettings();
+    await press(cover('b•••'));
+    await until(dialog);
+    expect(plain(dialog())).toContain('Weekly Fable · 79% left');
+    expect(plain(dialog())).toContain('Weekly quota used up · Resets 12/28 09:00');
+  });
+
+  test('press an account state, change nothing and return to the same account', async () => {
     await openPage('ledger');
-    await until(() => button(/^Edit extra usage permissions/));
-    await press(button(/^Edit extra usage permissions/));
-    await until(() => focused() === 'Extra usage');
-    expect(tab('settings').getAttribute('aria-pressed')).toBe('true');
+    await until(() => button('Manage b•••'));
+    await press(button('Manage b•••'));
+    await until(dialog);
+    expect(dialog()!.getAttribute('aria-label')).toBe('b•••');
+    await run(() => dialog()!.dispatchEvent(new Event('cancel', { cancelable: true })));
+    await until(() => !dialog());
     await press(button('Back to Ledger'));
-    await until(() => tab('ledger').getAttribute('aria-pressed') === 'true');
+    await until(() => focused() === 'Manage b•••');
+    expect(proxy.writes).toEqual([]);
+  });
 
-    const accounts = (provider: string) =>
-      document.querySelector<HTMLElement>(`[aria-label="Choose accounts · ${provider}"]`)!;
-    await until(() => accounts('Codex'));
-    await press(accounts('Codex'));
-    await until(() => focused() === 'Codex');
-    await press(button('Back to Ledger'));
-    await until(() => tab('ledger').getAttribute('aria-pressed') === 'true');
-
-    await until(() => document.querySelector('select[name="pick-model"]'));
+  test('the pick under account order leads directly to the model editor', async () => {
+    proxy.view = rawModelView;
+    await openSettings();
+    const details = document.querySelector<HTMLDetailsElement>('details[data-part="pick"]')!;
+    expect(details.open).toBe(false);
+    await run(() => { details.open = true; });
     const pick = document.querySelector<HTMLSelectElement>('select[name="pick-model"]')!;
     await run(() => {
       Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(
@@ -363,8 +394,8 @@ describe('the way in and out', () => {
       );
       pick.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    await until(() => button('Edit order'));
-    await press(button('Edit order'));
+    await until(() => button('Edit replacements'));
+    await press(button('Edit replacements'));
     // It has no way of its own yet: one is started, and nothing counts before its first step.
     await until(dialog);
     expect(dialog()!.getAttribute('aria-label')).toBe('When Fable 5.2 runs out, use');
@@ -372,23 +403,21 @@ describe('the way in and out', () => {
   });
 
   test('leaving for the panel asks only while a change is being saved', async () => {
-    await openPage('ledger');
-    await until(() => button(/^Plugin settings/));
-    await press(button(/^Plugin settings/));
-    expect([ask.asked, ask.opened.length]).toEqual([[], 1]);
+    await openSettings();
+    await until(() => button(/^Manage plugins/));
+    await press(button(/^Manage plugins/));
+    expect([ask.asked, ask.opened]).toEqual([[], ['/management.html#/plugins']]);
 
     // Now the plugin takes its time.
     proxy.lag = null;
-    await press(tab('settings'));
     await until(() => part());
     await press(toggle('b'));
     await saved();
-    await press(tab('ledger'));
-    await until(() => button(/^Plugin settings/));
-    await press(button(/^Plugin settings/));
+    await until(() => button(/^Manage plugins/));
+    await press(button(/^Manage plugins/));
     expect([ask.asked, ask.opened.length]).toEqual([['A change is still being saved.'], 1]);
     ask.answer = true;
-    await press(button(/^Plugin settings/));
+    await press(button(/^Manage plugins/));
     expect(ask.opened).toHaveLength(2);
   });
 
@@ -425,7 +454,7 @@ describe('the way in and out', () => {
 
   test('the provider tabs are for the other views, which keep the chosen one', async () => {
     await openPage('ledger');
-    const codex = () => button(/^Codex\s*2$/);
+    const codex = () => button(/^Codex\s*\(2\)$/);
     await until(codex);
     await press(codex());
     await press(tab('settings'));

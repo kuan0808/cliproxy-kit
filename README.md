@@ -91,10 +91,13 @@ terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ledger-dark.png">
-  <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger: use of Claude's 5-hour, weekly and weekly Fable quota, and the likely next account with the reason">
+  <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger shows the available Claude account, its remaining limits and when blocked accounts return">
 </picture>
 
-**Ledger** shows a model's likely next account and why.
+**Ledger** shows the active session count, available accounts and remaining quota. The total excludes model
+quota that expires before you can use it. When a limit runs out, **Back** marks the reset
+that lets the account serve again. Press its status or name to open its choices. In **Settings**,
+choose a model below the account order to see which account a new session would get and why.
 
 By default a new session or review goes to the ready account whose weekly quota resets first, and
 stays there to keep its prompt cache. It can move when you switch it, when that account runs out or
@@ -106,7 +109,7 @@ fails, or after an hour idle.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/settings-dark.png">
-  <img align="right" width="400" src="docs/images/readme/settings-light.png" alt="Settings: Claude's accounts with the quota left and when it resets. Two are in use, and the third is switched off until its weekly reset">
+  <img align="right" width="400" src="docs/images/readme/settings-light.png" alt="Settings shows the account order, remaining quota and reset times">
 </picture>
 
 An account you switch off in **Settings** is not used, even when the others run out, unless you
@@ -124,7 +127,8 @@ at once, and **Undo** takes it back.
   <img align="right" width="400" src="docs/images/readme/usage-light.png" alt="Usage: quota used each day, stacked by project, then each session's share of one weekly quota">
 </picture>
 
-**Usage** splits quota or tokens by project, session and day.
+**Usage** shows which projects, sessions and devices used your quota. Choose the weekly limit
+or a model such as Fable. On phones, the last activity appears below each share.
 
 See the current window, 7 days or 30 days. **Across providers** follows a session that moved between
 them.
@@ -138,9 +142,11 @@ them.
   <img align="right" width="400" src="docs/images/readme/forecast-light.png" alt="Forecast: Claude's weekly quota left over 7 days, then a dashed line to the time it runs out">
 </picture>
 
-**Forecast** draws the quota left and marks when it runs out and refills.
+**Forecast** shows how long the remaining quota may last and when it refills. Fable also uses
+Claude's shared weekly quota. It can run out sooner, but never later.
 
-You pick the pace: from the last hour to the last week.
+Pick a pace and history range above the chart. **Details** shows each account's rate and
+the times when a 5-hour limit could interrupt work.
 
 <br clear="all">
 

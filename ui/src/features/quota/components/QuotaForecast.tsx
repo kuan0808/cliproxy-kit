@@ -5,12 +5,14 @@
  * account full, the resets, how each stretch was known and the accounts' list. The window, Weekly or
  * a model's own week, is the page's, shared with the Usage view. Figures come from quota-pilot's
  * timeline route; the dashed line is a pace continued, not a prediction, and the view says how it is
- * made at the bottom.
+ * made at the balance.
  */
 
+import { accountRows, buildLedger, inLedgerOrder, inUse, windowStop, type LedgerGroup } from '../ledgerModel';
+import type { Policy } from '../accountChoice';
 import { hasHistory } from '../usageLens';
 import { bumpUsageVersion } from '../usageRefresh';
-import { ScopeLink } from './ScopeLink';
+import { projectedTimeline } from '../pages/outlook';
 import { Navigation, useVisitState } from '../visit';
 import {
   useContext,
@@ -50,7 +52,6 @@ import {
   linePoints,
   marksAt,
   marksIn,
-  mixedPlans,
   nearestStop,
   nowStop,
   paceOf,
@@ -79,8 +80,11 @@ import {
   failureText,
   formatDay,
   formatDayTime,
+  formatQuotaDeadline,
+  formatTime,
   formatShare,
   kindLabel,
+  windowStopText,
   modelOf,
   planLabel,
   providerColour,
@@ -96,6 +100,8 @@ const RANGES: QuotaPilotTimelineRange[] = ['7d', '14d', '38d'];
 const known = (code: string) => (UNKNOWN_CODES as readonly string[]).includes(code);
 
 export interface QuotaForecastProps {
+  policy?: Policy | null;
+  /** Omit for an already projected timeline. Null withholds projections while reading accounts. */
   snapshot?: QuotaPilotSnapshot | null;
   tab: QuotaTabId;
   search: string;
@@ -142,6 +148,7 @@ export interface QuotaForecastViewProps extends QuotaForecastProps {
 }
 
 export function QuotaForecastView({
+  policy,
   snapshot,
   tab,
   search,
@@ -158,9 +165,17 @@ export function QuotaForecastView({
 }: QuotaForecastViewProps) {
   const { t, i18n } = useTranslation();
   const target = useContext(Navigation)?.visit.target;
-  const timeline = state.status === 'ready' ? state.timeline : state.latest;
+  const history = state.status === 'ready' ? state.timeline : state.latest;
+  const timeline = useMemo(
+    () => snapshot === undefined ? history : projectedTimeline(snapshot, history, pace),
+    [snapshot, history, pace]
+  );
   // Now is when the timeline was read: the forecast starts there. It is read again every minute.
   const now = timeline?.toMs ?? 0;
+  const groups = useMemo(
+    () => snapshot ? buildLedger(snapshot, tab, '', now, policy).groups : [],
+    [snapshot, tab, now, policy]
+  );
   const providers = (timeline?.providers ?? [])
     .filter((p) => p.views.length > 0 && (tab === 'all' || p.provider === tab))
     .sort(
@@ -199,8 +214,6 @@ export function QuotaForecastView({
         })}
         <strong>{t('quota_usage.no_history')}</strong>
         <div className={styles.scopes}>
-          <ScopeLink view="ledger" provider={tab} kind={kind} account={target?.account} />
-          <ScopeLink view="usage" provider={tab} kind={kind} account={target?.account} />
           {providers[0]?.views.map((v) => (
             <button type="button" className="btn btn-secondary" key={v.kind}
               onClick={() => onKind(v.kind)}>
@@ -214,32 +227,34 @@ export function QuotaForecastView({
 
   return (
     <section className={styles.forecast} aria-label={t('quota_forecast.title')}>
-      {providers.length > 0 && <div className={styles.toolbar}>
-        <div className={styles.control}>
-          <span className={styles.controlLabel} id="forecast-pace-label">
-            {t('quota_forecast.pace_label')}
-          </span>
-          <div className={styles.segmented} role="group" aria-labelledby="forecast-pace-label">
-            {PACES.map((p) => (
-              <button key={p} type="button" aria-pressed={pace === p} onClick={() => onPace(p)}>
-                {t(`quota_forecast.pace_${p}`)}
-              </button>
-            ))}
+      {providers.length > 0 && (
+        <div className={styles.toolbar}>
+          <div className={styles.control}>
+            <span className={styles.controlLabel} id="forecast-pace-label">
+              {t('quota_forecast.speed')}
+            </span>
+            <div className={styles.segmented} role="group" aria-labelledby="forecast-pace-label">
+              {PACES.map((p) => (
+                <button key={p} type="button" aria-pressed={pace === p} onClick={() => onPace(p)}>
+                  {t(`quota_forecast.pace_${p}`)}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className={styles.control}>
+            <span className={styles.controlLabel} id="forecast-range-label">
+              {t('quota_forecast.history')}
+            </span>
+            <div className={styles.segmented} role="group" aria-labelledby="forecast-range-label">
+              {RANGES.map((r) => (
+                <button key={r} type="button" aria-pressed={range === r} onClick={() => onRange(r)}>
+                  {t(`quota_forecast.range_${r}`)}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div className={styles.control}>
-          <span className={styles.controlLabel} id="forecast-range-label">
-            {t('quota_forecast.range_label')}
-          </span>
-          <div className={styles.segmented} role="group" aria-labelledby="forecast-range-label">
-            {RANGES.map((r) => (
-              <button key={r} type="button" aria-pressed={range === r} onClick={() => onRange(r)}>
-                {t(`quota_forecast.range_${r}`)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>}
+      )}
       {/* A failed read with a chart still drawn: this range's last one, or another range's. */}
       {state.status !== 'loading' && timeline && state.failure && (
         <p className={styles.notUpdated} role="status">
@@ -275,6 +290,7 @@ export function QuotaForecastView({
           <ProviderForecast
             key={p.provider}
             provider={p}
+            group={groups.find((group) => group.provider === p.provider)}
             timeline={timeline}
             pace={pace}
             now={now}
@@ -293,6 +309,7 @@ export function QuotaForecastView({
 }
 
 function ProviderForecast({
+  group,
   account,
   provider,
   timeline,
@@ -305,6 +322,7 @@ function ProviderForecast({
   kind,
   onKind,
 }: {
+  group?: LedgerGroup;
   account?: string;
   provider: QuotaPilotTimelineProvider;
   timeline: QuotaPilotTimeline;
@@ -325,17 +343,46 @@ function ProviderForecast({
     provider.views.find((v) => v.kind === '7d') ??
     provider.views[0];
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
+  const noteId = useId();
+  const [explained, setExplained] = useState(false);
+  const pool = group?.pools[view.kind];
+  const off = group && !accountRows(group.rows).some(inUse);
+  // A historical balance can outlive every live reading for this provider.
+  const unread = group && !off && !pool && !group.noLimit.includes(view.kind) &&
+    !accountRows(group.rows).some((row) => inUse(row) && row.windows.length);
+  const none = off || unread || pool?.capacity === 0;
+  const stop = pool?.stop;
+  const blocked = stop && stop.kind !== view.kind;
   const run = paceOf(view, pace);
+  const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
+  const raw = !!pool && (!run || !!stop);
+  const balance = raw ? pool.left / 100 : view.left;
+  const capacity = raw ? pool.capacity : view.capacity * 100;
   const paceName = t(`quota_forecast.pace_${pace}`);
+  const stamp = (ms: number) => `${formatDay(ms, locale)} ${formatTime(ms, locale)}`;
+  const pauses = run?.projection?.pauses ?? (
+    run?.emptyAtMs && run.backAtMs && run.emptyAtMs > now && run.emptyAtMs !== run.weekEmptyAtMs
+      ? [{ start: run.emptyAtMs, end: run.backAtMs }]
+      : []
+  );
+  const date = (ms: number) => formatQuotaDeadline(ms, locale);
+  const pausesByDay = new Map<string, string[]>();
+  if (details) {
+    for (const { start, end } of pauses) {
+      const day = formatDay(start, locale);
+      const until = day === formatDay(end, locale) ? formatTime(end, locale) : stamp(end);
+      const span = t('quota_forecast.pause_times', { from: formatTime(start, locale), to: until });
+      const times = pausesByDay.get(day) ?? [];
+      times.push(span);
+      pausesByDay.set(day, times);
+    }
+  }
   const active = view.accounts.filter((a) => !a.removed);
   const measured = active.filter((a) => a.counted);
   const held = measured.length;
   const observed = Math.min(...measured.map((a) => a.observedAtMs ?? 0));
-  const separate = run?.unknown === 'plans_differ' ||
-    (held > 1 && measured.some((a) => !a.plan || a.plan !== measured[0].plan));
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
-  const plans = mixedPlans(provider.provider, view);
   const needle = search.trim().toLowerCase();
   const matched = needle
     ? new Set(
@@ -344,7 +391,7 @@ function ProviderForecast({
           .map((a) => a.id)
       )
     : null;
-  const listed = view.accounts.filter((a) => !matched || matched.has(a.id));
+  const listed = inLedgerOrder(view.accounts, group).filter((a) => !matched || matched.has(a.id));
   const days = Number.parseInt(timeline.range, 10);
 
   return (
@@ -382,54 +429,69 @@ function ProviderForecast({
         </span>
       </header>
 
-      <div className={styles.headline}>
-        <div>
-          <span className={styles.caption}>
-            {model
-              ? t('quota_forecast.left_title_model', { model })
-              : provider.views.length > 1 ? t('quota_ledger.extra_left') : t('quota_forecast.left_title')}
-          </span>
-          <div className={styles.big}>
-            {!separate && (
-              <span className={styles.bigValue}>
-                {held ? formatShare(view.left / held, locale) : '—'}
-              </span>
-            )}
-            <span className={styles.bigOf}>
-              {!separate && held > 1 && t('quota_forecast.mean_left') + ' · '}
-              {t('quota_ledger.read_count', { known: held, total: active.length })}
+      {none ? (
+        <p className={styles.note}>
+          {t(off ? 'quota_ledger.none_on' : unread
+            ? 'quota_ledger.reason_unknown'
+            : 'quota_ledger.no_window')}
+        </p>
+      ) : (
+        <div className={styles.headline}>
+          <button
+            type="button"
+            className={styles.balance}
+            data-explain=""
+            aria-controls={noteId}
+            aria-expanded={explained}
+            onClick={() => setExplained(!explained)}
+          >
+            <span className={styles.caption}>
+              {model
+                ? t(raw ? 'quota_forecast.family_left' : 'quota_forecast.left_title_model', { model })
+                : t('quota_forecast.left_title')}
             </span>
-          </div>
+            <span className={styles.big} data-blocked={blocked || undefined}>
+              <span className={styles.bigValue}>
+                {(raw ? pool.known : held) ? formatShare(balance, locale) : '—'}
+              </span>
+              <span className={styles.bigOf}> / {capacity}%</span>
+            </span>
+          </button>
+          {stopped ? (
+            <p className={styles.pace}>
+              {stop ? windowStopText(t, stop, view.kind, now, locale) : t('quota_ledger.health_exhausted')}
+            </p>
+          ) : run && (view.forecast.length > 0 || run.unknown) && (
+            <p className={styles.pace}>
+              {run.unknown ? (
+                t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
+                  accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
+                })
+              ) : run.weekEmptyAtMs ? (
+                <span>{t('quota_forecast.pace_runs_out', { when: date(run.weekEmptyAtMs) })}</span>
+              ) : (
+                <strong>{t('quota_forecast.pace_lasts', { when: stamp(timeline.untilMs) })}</strong>
+              )}
+            </p>
+          )}
         </div>
-        {run && (view.forecast.length > 0 || run.unknown) && (
-          <p className={styles.pace}>
-            {run.unknown ? (
-              t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
-                accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
-              })
-            ) : separate ? (
-              t('quota_ledger.mixed_plans')
-            ) : (
-              [
-                run.burn > 0
-                  ? t('quota_forecast.pace_burn', {
-                      pace: paceName, value: formatShare(run.burn / Math.max(1, held), locale),
-                    })
-                  : t('quota_forecast.pace_idle', { pace: paceName }),
-                run.weekEmptyAtMs
-                  ? run.emptyAtMs !== run.weekEmptyAtMs && t('quota_forecast.pace_runs_out', {
-                      when: formatDayTime(run.weekEmptyAtMs, locale),
-                    })
-                  : t('quota_forecast.pace_lasts', {
-                      when: formatDayTime(timeline.untilMs, locale),
-                    }),
-              ].filter(Boolean).join(' · ')
-            )}
-          </p>
-        )}
+      )}
+      {!none && model && pool && pool.left > balance * 100 + 0.001 && (
+        <p className={styles.familyNote}>
+          {t('quota_forecast.model_cap', {
+            model,
+            remaining: formatShare(pool.left / 100, locale),
+            usable: formatShare(balance, locale),
+          })}
+        </p>
+      )}
+      <div id={noteId} hidden={none || !explained} className={styles.method}>
+        <p>{t('quota_forecast.method_size')}</p>
+        <p>{t('quota_forecast.method_pace')}</p>
+        <p>{t('quota_forecast.method_order')}</p>
+        <p>{t('quota_forecast.method_lines')}</p>
       </div>
-
-      {separate ? null : view.pooled.length === 0 ? (
+      {view.pooled.length === 0 ? (
         <p className={styles.note}>
           {model
             ? t('quota_forecast.no_readings_model', { model })
@@ -441,22 +503,48 @@ function ProviderForecast({
           timeline={timeline}
           pace={pace}
           now={now}
-          colour={providerColour(provider.provider)}
+          colour={blocked || none ? 'var(--text-secondary)' : providerColour(provider.provider)}
           matched={matched}
           details={details}
           title={`${providerTitle(provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
         />
       )}
 
-      <div className={styles.scopes}>
-        <ScopeLink view="ledger" provider={provider.provider} kind={view.kind} account={account} />
-        <ScopeLink view="usage" provider={provider.provider} kind={view.kind} account={account} />
-      </div>
       <div className={styles.notes}>
-        {held > 0 && observed > 0 && (
+        {!stopped && run?.weekBackAtMs && (
+          <p className={styles.recovery}>
+            {t('quota_forecast.return_at', { when: date(run.weekBackAtMs) })}
+          </p>
+        )}
+        {!stopped && run?.emptyAtMs && run.backAtMs && run.emptyAtMs <= now && (
+          <p>{t('quota_forecast.return_at', { when: stamp(run.backAtMs) })}</p>
+        )}
+        {blocked && <p>{t('quota_forecast.blocked_chart')}</p>}
+        {!stopped && run && !run.unknown && (
+          <p>
+            {run.projection
+              ? t(run.projection.basis === 'combined'
+                  ? model ? 'quota_forecast.model_pace' : 'quota_forecast.combined_pace'
+                  : 'quota_forecast.active_pace', { pace: paceName, model })
+              : t('quota_forecast.pace_burn', { value: formatShare(run.burn, locale) })}
+          </p>
+        )}
+        {pausesByDay.size > 0 && (
+          <div className={styles.pauses}>
+            <strong>{t('quota_forecast.pauses')}</strong>
+            <dl>
+              {[...pausesByDay].map(([day, spans]) => (
+                <div key={day}>
+                  <dt>{day}</dt>
+                  <dd>{spans.map((span) => <span key={span}>{span}</span>)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {details && held > 0 && observed > 0 && (
           <p>{t('quota_forecast.last_read', { when: formatDayTime(observed, locale) })}</p>
         )}
-        {!separate && view.pooled.length > 0 && <p>{t('quota_forecast.axis')}</p>}
         {details && marks.length > 0 && (
           <p>
             {t('quota_forecast.seen', {
@@ -476,19 +564,17 @@ function ProviderForecast({
             {t('quota_forecast.since_note', { model, when: formatDayTime(view.sinceMs, locale) })}
           </p>
         )}
-        {plans.length > 0 && (
-          <p>
-            {t('quota_forecast.plans_differ', {
-              list: plans.join(t('quota_usage.list_separator')),
-            })}
-          </p>
-        )}
       </div>
 
       {/* The Ledger lists every account: here they show with Details, or to answer a search. */}
-      {(separate || details || matched || account) && (
+      {(details || matched || account) && (
         <ul className={styles.accounts} aria-label={t('quota_forecast.accounts_label')}>
           {listed.map((a) => {
+            const row = group?.rows.find((r) => r.key === a.id);
+            const rate = run?.projection?.rates.get(a.id);
+            const ownStop = row && windowStop(row.windows, view.kind, now);
+            const ownLeft = row?.windows.find((w) => w.kind === view.kind)?.remaining;
+            const missing = unread && !a.removed;
             const own = a.marks.filter((m) => m.atMs >= timeline.fromMs && m.atMs <= now);
             const ownResets = own.filter((m) => m.mark === 'reset').length;
             const seen = [
@@ -504,19 +590,24 @@ function ProviderForecast({
                   {a.label}
                   {a.plan && <small>{planLabel(provider.provider, a.plan)}</small>}
                 </span>
-                <span className={styles.accountLeft} data-quiet={!a.counted || undefined}>
-                  {a.counted
-                    ? t('quota_forecast.account_left', { value: formatShare(a.left, locale) })
+                <span className={styles.accountLeft} data-quiet={missing || !a.counted || !!ownStop || undefined}>
+                  {missing ? t('quota_ledger.not_reported') : a.counted
+                    ? t('quota_forecast.account_left', { value: formatShare(ownStop && ownLeft !== undefined ? ownLeft / 100 : a.left, locale) })
                     : t('quota_forecast.account_unread')}
                 </span>
                 <span className={styles.accountNote}>
-                  {a.removed
+                  {ownStop ? windowStopText(t, ownStop, view.kind, now, locale) : a.removed
                     ? t('quota_forecast.account_removed', {
                         when: a.untilMs ? formatDayTime(a.untilMs, locale) : '—',
                       })
-                    : a.resetAtMs
+                    : !missing && a.resetAtMs
                       ? t('quota_usage.resets_at', { when: formatDayTime(a.resetAtMs, locale) })
                       : ''}
+                  {details && rate !== undefined && (
+                    <span className={styles.accountSeen}>
+                      {t('quota_forecast.pace_burn', { value: formatShare(rate, locale) })}
+                    </span>
+                  )}
                   {seen && <span className={styles.accountSeen}>{seen}</span>}
                 </span>
               </li>
@@ -591,12 +682,13 @@ function ForecastChart({
 
   // When no account can serve: one point on the forecast line and one line of words, called the
   // week running out when that is what it is.
-  const empty = run?.emptyAtMs ?? null;
+  const firstEmpty = run?.weekEmptyAtMs ?? run?.emptyAtMs;
+  const empty = firstEmpty && firstEmpty > now ? firstEmpty : null;
   const emptyText =
     empty === null
       ? ''
       : t(empty === run?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.empty_mark', {
-          when: formatDayTime(empty, locale),
+          when: `${formatDay(empty, locale)} ${formatTime(empty, locale)}`,
         });
   const emptyRef = useRef<SVGTextElement>(null);
   // The words' measured size, their top from the baseline; guessed until the page has drawn them.
@@ -671,7 +763,7 @@ function ForecastChart({
         ? { x: xOf(f, empty), y: yOf(f, stepAt(run.points, empty) ?? 0) }
         : null;
     const label =
-      width < 400 ? null : point &&
+      !details || width < 400 ? null : point &&
       placeLabel(
         f,
         point.x,
@@ -725,7 +817,7 @@ function ForecastChart({
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
     const figure = s.capacity > 0
-      ? t('quota_forecast.account_left', { value: formatShare(s.left / s.capacity, locale) }) +
+      ? t('quota_forecast.account_left', { value: formatShare(s.left, locale) }) +
         ' · ' + t('quota_forecast.accounts', { count: s.capacity })
       : t('quota_ledger.not_reported');
     const back = servesAgainAt(run, s);
@@ -745,8 +837,11 @@ function ForecastChart({
     setHovered(null);
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape' && picked !== null) {
+    if (e.key === 'Escape' && (picked !== null || focused || hovered !== null)) {
+      e.preventDefault();
       setPicked(null);
+      setHovered(null);
+      setFocused(false);
       return;
     }
     const next = stepStop(stops, chosen, e.key);
@@ -792,6 +887,7 @@ function ForecastChart({
         onPointerLeave={() => setHovered(null)}
         onClick={(e) => {
           setFocused(false);
+          setHovered(null);
           if (!stops.length) return;
           // Picking the picked point again lets it go.
           const at = stopAt(e);
@@ -823,7 +919,7 @@ function ForecastChart({
                 mask={faint}
               />
               <text className={styles.axis} x={PAD.left - 6} y={yOf(f, v) + 3.5} textAnchor="end">
-                {v.toLocaleString(locale)}
+                {formatShare(v, locale)}
               </text>
             </g>
           ))}
@@ -895,7 +991,6 @@ function ForecastChart({
           )}
         </svg>
       </div>
-      {point && !label && <p className={styles.note}>{emptyText}</p>}
       {legend.length > 0 && (
         <ul className={styles.legend}>
           {legend.map(([look, key]) => (
