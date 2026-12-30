@@ -125,7 +125,9 @@ Claude Code session has after [step 3](../README.md#quick-start); anywhere else,
 
 ## In a terminal
 
-`show` and `watch` use the account selected for the next turn. When a different account served
+`show` and `watch` use the account selected for the next turn. When the proxy knows a
+substitute, the output names both accounts, for example “If k••• is unavailable, this session
+switches to p0•••”. When a different account served
 the last turn, **Last** and **Next** distinguish them. Check how much quota is left in the limiting window, when it resets and how old
 that reading is. A positive balance below 1% reads `<1% left`. A recent reading for another window cannot make it fresh. A resting account
 says when it is tried again, such as `b••• · resting · back in 4m · Likely next a•••`. While you
@@ -257,7 +259,7 @@ From a clone, `python3 scripts/quota-session.py` runs the same command.
 Codex CLI 0.177.3 and later can show the same session under its prompt, read only:
 
 ```text
-Quota Pilot  x•••  gpt-6.3-astra  30-day 20% left resets Sat 12:00  13m ago
+Quota Pilot  m••• gpt-6.3-astra  Weekly ━━╸─ 59% left  now  resets 1/2 12:00
 ```
 
 A warning takes priority over a balance. A narrow footer may wrap or truncate the line. Run

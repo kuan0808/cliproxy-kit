@@ -59,7 +59,7 @@
 
 ### 在輸入框旁看額度
 
-在 Claude Code 按「換帳號」，可以比較額度或變更模型。
+在 Claude Code 按「換帳號」可比較額度或變更模型。按「收合」後，第一行是帳號、模型和操作，第二行顯示剩餘額度。
 
 <p align="center">
   <picture>
@@ -77,7 +77,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/codex-dark.png">
-    <img src="docs/images/zh-TW/readme/codex-light.png" width="838" alt="Codex 的唯讀狀態列：Quota Pilot、帳號、gpt-5.5、每週額度剩 59%、重設時間和多久前讀取">
+    <img src="docs/images/zh-TW/readme/codex-light.png" width="838" alt="Codex 的唯讀狀態列：Quota Pilot、帳號、gpt-6.3-astra、每週額度剩 59%、重設時間和多久前讀取">
   </picture>
 </p>
 

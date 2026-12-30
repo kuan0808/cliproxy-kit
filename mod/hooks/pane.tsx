@@ -131,7 +131,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || c.disabled)] : P.dim
         const meter = [
           <Box key="label" width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>,
-          <Box key="left" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={P.track === 'subtle' && tone === P.green ? P.fg : tone}>{m ? t('{0} left', leftFigure(m.remaining)) : '—'}</Text></Box>,
+          <Box key="left" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone === P.dim ? P.dim : P.fg}>{m ? t('{0} left', leftFigure(m.remaining)) : '—'}</Text></Box>,
           <Box key="bar" width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w?.remaining ?? 0, barCells, tone)}</Box>,
         ]
         if (cells(caption) <= room - barCells) {

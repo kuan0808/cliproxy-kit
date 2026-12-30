@@ -6,7 +6,8 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import { DESK, fmtTokens } from './logic'
 import { cells, linesOf } from './copy'
-import { controls, modelLine, tiles, type Tile } from './glance'
+import { modelTitle } from './phrases'
+import { controls, foldedReadings, modelLine, tiles, type Tile } from './glance'
 import type { BarOf } from './pane'
 import { foldedAct, usedPercent, type Act, type BandInput, type Do, type Facts, type Row } from './view'
 
@@ -76,47 +77,55 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const folded = f.empty || mode === 'line' || (!mode && site.beneath)
   const notices = [f.top, f.under, f.extra].filter((r): r is Row => !!r)
     .map(r => rowCard(els, r, cols, t('working…')))
-  const actions = controls(i, f, act, folded, true)
+  const data = tiles(i, f)
+  const { quotas, takeover } = foldedReadings(data, f)
+  const short = folded && !!takeover && cols < 70
+  const actions = controls(i, f, act, folded, true, short)
   const buttons = (
     <Box key="controls" columnGap={0.5} rowGap={0.5} flexWrap="wrap" alignItems="center">
       {actions.map(a => <Button key={a.key} label={labelOf(a)} onPress={a.run!} />)}
     </Box>
   )
-  const data = tiles(i, f)
   const detail = (s: string) => <Text size="footnote" color={MUTED}>{s}</Text>
   const gauge = (x: Tile, size: number) => {
     const parts = x.parts.map(p => ({ fill: p.fill ?? 0, color: RING[p.tone] }))
     return <Svg key="ring" source={ring(size, parts)} alt="" width={size} height={size} />
   }
-  const value = (x: Tile) => <Text weight="semibold" tabular color={DESK[x.tone]}>{x.value}</Text>
+  const value = (x: Tile) => <Text weight="semibold" tabular color={x.tone === 'dim' ? DESK.dim : DESK.fg}>{x.value}</Text>
   const card = (key: string, children: RenderChildren[]) => (
     <Box key={key} borderStyle="round" paddingX={1.5} paddingY={1} flexDirection="column" flexGrow={1} width={0} minWidth={0} justifyContent="center">
       {children}
     </Box>
   )
   const who = (
-    <Box key="identity" alignItems="center" columnGap={1.5} minWidth={0}>
+    <Box key="identity" alignItems="center" columnGap={1} minWidth={0}>
       <Svg source={avatar(folded ? 20 : 38, f.account)} alt={t('Account')} width={folded ? 20 : 38} height={folded ? 20 : 38} />
-      <Box flexDirection="column" minWidth={0} flexShrink={1}>
+      <Box flexDirection={folded ? 'row' : 'column'} alignItems={folded ? 'center' : 'flex-start'} columnGap={1} minWidth={0} flexShrink={1}>
         <Text weight="semibold">{f.account}</Text>
-        {f.note ? detail(f.note) : null}
+        {f.note && (!folded || cols >= 70) ? detail(f.note) : null}
         {!folded ? <Text color={f.route ? DESK.aqua : DESK.fg}>{modelLine(f)}</Text> : null}
       </Box>
     </Box>
   )
   const content: RenderChildren[] = []
   if (folded) {
+    const dated = cols >= 42 * quotas.length && !quotas.some(x => x.status)
     content.push(
-      <Box key="strip" columnGap={2} rowGap={1} alignItems="center" flexWrap="wrap">
+      <Box key="session" columnGap={2} rowGap={0.5} alignItems="center" flexWrap="wrap">
         {who}
-        <Text color={f.route ? DESK.aqua : DESK.dim}>{modelLine(f)}</Text>
-        {f.empty ? null : data.map(x => (
+        <Text color={f.route ? DESK.aqua : DESK.dim}>{short ? modelTitle(f.model) : modelLine(f, cols < 70)}</Text>
+        {takeover ? detail(takeover) : null}
+        {buttons}
+      </Box>,
+    )
+    if (!f.empty) content.push(
+      <Box key="balances" columnGap={2} rowGap={0.5} alignItems="center" flexWrap="wrap">
+        {quotas.map(x => (
           <Box key={x.key} gap={0.75} alignItems="center" flexWrap="wrap">
             {gauge(x, 18)}{detail(x.label)}{value(x)}
-            {x.key === 'all' || cols >= 140 && x.key !== 'ctx' ? detail(x.caption) : null}
+            {x.status || dated && x.caption ? detail(x.status || x.caption) : null}
           </Box>
         ))}
-        {buttons}
       </Box>,
     )
   } else {

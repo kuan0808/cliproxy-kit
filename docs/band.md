@@ -6,7 +6,12 @@
 
 ## In Claude Code
 
-The cards stay open during a turn. Choose **less** for a compact view.
+The cards stay open during a turn. Choose **less** for the account, model and controls on
+the first line and the remaining quota below. Reset times appear when both fit. If the
+session identifies an account that can take over, its name stays on the first line.
+
+Choose **more** (**Expand** on desktop) for context, cache lifetime and the weekly total.
+**Quota** lists each account’s limits and reset times.
 
 | On the band | Means |
 | --- | --- |
@@ -29,7 +34,7 @@ The cards stay open during a turn. Choose **less** for a compact view.
 | `Back to <model>` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
-| `more` / `less` | Cards or one line, until the turn changes (**Expand** / **Collapse** in the desktop app). |
+| `more` / `less` | Show or fold the cards until the next turn (**Expand** / **Collapse** in the desktop app). |
 
 **Identify this client.** After a successful Claude turn, open **Switch** or **Change
 model** and choose **Identify this client**. It shows the reference that a rule for

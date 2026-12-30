@@ -1,4 +1,4 @@
-// Mounted by readme-pictures.ts in a copy of the band: prints what a terminal of 104 columns draws, in
+// Mounted by readme-pictures.ts in a copy of the band: prints what a terminal of 103 columns draws, in
 // both languages, for a warm session and for one before a cold turn with its switch menu open.
 import { mock, test } from 'claude-code/testing'
 import type { Snap } from '../types'
@@ -93,7 +93,7 @@ for (const lang of ['en', 'zh-TW']) for (const state of ['band', 'buttons']) {
     if (state === 'buttons') for (let m = 0; m < 70; m++) await clock.advance(MIN)
     const ui = await $.ui.mount({
       plugin: 'quota-band', surface: 'terminal', component: 'AbovePrompt',
-      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 104, scroll: { offset: 0, bodyRows: 20 }, view: {} },
+      props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 103, scroll: { offset: 0, bodyRows: 20 }, view: {} },
     })
     if (state === 'buttons') await ui.press({ key: 'switch' })
     console.log(`drawn ${lang} ${state} ${JSON.stringify(await ui.drawn())}`)

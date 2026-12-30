@@ -59,7 +59,8 @@ The **quota band** sits above the Claude Code prompt. It shows your account, quo
 
 ### See quota where you type
 
-Open **Switch** in Claude Code to compare accounts or change models.
+Open **Switch** in Claude Code to compare accounts or change models. Choose **less** to keep
+the account, model and controls on one line and the remaining quota below.
 
 <p align="center">
   <picture>
@@ -77,7 +78,7 @@ Open **Switch** in Claude Code to compare accounts or change models.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/codex-dark.png">
-    <img src="docs/images/readme/codex-light.png" width="838" alt="Codex's footer, read only: Quota Pilot, the account, gpt-5.5, 59% of the weekly quota left, its reset and the age of the reading">
+    <img src="docs/images/readme/codex-light.png" width="838" alt="Codex's footer, read only: Quota Pilot, the account, gpt-6.3-astra, 59% of the weekly quota left, its reset and the age of the reading">
   </picture>
 </p>
 

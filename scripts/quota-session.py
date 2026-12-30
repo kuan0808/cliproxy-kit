@@ -433,7 +433,8 @@ COPY = {
     'last': ('Last', '上一輪', '上一轮', 'Последний'),
     'next': ('Next', '下一輪', '下一轮', 'Следующий'),
     'likely': ('Likely next', '下一輪可能使用', '下一轮可能使用', 'Вероятно далее'),
-    'other': ('If unavailable', '無法使用時', '不可用时', 'Если недоступен'),
+    'other': ('If {0} is unavailable, this session switches to {1}', '{0} 無法使用時，改用 {1}',
+              '{0} 不可用时，改用 {1}', 'Если {0} недоступен, диалог перейдёт на {1}'),
     'removed': ('Removed account', '帳號已移除', '账号已移除', 'Аккаунт удалён'),
     # Before a reply, and after one the proxy cannot tie to its conversation: a read tells neither apart.
     'no_reply': ('No linked reply yet', '尚無已連結的回覆', '尚无已关联的回复', 'Связанных ответов пока нет'),
@@ -447,17 +448,17 @@ COPY = {
     'span_m': ('{n}m', '{n} 分鐘', '{n} 分钟', '{n} мин'),
     'span_s': ('{n}s', '{n} 秒', '{n} 秒', '{n} с'),
     'secondary': ('Secondary', '次要時段', '次要时段', 'Второй лимит'),
-    'reset_in': ('resets in {0} min', '{0} 分鐘後重設', '{0} 分钟后重置', 'сброс через {0} мин'),
+    'today': ('today {0}', '今天 {0}', '今天 {0}', 'сегодня в {0}'),
     'resets': ('resets {0}', '{0} 重設', '{0} 重置', 'сброс {0}'),
-    'tomorrow': ('tomorrow {0}', '明天 {0}', '明天 {0}', 'завтра {0}'),
+    'date': ('{0}/{1}', '{0}/{1} {2}', '{0}/{1} {2}', '{1:02}.{0:02}'),
     'days': ('Mon Tue Wed Thu Fri Sat Sun', '週一 週二 週三 週四 週五 週六 週日', '周一 周二 周三 周四 周五 周六 周日', 'пн вт ср чт пт сб вс'),
-    'months': ('Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', '', '', 'янв. февр. мар. апр. мая июн. июл. авг. сент. окт. нояб. дек.'),
     'stale': ('stale', '資料過時', '数据过时', 'устарело'),
     'incomplete': ('incomplete', '讀數不完整', '读数不完整', 'неполные данные'),
     'confirming': ('confirming', '確認中', '确认中', 'подтверждается'),
     'age_unknown': ('unknown', '未知', '未知', 'нет данных'),
     'times_unknown': ('Reading and reset times unknown', '讀取與重設時間未知', '读取和重置时间未知', 'Время замера и сброса неизвестно'),
     'unread': ('No reading yet', '尚無讀數', '暂无读数', 'Нет данных'),
+    'footer_now': ('now', '剛剛', '刚刚', 'только что'),
     'now': ('just now', '剛剛', '刚刚', 'только что'),
     'ago': ('{0} ago', '{0}前', '{0}前', '{0} назад'),
     'short_m': ('{n}m', '{n} 分', '{n} 分', '{n} мин'),
@@ -686,30 +687,20 @@ def left_label(left):
 
 
 def reset_label(value, now, stale=False):
-    """Like the band, round up and compare local calendar days, even across midnight."""
+    """Match the Ledger's local date and minute, including a date across midnight."""
     at = instant(value)
     if not at or at <= now:
         return words('reset_unknown') if value or stale else ''
-    if at - now < 3600:
-        return words('reset_in').format(math.ceil((at - now) / 60))
     try:
-        d = datetime.datetime.fromtimestamp(math.ceil(at / 60) * 60)
+        d = datetime.datetime.fromtimestamp(math.floor(at / 60 + .5) * 60)
     except (ValueError, OverflowError, OSError):
         return words('reset_unknown')
-    days = (d.date() - datetime.datetime.fromtimestamp(now).date()).days
-    when = d.strftime('%H:%M')
-    if days == 1:
-        when = words('tomorrow').format(when)
-    elif 2 <= days <= 6:
-        when = f"{words('days').split()[d.weekday()]} {when}"
-    elif days > 6:
-        months = words('months').split()
-        if not months:
-            when = f'{d.month}/{d.day} {when}'
-        elif months[0] == 'Jan':
-            when = f'{months[d.month-1]} {d.day}, {when}'
-        else:
-            when = f'{d.day} {months[d.month-1]} {when}'
+    hour = d.strftime('%H:%M')
+    if d.date() == datetime.datetime.fromtimestamp(now).date():
+        when = words('today').format(hour)
+    else:
+        date = words('date').format(d.month, d.day, words('days').split()[d.weekday()])
+        when = f'{date} {hour}'
     return words('resets').format(when)
 
 
@@ -732,6 +723,13 @@ def ago(seconds):
 def balance_color(left):
     """Match the Ledger and Settings levelOf thresholds on the original fraction."""
     return 'red' if left < .30 else 'yellow' if left < .70 else 'green'
+
+
+def gauge(left):
+    """Four cells for a colour display. A positive reading always has a visible tip."""
+    halves = max(int(left > 0), math.floor(left * 8 + .5))
+    fill = '━' * (halves // 2) + ('╸' if halves % 2 else '')
+    return fill, '─' * (4 - len(fill))
 
 
 def reading(c, now, *, footer=False, cached=False):
@@ -757,20 +755,24 @@ def reading(c, now, *, footer=False, cached=False):
         age, reset = words('times_unknown'), ''
     name, value = window_name(kind), left_label(left)
     color = 'status-metadata' if muted else balance_color(left)
+    fill, track = gauge(left)
     if footer:
-        # Keep the window, value and reset together before the age in a narrow footer.
+        # Keep the reading and age together ahead of the longer calendar date.
         tail = '  ' + ' · '.join(detail) if detail else ''
+        tail += '  ' + (words('footer_now') if age == words('now') else age)
         if reset:
-            tail += ' ' + reset
-        tail += '  ' + age
-        return {'type': 'text', 'children': [name + ' ', ui_text(value, color, bold=not muted),
-                                             ui_text(tail, 'status-metadata')]}
+            tail += '  ' + reset
+        return {'type': 'text', 'children': [
+            name + ' ', ui_text(fill, color), ui_text(track, 'status-metadata'), ' ',
+            ui_text(value, 'status-metadata' if muted else None, bold=not muted),
+            ui_text(tail, 'status-metadata')]}
     detail.append(age)
     if reset:
         detail.append(reset)
     if sys.stdout.isatty() and os.environ.get('TERM', 'dumb') != 'dumb' and not os.environ.get('NO_COLOR'):
-        style = {'status-metadata': '2', 'red': '1;31', 'yellow': '1;33', 'green': '1;32'}[color]
-        value = f'\033[{style}m{value}\033[0m'
+        style = {'status-metadata': '2', 'red': '31', 'yellow': '33', 'green': '32'}[color]
+        bar = f'\033[{style}m{fill}\033[0m\033[2m{track}\033[0m'
+        return ' · '.join([f"{name} {bar} \033[{2 if muted else 1}m{value}\033[0m", *detail])
     return ' · '.join([name, value, *detail])
 
 
@@ -898,8 +900,8 @@ def render(doc, now, reminder=None):
     if doc.get('accounts_unread'):
         lines.append(words('accounts_unread'))
     on, other = session.get('auth_id'), session.get('takeover')
-    if session.get('next_auth_id') in (None, '', on) and other in label and other != on:
-        lines.append(f"{words('other')} {label[other]}")
+    if session.get('next_auth_id') in (None, '', on) and on in label and other in label and other != on:
+        lines.append(words('other').format(label[on], label[other]))
     if provider == 'claude' and isinstance(session.get('extra_offer'), dict):
         offer = session['extra_offer']
         result = preference_result(doc)
@@ -1197,7 +1199,8 @@ def draw(doc, error, at, asked, now, since, had=False):
     if warning or doc.get('accounts_unread'):
         color = balance_color(session['reminder']['remaining']) if reminder else 'status-limit'
         parts.append(ui_text(warning or words('accounts_unread'), color))
-    parts += [ui_text(heading, 'status-thread'), ui_text(model_title(model), 'status-model')]
+    parts.append({'type': 'text', 'children': [
+        ui_text(heading, 'status-thread'), ' ', ui_text(model_title(model), 'status-model')]})
     if not warning:
         parts.append(reading(current, now, footer=True, cached=bool(stale)))
     return footer(*parts)

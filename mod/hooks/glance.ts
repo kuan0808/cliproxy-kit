@@ -5,7 +5,7 @@ import {
   fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
   restingNow,
 } from './logic'
-import { clockTime, leftFigure, modelTitle, phrases, usedFigure, when } from './phrases'
+import { clockTime, leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
 import type { Act, BandInput, Do, Facts, Meter, Row } from './view'
 
 export type Tone = 'green' | 'yellow' | 'red' | 'dim' | 'fg'
@@ -19,6 +19,8 @@ export type Tile = {
   parts: Part[]
   caption: string
   compact?: string
+  status?: string
+  takeover?: string
 }
 
 /** Remaining quota follows levelOf in ui/src/features/quota/constants.ts on every account. */
@@ -30,11 +32,11 @@ export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale
   const { t, locale } = f
   const at = Date.parse(m.resetAt ?? '')
   const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
-  const reset = at > now ? phrases(locale)('resets', when(at, now, locale))
+  const reset = at > now ? phrases(locale)('resets', resetTime(at, now, locale))
     : m.resetUnknown ? t('reset unknown') : ''
   const shared = Date.parse(m.blocker?.reset_at ?? '')
   const blocked = !m.blocker ? '' : [t(m.blocker.kind === '5h' ? '5-hour quota used up' : 'Weekly quota used up'), shared > now
-    ? phrases(locale)('resets', when(shared, now, locale)) : t('reset unknown')].join(' · ')
+    ? phrases(locale)('resets', resetTime(shared, now, locale)) : t('reset unknown')].join(' · ')
   const own = !blocked ? reset : reset && shared !== at ? m.label + ' ' + reset : ''
   return [
     blocked, m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '',
@@ -81,6 +83,8 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const next = view?.credentials.find(c => c.id === id)
   const back = others.map(c => ({ c, at: recoveryAt(c, f.model, i.now) }))
     .filter(x => x.at).sort((a, b) => a.at - b.at)[0]
+  const announced = next && [f.top, f.under].some(row =>
+    row?.key === 'alert' && row.title.includes(next.label) && (!row.short || row.short.includes(next.label)))
   const caption = i.bandError ? t('stale')
     : next ? t('{0} can take over', next.label)
     : pool?.stale ? t('stale')
@@ -91,8 +95,17 @@ function poolTile(i: BandInput, f: Facts): Tile {
       : t('No confirmed successor')
   return {
     key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts, caption,
+    takeover: next && !announced && !i.bandError ? caption : undefined,
     tone: known && !pool?.stale ? 'fg' : 'dim',
   }
+}
+
+// In a compact view only show a successor named by the current session. A recovery
+// time and the segmented total belong to the open cards.
+export function foldedReadings(data: Tile[], f: Facts) {
+  const quotas = data.slice(0, f.quota.length)
+  const takeover = data.find(x => x.key === 'all')?.takeover
+  return { quotas, takeover }
 }
 
 export function modelLine(f: Facts, short = false) {
@@ -113,8 +126,8 @@ export function tiles(i: BandInput, f: Facts): Tile[] {
       key: q.key, label: m?.label ?? q.label, value: m ? say('left', leftFigure(m.remaining)) : '—',
       tone, parts: [{ fill: m ? m.remaining / 100 : null, tone }],
       caption: m ? resetCaption(m, i.now, f) : q.missing,
-      compact: m && !m.blocker && !m.stale && !m.incomplete && !m.confirming && m.reset && locale === 'en'
-        ? t('resets in {0}', m.reset) : undefined,
+      status: m?.blocker ? t(m.blocker.kind === '5h' ? '5-hour quota used up' : 'Weekly quota used up')
+        : m?.stale ? t('stale') : m?.incomplete ? t('incomplete') : m?.confirming ? t('confirming') : undefined,
     }
   })
   const contextTone: Tone = !ctx ? 'dim' : ctx.left <= 0 ? 'red' : ctx.left < 30 ? 'yellow' : 'green'

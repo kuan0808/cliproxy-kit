@@ -69,7 +69,7 @@ if __name__ == '__main__':
     views = [('terminal', n) for n in [60, 80, 120, 140, 200]] + [('desktop', 60), ('desktop', 100)]
     checks = {
         'glance': ['k•••', 'Max 5x', '剩 25%', '剩 64%', '已用 18%', 'high', '快取',
-                   '剩 90% / 400%', 'p0•••', '恢復', '收合', '34 分鐘後重設'],
+                   '剩 90% / 400%', 'p0•••', '恢復', '收合', '今天', ':46 重設'],
         'working': ['Max 5x', '剩 25%', '剩 64%', '已用 18%', '快取', '剩 90% / 400%'],
         'next': ['剩 8%', '剩 62%', 'p0••• 可接手'],
         'priced': ['184k', 'API 估價 $1.47', '交接'],
@@ -82,21 +82,28 @@ if __name__ == '__main__':
         'unknown': ['讀數不完整'],
         'stale': ['資料過時', '45 分鐘前'],
         'fable': ['每週', 'Fable', '剩 76%'],
-        'blocked-five': ['剩 76%', '5 小時額度已用完', '34 分鐘後重設'],
+        'blocked-five': ['剩 76%', '5 小時額度已用完', '今天', ':46 重設'],
         'blocked-family': ['剩 0%', '每週 Fable', '剩 76%', '每週額度已用完'],
         'near': ['額度偏低', '剩 8%', '剛剛'],
         'extended': ['30 天', '剩 11%'],
-        'fold': ['剩 25%', '剩 64%', 'p0•••', '恢復'],
+        'fold': ['剩 25%', '剩 64%', 'Opus 5.6'],
+        'fold-next': ['剩 8%', 'p0••• 可接手'],
+        'fold-replaced': ['gpt-6.3-astra', '換回 Opus 5.6'],
+        'fold-imminent': ['下一輪可能使用 p0•••', '剩 0%'],
+        'fold-stale': ['剩 25%', '資料過時'],
+        'fold-blocked-family': ['剩 76%', '每週額度已用完'],
         'collapse': ['收合', '剩 25%', '每週', '剩 64%', '快取', '剩 90% / 400%'],
         'paid': ['可能產生額外費用', '優先使用 k•••'],
         'pane': ['剩 25%', '剩 26%', '剩 0%', '剩 79%', '每週額度已用完', '184k / 1M', '59 分鐘', '建議交接'],
     }
-    jobs = [dict(id=f'{scene}-{surface}-{width}', scene=scene, lang='zh-TW', surface=surface,
+    jobs = [dict(id=f'{scene}-{surface}-{width}', scene=scene.removeprefix('fold-'), lang='zh-TW', surface=surface,
+                 press=['view-line'] if scene.startswith('fold-') else [],
                  cols=48 if scene in ('pane', 'blocked-five') and surface == 'terminal' else width)
             for scene in checks for surface, width in views]
     trees = draw(ROOT / 'mod', jobs)
     for job in jobs:
-        name, scene = job['id'], job['scene']
+        name = job['id']
+        scene = ('fold-' if job['press'] else '') + job['scene']
         text = words(trees[name]).replace('\u00a0', ' ')
         for expected in checks[scene]:
             assert expected.replace(' ', '') in text.replace(' ', ''), (name, expected, text)
@@ -104,17 +111,30 @@ if __name__ == '__main__':
             for required in ('OpenAI', '後續訊息', '完整對話', '工具資料', '背景請求', '快取'):
                 assert required in text, (name, required, text)
             assert text.index(checks[scene][0]) < text.index('改用 gpt-6.3-astra'), (name, text)
-        if scene in ('glance', 'pane', 'blocked-family', 'blocked-five'):
+        if scene == 'fold-imminent':
+            assert text.count('p0•••') == 1, (name, text)
+        if scene == 'fold':
+            assert not any(v in text for v in ('上下文', '快取', '合計', '恢復')), (name, text)
+            if job['surface'] == 'terminal':
+                bars = re.findall('[━╸─]+', text)
+                assert len(bars) == 2 and len(bars[0]) == len(bars[1]), (name, text)
+                assert text.index('[更多]') < text.index('5 小時'), (name, text)
+                assert 'backgroundColor' not in json.dumps(trees[name]), (name, text)
+        if scene == 'fold-next' and job['surface'] == 'terminal':
+            first = re.search('[━╸─]+', text).group()
+            other = words(trees[name.replace('fold-next-', 'fold-')])
+            assert first != re.search('[━╸─]+', other).group(), (name, text)
+        if scene in ('glance', 'pane', 'fold', 'blocked-family', 'blocked-five'):
             colors = dict(balance_colors(trees[name]))
             if scene in ('blocked-family', 'blocked-five'):
                 assert colors['剩 76%'] == colors['剩 0%'] == 'inactive', (name, colors)
             else:
-                assert colors['剩 25%'] == 'error' and colors['剩 64%'] == 'warning', (name, colors)
+                assert colors['剩 25%'] == colors['剩 64%'] == 'text', (name, colors)
             if scene == 'pane':
-                assert colors['剩 79%'] == 'inactive' and colors['剩 59%'] == 'warning', (name, colors)
+                assert colors['剩 79%'] == 'inactive' and colors['剩 59%'] == colors['剩 76%'] == 'text', (name, colors)
         if scene == 'blocked-family':
             # The plugin host may use UTC. Both clocks must show the same future Sunday reset.
-            clocks = re.findall(r'週日(\d{2}:00)重設', text.replace(' ', ''))
+            clocks = re.findall(r'1/3週日(\d{2}:00)重設', text.replace(' ', ''))
             assert len(clocks) == 2 and clocks[0] == clocks[1], (name, text)
         if scene == 'glance':
             assert '可接手' not in text and '已用 75%' not in text, (name, text)

@@ -68,8 +68,8 @@ for (const [scene, lang] of [...new Set(jobs.map(j => `${j.scene} ${j.lang}`))].
       const open = [...(s.press ?? []), ...(job.press ?? [])]
       for (const key of open) await ui.press({ key }).catch((e: unknown) => console.log(`no control ${key} in ${job.id}: ${e}`))
       console.log(`drawn ${job.id} ${JSON.stringify(await ui.drawn())}`)
-      // The next job starts from the folded band again.
-      if (open.length) await ui.press({ key: scene === 'fold' ? 'view-cards' : 'no' }).catch(() => undefined)
+      // Restore the cards even when a single job folded a different scene.
+      if (open.length) await ui.press({ key: open.at(-1) === 'view-line' ? 'view-cards' : 'no' }).catch(() => undefined)
       await ui.unmount()
     }
     release()

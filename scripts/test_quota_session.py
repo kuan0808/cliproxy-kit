@@ -19,6 +19,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote
+from unittest import mock
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quota-session.py')
 KEY = 'made-up-session-key-' + 'Q' * 12
@@ -390,25 +391,31 @@ for value, label in [(0, '0% left'), (.005, '<1% left'), (.29, '29% left'), (.62
     check(qs.left_label(value) == label, f'left at {value}')
 for seconds, text in [(59, 'just now'), (90, '2m ago'), (3900, '1h 5m ago'), (90000, '1d 1h ago')]:
     check(qs.ago(seconds) == text, f'age for {seconds}')
-for seconds, text in [(-1, 'Reset time unknown'), (1, 'resets in 1 min'), (3599, 'resets in 60 min'),
-                      (3601, 'resets 13:01'), (86400, 'resets tomorrow 12:00'),
-                      (259200, 'resets Sat 12:00'), (604800, 'resets Dec 30, 12:00')]:
+for seconds, text in [(-1, 'Reset time unknown'), (31, 'resets today 12:01'), (3599, 'resets today 13:00'),
+                      (3601, 'resets today 13:00'), (86400, 'resets 12/24 12:00'),
+                      (259200, 'resets 12/26 12:00'), (604800, 'resets 12/30 12:00')]:
     value = datetime.datetime.fromtimestamp(noon + seconds).astimezone().isoformat()
     check(qs.reset_label(value, noon) == text, f'reset at {value}')
+with mock.patch.dict(os.environ, {'LC_ALL': 'zh_TW.UTF-8'}):
+    value = datetime.datetime(2027, 1, 3, 21, 0).astimezone().isoformat()
+    check(qs.reset_label(value, noon) == '1/3 週日 21:00 重設', 'dated reset matches the Ledger')
 check(qs.reset_label(None, noon) == '' and qs.reset_label('bad', noon) == 'Reset time unknown', 'missing and invalid reset')
 targets = json.loads(json.dumps(doc()))
 targets['pool']['claude']['credentials'][1].update(limiting_window='5h', windows=[
     dict(kind='5h', remaining=.259, observed_at=iso(-3), reset_at=iso(2030))])
 answers[BASE+'session'] = (200, targets)
-for lang, phrase in [('en', '25% left · just now · resets in 34 min'), ('zh-TW', '剩 25% · 剛剛 · 34 分鐘後重設'),
-                     ('zh-CN', '剩 25% · 刚刚 · 34 分钟后重置'), ('ru', 'осталось 25% · только что · сброс через 34 мин')]:
+for lang, prefix in [('en', '25% left · just now'), ('zh-TW', '剩 25% · 剛剛'),
+                     ('zh-CN', '剩 25% · 刚刚'), ('ru', 'осталось 25% · только что')]:
+    with mock.patch.dict(os.environ, {'LC_ALL': lang}):
+        deadline = targets['pool']['claude']['credentials'][1]['windows'][0]['reset_at']
+        phrase = prefix + ' · ' + qs.reset_label(deadline, time.time())
     env = {**ENV, 'LANG': lang, 'TERM': 'xterm-256color'}
     code, out, _ = run('show', '--session', SESSION, env=env)
     check(code == 0 and phrase in out and '\x1b' not in out, f'{lang} target, no escapes on a pipe: {out!r}')
     code, out, _ = run('switch', B, '--session', SESSION, env={**env, 'NO_COLOR': '1'}, tty_answer=b'\n')
     check(code == 1 and len(seen) == 1 and phrase in out.partition('[y/N]')[0], f'{lang} before consent: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, env={**ENV, 'TERM': 'xterm-256color'}, tty_answer=b'n\n')
-check(code == 1 and '\x1b[1;31m25% left\x1b[0m' in out and len(seen) == 1, 'low target at a colour terminal')
+check(code == 1 and '\x1b[31m━' in out and '\x1b[1m25% left\x1b[0m' in out and len(seen) == 1, 'low target at a colour terminal')
 
 # The session resource already decided the limiting window. No account in
 # the ordinary pool below supplies that figure. No client command is needed.
@@ -449,7 +456,9 @@ for lang, line in [('en', 'b••• · resting · back in 4m · Likely next a�
 for until, said in [(20, '<1m'), (59 * 60 + 5, '59m'), (3600 + 5, '1h'), (3900 + 5, '1h 5m'), (11 * 3600 + 305, '11h')]:
     answers[BASE + 'session'] = (200, rested(B, until, False))
     code, out, _ = run('show', '--session', SESSION)
-    check(f'b••• · resting · back in {said}' in out.splitlines() and 'If unavailable a•••' in out, f'rest of {until}s: {out!r}')
+    check(f'b••• · resting · back in {said}' in out.splitlines() and 'If b••• is unavailable, this session switches to a•••' in out, f'rest of {until}s: {out!r}')
+code, out, _ = run('show', '--session', SESSION, env={**ENV, 'LANG': 'zh-TW'})
+check('b••• 無法使用時，改用 a•••' in out.splitlines(), f'named takeover: {out!r}')
 for until, said in [(245, '  b••• · resting · back in 4m · quota-session'), (-5, '  b••• · quota-session')]:
     answers[BASE + 'session'] = (200, rested(A, until, False))
     code, out, _ = run('show', '--session', SESSION)

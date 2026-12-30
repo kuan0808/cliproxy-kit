@@ -2502,7 +2502,7 @@ root:
 
 `readme/band-*.png`, `readme/buttons-*.png`, `desktop.png` and `fable.png` show the band, drawn as in
 [Desktop preview](#desktop-preview). `readme/codex-*.png` is the end of a real Codex 0.179.0 screen:
-in tmux at 103 columns, on `gpt-5.5`, against a made-up upstream that also answers `/session`. Its
+in tmux at 103 columns, on `gpt-6.3-astra`, against a made-up upstream that also answers `/session`. Its
 colours come from `tmux capture-pane -e`, and Codex picks them from the background that tmux's
 `window-style` sets. `readme/hero-*.svg` and `readme/connect-*.svg` are drawn by hand: the words in
 `connect` are live text, and the hero's are outlines of Inter.
@@ -2517,6 +2517,11 @@ Code's theme colours (`C` in `logic.ts`), so text and its background follow a li
 together. The shared `copy.ts` and `phrases.ts` catalogs follow the process locale.
 `glance.ts` supplies both surfaces with the same readings. The open view stays stable while
 Claude works. A manual fold, another mod or a small host can use the compact layout instead.
+The first row groups identity, any confirmed takeover and actions. The second gives each quota
+an equal-length gauge and a remaining percentage. The terminal fits status words before gauges
+and adds reset times together when space permits. With one row it prioritizes the limiting
+window and controls. Context, cache and the weekly total stay in the cards. The account pane
+retains the individual limits, exact context and cache detail.
 
 A warning keeps the first row while it is true: a read error, else a running retry or the hang
 watch, else the plugin's warnings, a low-quota reminder and a cold next turn. What the reader has
@@ -2583,9 +2588,13 @@ A weekly total adds percentage points over independent seats and labels the deno
 A missing or pending reading withholds the total. A family allowance blocked by an exhausted
 shared five-hour or weekly window keeps its own number in grey. It names the blocking window
 and its known reset. If both block it, the later reset controls. A missing deadline stays unknown.
-As in Ledger and Settings, measured balances below 30% are red, 30% to under 70% amber and
-70% or more green. Empty tracks and unavailable readings use inactive ink. Terminal themes
-supply the actual colours. Uncoloured output still labels every remaining percentage.
+The level colour belongs to the gauge. Below 30% it is red, from 30% to under 70% amber,
+and from 70% green. Measured balances use foreground text. Empty, blocked and uncertain
+readings use inactive ink. Positive terminal fills start at half a cell. Codex and a colour
+terminal use four cells. Piped output keeps the words and numbers without the gauge.
+Reset times follow the Ledger’s local calendar, rounded to the nearest minute. Today has a
+clock, other days have a date and clock, and Chinese also gives the weekday. A reset
+does not promise a new account selection.
 
 The quota pane lists the [windows in the band snapshot](#reading-quota), one row per kind
 any account of the provider reports or says it lacks. Each row keeps its meter space and
@@ -2739,7 +2748,7 @@ To see the band there without the app: a scratch test in `mod/tests` (fixtures f
 `band.test.ts`) prints `JSON.stringify(await ui.drawn())` for a `surface: 'desktop'` mount, a small
 script maps that tree to HTML with the rules above, and a browser screenshots it; remove the scratch
 files after. A `surface: 'terminal'` mount gives the terminal's tree: widths in `ch`, a wide
-character in two, and Claude Code's own theme colours. The READMEs' two bands are that tree at 104
+character in two, and Claude Code's own theme colours. The READMEs' two bands are that tree at 103
 columns, in 13 px Menlo on 20 px lines, in a rounded window 838 CSS px wide: `band` with a warm cache
 and its name on it, and `buttons` before a cold turn, with the switch menu open and its three controls
 numbered as the list below it numbers them. `LANG` in the stubbed environment picks the language. The

@@ -2,8 +2,9 @@
 // complete window, or an equal part of the weekly total. A positive fraction always leaves ink.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { cells, wrapped } from './copy'
-import { controls, tiles, type Part, type Tile, type Tone } from './glance'
+import { controls, foldedReadings, modelLine, tiles, type Part, type Tile, type Tone } from './glance'
 import { C } from './logic'
+import { modelTitle } from './phrases'
 import type { Act, BandInput, Do, Facts, Row } from './view'
 
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -13,9 +14,9 @@ export function cellBar(els: Els) {
   const { Text } = els
   return (fraction: number, width: number, color: string, rule = false) => {
     if (rule) return <Text color={C.track}>{'─'.repeat(width)}</Text>
-    const eighths = fraction > 0 ? Math.max(1, Math.round(Math.min(1, fraction) * width * 8)) : 0
-    const fill = '█'.repeat(Math.floor(eighths / 8)) + ' ▏▎▍▌▋▊▉'[eighths % 8]!.trim()
-    return <Text><Text color={color}>{fill}</Text><Text color={C.track}>{'━'.repeat(Math.max(0, width - fill.length))}</Text></Text>
+    const halves = fraction > 0 ? Math.max(1, Math.round(Math.min(1, fraction) * width * 2)) : 0
+    const fill = '━'.repeat(Math.floor(halves / 2)) + (halves % 2 ? '╸' : '')
+    return <Text><Text color={color}>{fill}</Text><Text color={C.track}>{'─'.repeat(width - fill.length)}</Text></Text>
   }
 }
 
@@ -40,10 +41,10 @@ const sizeOf = (actions: Act[]) => actions.reduce((width, a) => width + 1 + cell
 export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: BandSite, below: RenderElement): RenderElement {
   const { Box, Text, Button } = els
   const { t } = f
-  const width = Math.max(20, site.bodyColumns - 1)
+  const width = Math.max(20, site.bodyColumns)
   const dim = (s: string) => <Text color={C.dim}>{s}</Text>
   const figure = (s: string, tone: Tone) => (
-    <Text bold color={tone === 'green' ? C.fg : C[tone]} backgroundColor={tone === 'yellow' ? C.row : undefined}>{s}</Text>
+    <Text bold color={tone === 'dim' ? C.dim : C.fg}>{s}</Text>
   )
   const link = (a: Act) => a.run
     ? <Button key={a.key} label={a.label} plain onPress={a.run} />
@@ -88,7 +89,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   }
   const notices = [f.top, f.under, f.extra].filter((r): r is Row => !!r).map(notice)
   const content = tiles(i, f)
-  const one = width >= (f.locale === 'ru' ? 26 : f.locale === 'en' ? 22 : 19) * (content.length + 1)
+  const one = (content.length !== 5 || width >= 115) && width >= (f.locale === 'ru' ? 26 : f.locale === 'en' ? 22 : 19) * (content.length + 1)
   const room = site.maxRows - notices.length
   const view = i.ui.viewTurn === i.ui.turns ? i.ui.viewOverride : ''
   const columns = one ? content.length + 1 : content.length === 6 && width >= 68 ? 4 : 3
@@ -96,60 +97,61 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const folded = f.empty || view === 'line' || (!view && site.beneath) || room < rowsNeeded || width < 51
   const buttons = controls(i, f, act, folded, false)
   if (folded) {
-    const pool = content.find(x => x.key === 'all')
-    const quotas = content.filter(x => !['ctx', 'cache', 'all'].includes(x.key))
-    const context = content.find(x => x.key === 'ctx')!
-    const cache = content.find(x => x.key === 'cache')!
-    const read = (x: Tile) => <Box key={x.key} gap={1}>{dim(x.label)}{figure(x.value, x.tone)}</Box>
-    const compact = controls(i, f, act, true, false, true)
+    const { quotas, takeover } = foldedReadings(content, f)
     const canExpand = width >= 51 && room >= rowsNeeded
-    const keys = compact.filter(a => a.key !== 'view-cards' || canExpand)
-    const identity = <Text key="who" bold color={C.fg}>{f.account}</Text>
-    const model = <Text key="model" color={f.route ? C.aqua : C.dim}>{context.compact}</Text>
-    const primary = <Box key="actions" gap={1} flexWrap="wrap">{keys.map(link)}</Box>
-    const group = (key: string, kids: RenderChildren[]) => (
-      <Box key={key} width={width} columnGap={2} flexWrap="wrap" justifyContent="space-between">{kids}</Box>
+    const compact = controls(i, f, act, true, false, true).filter(a => a.key !== 'view-cards' || canExpand)
+    const who = <Text key="who" bold color={C.fg}>{f.account}</Text>
+    const row = (key: string, gap: number, children: RenderChildren[], wrap = true) => (
+      <Box key={key} width={width} columnGap={gap} flexWrap={wrap ? 'wrap' : undefined} alignItems="center">{children}</Box>
     )
-    const lines: RenderChildren[] = []
-    if (room <= 1 && !f.empty) {
-      // A host with a single row has no space to expand. Keep the limiting window
-      // and reserve the last cells for the actions and the next account.
-      const lead = quotas.find(x => x.key === 'limit') ?? quotas.reduce((a, b) => (a.parts[0]?.fill ?? 2) <= (b.parts[0]?.fill ?? 2) ? a : b)
-      let left = width - cells(f.account) - cells(lead.label + ' ' + lead.value) - sizeOf(keys) - 4
-      const tail: RenderChildren[] = []
-      if (pool && pool.parts.length) {
-        const count = Math.max(7, 2 * pool.parts.length - 1)
-        if (left >= count + 3) {
-          const named = left >= count + 3 + cells(pool.caption)
-          tail.push(<Box key="all" gap={1}>{pieces(els, pool.parts, count)}{named ? dim(pool.caption) : null}</Box>)
-          left -= count + 3 + (named ? cells(pool.caption) : 0)
-        }
-      }
-      for (const x of quotas) {
-        const need = cells(x.label + x.value) + 3
-        if (x !== lead && left >= need) { tail.unshift(read(x)); left -= need }
-      }
-      lines.push(group('short', [identity, read(lead), ...tail, primary]))
-    } else {
-      lines.push(group('balance', [identity, ...(!f.empty ? quotas.map(read) : []), primary]))
-      if (!f.empty) {
-        const tail: RenderChildren[] = [model]
-        const size = pool ? Math.max(7, Math.min(19, pool.parts.length * 3 - 1)) : 0
-        const poolWidth = pool ? cells(pool.short! + pool.caption) + size + 4 : 0
-        const details = cells(context.label + context.value + cache.label + cache.value) + 6
-        const spare = width - cells(context.compact!) - poolWidth
-        if (spare >= details) tail.push(read(context), read(cache))
-        const showSum = pool && spare - (spare >= details ? details : 0) >= cells(pool.value) + 1
-        if (pool) tail.push(
-          <Box key="all" gap={1} flexWrap="wrap">
-            {dim(pool.short!)}{showSum ? figure(pool.value, pool.tone) : null}
-            {pieces(els, pool.parts, size)}{dim(pool.caption)}
-          </Box>,
-        )
-        lines.push(group('status', tail))
-      }
+    const balance = (x: Tile, track: number, dated: boolean) => (
+      <Box key={x.key} gap={1}>
+        {dim(x.label)}
+        {track ? pieces(els, x.parts, track) : null}
+        {figure(x.value, x.tone)}
+        {x.status || dated && x.caption ? dim(x.status || x.caption) : null}
+      </Box>
+    )
+    if (room <= 1 || f.empty) {
+      const lead = quotas.find(x => x.key === 'limit') ?? quotas.reduce((a, b) =>
+        (a.parts[0]?.fill ?? 2) <= (b.parts[0]?.fill ?? 2) ? a : b)
+      const spare = width - cells(f.account + lead.label + lead.value) - sizeOf(compact) - 4
+      const line = row('short', 1, [
+        who, f.empty ? null : balance(lead, 0, false),
+        takeover && cells(takeover) <= spare ? dim(takeover) : null, ...compact.map(link),
+      ])
+      return <Box flexDirection="column">{notices}{line}{below}</Box>
     }
-    return <Box flexDirection="column">{notices}{lines}{below}</Box>
+
+    // One left edge, constant gutters. Budget the identity separately from the meters.
+    // Keep the answering model, a genuine takeover and the controls ahead of plan and effort.
+    const title = modelTitle(f.model)
+    const fixed = cells(f.account + (takeover ?? ''))
+    const span = (keys: Act[], gap: number) =>
+      fixed + keys.reduce((sum, a) => sum + cells(a.label) + gap, 0) + gap * (takeover ? 2 : 1)
+    const gap = span(compact, 3) + cells(title) <= width ? 3 : 1
+    const keys = canExpand && span(buttons, gap) + cells(modelLine(f, true)) <= width ? buttons : compact
+    const roomForModel = width - span(keys, gap)
+    const model = [modelLine(f), modelLine(f, true)].find(s => cells(s) <= roomForModel) ?? title
+    const plan = f.note && cells(f.note + ' ' + model) <= roomForModel
+    const identity = row('session', gap, [
+      plan ? <Box key="plan" gap={1}>{who}{dim(f.note)}</Box> : who,
+      <Text key="model" color={f.route ? C.aqua : C.dim}>{model}</Text>,
+      takeover ? dim(takeover) : null, ...keys.map(link),
+    ])
+
+    // Dates appear together or stay in the cards. Never spend a cell on a bar
+    // unless every window has the same length. Status text outranks the bars.
+    const count = quotas.length
+    const free = width - (count - 1) * 3 - quotas.reduce((n, x) =>
+      n + cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0), 0)
+    const dates = quotas.reduce((n, x) => n + 1 + cells(x.caption), 0)
+    const dated = free >= dates + count * 5 && quotas.every(x => x.caption && !x.status)
+    const length = Math.floor((free - (dated ? dates : 0)) / count) - 1
+    const track = length >= 4 ? Math.min(length, 10) : 0
+    // A row that fits exactly in terminal cells can wrap on subpixel font rounding.
+    const readings = row('balances', 3, quotas.map(x => balance(x, track, dated)), free < 0)
+    return <Box flexDirection="column">{notices}{identity}{readings}{below}</Box>
   }
 
   function account(w: number) {
@@ -169,7 +171,9 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   }
 
   function tile(x: Tile, w: number, track: number) {
+    // On a narrow host the final blank cell can hold the last character of a reset.
     const inner = w - 2
+    const edge = cells(x.caption) === inner + 1 && !x.compact
     const compact = x.value.replace(' / ', '/')
     const label = x.short && cells(x.label + ' ' + compact) > inner ? x.short : x.label
     const value = cells(label + ' ' + x.value) > inner ? x.key === 'cache' ? compact.replace(/ (?=\d)/, '') : compact : x.value
@@ -177,18 +181,19 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const caption = cells(x.caption) <= inner ? x.caption : x.key === 'ctx' && cells(shorter) > inner
       ? shorter.replace(' · ', ' ') : shorter
     // Break a long date at a space before splitting a two-character word such as 重設.
-    const lines = cells(caption) <= inner ? [caption] : caption.split(' · ').flatMap(part => {
-      const last = part.lastIndexOf(' ')
+    const lines = edge || cells(caption) <= inner ? [caption] : caption.split(' · ').flatMap(part => {
+      const clock = part.search(/ \d\d:\d\d /)
+      const last = clock > 0 ? clock : part.lastIndexOf(' ')
       if (cells(part) > inner && last > 0 && cells(part.slice(0, last)) <= inner && cells(part.slice(last + 1)) <= inner)
         return [part.slice(0, last), part.slice(last + 1)]
       return wrapped(part, inner)
     })
     return (
-      <Box key={x.key} width={w} paddingX={1} flexDirection="column" backgroundColor={C.tile}>
-        <Box justifyContent="space-between" columnGap={1} flexWrap="wrap">
+      <Box key={x.key} width={w} paddingLeft={1} paddingRight={edge ? 0 : 1} flexDirection="column" backgroundColor={C.tile}>
+        <Box width={inner} justifyContent="space-between" columnGap={1} flexWrap="wrap">
           {dim(label)}{figure(value, x.tone)}
         </Box>
-        {x.parts.length ? pieces(els, x.parts, x.key === 'all' ? inner : track) : dim(' ')}
+        {x.parts.length ? pieces(els, x.parts, x.key === 'all' || x.key === 'ctx' || x.key === 'cache' ? inner : Math.min(track, inner)) : dim(' ')}
         {lines.map((part, n) => <Text key={String(n)} color={C.dim}>{part || ' '}</Text>)}
       </Box>
     )
@@ -209,15 +214,18 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       full[1] = 16
       full[2] = width - 37
     } else if (f.locale?.startsWith('zh')) {
-      full[0] = Math.min(19, Math.max(17, width - 39))
-      full[1] = width - 22 - full[0]
-      full[2] = 20
+      full[0] = Math.min(19, Math.max(17, width - 40))
+      full[2] = Math.min(21, Math.max(20, width - 38))
+      full[1] = width - 2 - full[0] - full[2]
     }
   }
-  if (one && columns === 6 && floor < 20) {
-    full.splice(0, 6, 19, 17, 17, 20, width - 98, 20)
+  if (one && columns === 6 && floor < 21) {
+    // Reserve space for a dated reset, e.g. 1/3 週日 21:00 重設.
+    const spare = width - 115
+    const extra = Math.min(3, Math.floor(spare / 3))
+    full.splice(0, 6, 17 + extra, 17 + extra, 21, 20, 15 + spare - 2 * extra, 20)
   }
-  const track = Math.min(...full) - 2
+  const track = Math.min(...full.slice(1, f.quota.length + 1)) - 2
   for (let index = 0; index < items.length; index += columns) {
     const row = items.slice(index, index + columns)
     const widths = row.length === columns ? full : row.map((_, n) =>

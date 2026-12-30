@@ -6,7 +6,7 @@ import { until, type Theme } from './chrome.ts';
 import type { Lang } from './readme-terminal.ts';
 
 const ROOT = `${import.meta.dir}/../..`;
-const MODEL = 'gpt-5.5';
+const MODEL = 'gpt-6.3-astra';
 const TALK = {
   en: ['Add tests for the rate limiter', 'Added 6 tests for the rate limiter. All pass.'],
   'zh-TW': ['替流量限制補上測試', '已補上 6 個流量限制的測試，全部通過。'],

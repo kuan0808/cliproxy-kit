@@ -130,6 +130,8 @@ export function bandPage(tree: Node, picture: 'band' | 'buttons', lang: Lang, th
       `display:flex;flex-direction:${p.flexDirection ?? 'row'}`,
       p.width !== undefined && `width:${p.width}ch;flex-shrink:0`,
       p.paddingX !== undefined && `padding:0 ${p.paddingX}ch`,
+      p.paddingLeft !== undefined && `padding-left:${p.paddingLeft}ch`,
+      p.paddingRight !== undefined && `padding-right:${p.paddingRight}ch`,
       p.gap !== undefined && `gap:${p.flexDirection === 'column' ? p.gap : 0}lh ${p.gap}ch`,
       p.columnGap !== undefined && `column-gap:${p.columnGap}ch`,
       p.justifyContent && `justify-content:${p.justifyContent}`,

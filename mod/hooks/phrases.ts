@@ -6,7 +6,7 @@ const en = {
   choose: 'Use {0}',
   left: '{0} left',
   resets: 'resets {0}',
-  inMinutes: 'in {0} min',
+  today: 'today {0}',
   tomorrow: 'tomorrow {0}',
   switch: 'Switch',
   quota: 'Quota',
@@ -28,7 +28,7 @@ const zhTW: Record<Phrase, string> = {
   choose: '換到 {0}',
   left: '剩 {0}',
   resets: '{0} 重設',
-  inMinutes: '{0} 分鐘後',
+  today: '今天 {0}',
   tomorrow: '明天 {0}',
   switch: '換帳號',
   quota: '看額度',
@@ -51,7 +51,7 @@ const zhCN: Record<Phrase, string> = {
   choose: '换到 {0}',
   left: '剩 {0}',
   resets: '{0} 重置',
-  inMinutes: '{0} 分钟后',
+  today: '今天 {0}',
   tomorrow: '明天 {0}',
   switch: '换账号',
   quota: '看额度',
@@ -71,7 +71,7 @@ const ru: Record<Phrase, string> = {
   choose: 'На {0}',
   left: 'осталось {0}',
   resets: 'сброс {0}',
-  inMinutes: 'через {0} мин',
+  today: 'сегодня в {0}',
   tomorrow: 'завтра {0}',
   switch: 'Сменить',
   quota: 'Квота',
@@ -90,7 +90,7 @@ const TABLES: Record<Locale, Record<Phrase, string>> = { en, 'zh-TW': zhTW, 'zh-
 export type Say = (key: Phrase, ...values: (string | number)[]) => string
 export const phrases = (locale: Locale = 'en'): Say => {
   const table = TABLES[locale] ?? en
-  return (key, ...values) => table[key].replace(/\{(\d+)\}/g, (_, n) => String(values[Number(n)])).replace(/(?<=分鐘後) (?=重設)/, '')
+  return (key, ...values) => table[key].replace(/\{(\d+)\}/g, (_, n) => String(values[Number(n)]))
 }
 
 const MIN = 60_000
@@ -111,9 +111,15 @@ export function clockTime(at: number, now: number, locale: Locale = 'en'): strin
   return `${d.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}${locale === 'en' ? ',' : ''} ${hour}`
 }
 
-/** When something comes, as a glance reads it: the minutes within the hour, else the clock. */
-export const when = (at: number, now: number, locale: Locale = 'en') =>
-  at - now < 60 * MIN ? phrases(locale)('inMinutes', Math.max(1, Math.ceil((at - now) / MIN))) : clockTime(at, now, locale)
+// Quota resets follow the Ledger. Retry, recovery and cache clocks keep their own wording.
+export function resetTime(at: number, now: number, locale: Locale = 'en') {
+  const date = new Date(Math.round(at / MIN) * MIN)
+  const hour = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  if (date.toDateString() === new Date(now).toDateString()) return phrases(locale)('today', hour)
+  const day = date.toLocaleDateString(locale, { month: 'numeric', day: 'numeric' })
+  const weekday = locale.startsWith('zh') ? ' ' + date.toLocaleDateString(locale, { weekday: 'short' }) : ''
+  return day + weekday + ' ' + hour
+}
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
