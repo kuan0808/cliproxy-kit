@@ -51,13 +51,51 @@ case $(status "$base/v1/models") in
   *) echo "No answer from $base: check the address, and that this machine can reach it." >&2; exit 1 ;;
 esac
 
+# Git Bash can ignore umask. Create each file with a protected access list before
+# writing a byte, including the backup. Pass the contents on stdin, never as arguments.
+private_copy() {
+  local dest
+  dest=$(cygpath -aw "$1")
+  # shellcheck disable=SC2016 # PowerShell variables
+  KIT_DEST="$dest" "${SYSTEMROOT:-$SystemRoot}/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -Command '
+    $ErrorActionPreference = "Stop"
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl = [Security.AccessControl.FileSecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($user, "FullControl", "Allow"))
+    $file = [IO.FileStream]::new($env:KIT_DEST, "CreateNew", [Security.AccessControl.FileSystemRights]::FullControl,
+      "None", 4096, "None", $acl)
+    try {
+      $actual = $file.GetAccessControl()
+      $rules = $actual.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+      if (!$actual.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference -ne $user) {
+        throw "Cannot save private settings on this drive."
+      }
+      [Console]::OpenStandardInput().CopyTo($file)
+    } finally {
+      $file.Dispose()
+    }'
+}
+
 # edit applies a jq filter to the settings, which stay as they were if it fails.
 edit() {
+  if [[ $OSTYPE == msys* ]]; then
+    local tmp=$settings.tmp-$$-$RANDOM updated
+    if [ -s "$settings" ]; then updated=$(jq "$@" "$settings"); else updated=$(echo '{}' | jq "$@"); fi
+    printf '%s\n' "$updated" | private_copy "$tmp"
+    mv -f "$tmp" "$settings"
+    return
+  fi
   jq "$@" "$settings" > "$settings.tmp" || { rm -f "$settings.tmp"; exit 1; }
   mv "$settings.tmp" "$settings"
 }
 mkdir -p "$dir"
-if [ -s "$settings" ]; then cp -p "$settings" "$settings.bak-$(date +%Y%m%d-%H%M%S)"; else echo '{}' > "$settings"; fi
+if [ -s "$settings" ]; then
+  backup=$settings.bak-$(date +%Y%m%d-%H%M%S)
+  if [[ $OSTYPE == msys* ]]; then private_copy "$backup" < "$settings"; else cp -p "$settings" "$backup"; fi
+elif [[ $OSTYPE != msys* ]]; then
+  echo '{}' > "$settings"
+fi
 # shellcheck disable=SC2016 # a jq filter, not shell
 KEY=$key edit --arg base "$base" '.env += {
   ANTHROPIC_BASE_URL: $base,

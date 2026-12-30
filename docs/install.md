@@ -11,8 +11,7 @@ each step changes.
 ## What you need
 
 - [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 or later on macOS, Linux or
-  Windows, with your accounts signed in. quota-pilot is checked on 8.0.66, 8.0.69 and 8.1.23, and each
-  change in a released 8.1.40 on every system.
+  Windows, with your accounts signed in. See [what the checks cover](architecture.md#what-this-release-runs-where).
 - [Claude Code](https://code.claude.com) 2.1.287 or later, for the band.
 
 > [!IMPORTANT]
@@ -74,18 +73,20 @@ The page, the band and the commands do the same as on macOS and Linux. What diff
   folder closed to other users.
 - **[Git for Windows](https://git-scm.com/downloads/win)** brings Git Bash, which the script of
   [step 3](../README.md#quick-start) and `quota-pool` run in. The script also needs `jq`
-  (`winget install jqlang.jq`). Open a new Git Bash after you install either.
+  (`winget install jqlang.jq`). Open a new Git Bash after you install either. The script uses Windows
+  PowerShell to create private settings and backup files. Use a drive that supports Windows permissions.
 - **The terminal commands** install [in PowerShell](clients.md) and run there and in cmd. In Git Bash
-  type `quota-session.cmd`.
+  use `quota-session.cmd show`. To confirm `switch`, `prefer` or `cancel-preference`, paste the
+  command into a PowerShell or cmd tab in Windows Terminal. Git Bash's MinTTY cannot confirm it.
 - **The band's language** follows `LANG`, which Windows does not set. For another language than English,
   add one such as `"LANG": "zh_TW.UTF-8"` under `env` in `~/.claude/settings.json`.
 - **From source**, run `scripts/install-plugin.sh` in Git Bash, with
   [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) or another C compiler for Go on `PATH`.
 
 > [!NOTE]
-> Each change is tested on GitHub's Windows computers, on Intel/AMD and ARM processors, with made-up
-> accounts. Tell us in an [issue](https://github.com/kuan0808/cliproxy-kit/issues) what behaves differently
-> on yours.
+> The first Windows builds passed store installation, routing, live update and rollback checks on
+> GitHub's Intel/AMD and ARM runners with CLIProxyAPI 8.1.40 and made-up accounts. Windows Intel/AMD
+> also passed on 8.0.66 with a restart for rollback. Real sign-ins and Windows services remain untested.
 
 ## Claude Code by hand
 

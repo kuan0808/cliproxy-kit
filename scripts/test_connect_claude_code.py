@@ -74,6 +74,30 @@ out, err = p.stdout.decode(), p.stderr.decode()
 assert p.returncode == 0 and 'answers to the key' in out, (p.returncode, out, err)
 assert KEY not in out and KEY not in err and 'Authorization' not in err and not os.path.exists(trace), (out, err)
 
+if unix_shell.WINDOWS:
+    # A Git Bash noacl mount ignores umask. Even when the folder grants Guests read access,
+    # settings and its backup must be private, including a first install and a key change.
+    import windows_access
+
+    home = tempfile.mkdtemp(dir=tmp)
+    folder = os.path.join(home, '.claude')
+    os.mkdir(folder)
+    guests = 'S-1-5-32-546'
+    subprocess.run([os.path.join(os.environ['SYSTEMROOT'], 'System32', 'icacls.exe'), folder,
+                    '/grant', f'*{guests}:(OI)(CI)R'], check=True, capture_output=True)
+    assert guests in windows_access.outsiders([folder])[1][folder]
+    for key in (KEY, KEY + '2'):
+        p = subprocess.run([unix_shell.BASH, SCRIPT, f'http://127.0.0.1:{port}'], env={**env, 'HOME': home},
+                           input=(key + '\n').encode(), capture_output=True, timeout=60)
+        assert p.returncode == 0, (p.returncode, p.stderr)
+        paths = [os.path.join(folder, name) for name in os.listdir(folder)]
+        assert not any(windows_access.outsiders(paths)[1].values()), paths
+        with open(os.path.join(folder, 'settings.json'), encoding='utf-8') as f:
+            assert json.load(f)['env']['ANTHROPIC_AUTH_TOKEN'] == key
+    backup, = [path for path in paths if 'settings.json.bak-' in path]
+    with open(backup, encoding='utf-8') as f:
+        assert json.load(f)['env']['ANTHROPIC_AUTH_TOKEN'] == KEY
+
 for server in servers:
     server.shutdown()
 shutil.rmtree(tmp)

@@ -103,7 +103,7 @@ export const POWERSHELL: typeof SHELL = {
     '    if ($LASTEXITCODE) { throw "$name was not downloaded" }',
     '  }',
     '  $sum = (Get-FileHash $file).Hash',
-    '  if (-not (Select-String -Quiet "^$sum  $file$" checksums.txt)) { throw "$file does not match its checksum" }',
+    '  if (!$sum -or (Get-Content checksums.txt) -notcontains "$sum  $file") { throw "$file does not match its checksum" }',
     '  tar.exe -xzf $file',
     '  if ($LASTEXITCODE) { throw "$file was not unpacked" }',
     '  .\\quota-session\\setup.cmd install --link',

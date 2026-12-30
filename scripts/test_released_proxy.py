@@ -403,7 +403,9 @@ try:
     check_private('/state.json', '/usage/sessions.json', '.jsonl')
 
     if WINDOWS:  # as an earlier version left its folder: closed when the plugin starts
-        let_others_in(DATA)
+        for path in kept_files():  # explicit grants survive a change to the parent alone
+            subprocess.run([os.path.join(os.environ['SYSTEMROOT'], 'System32', 'icacls.exe'),
+                            path, '/inheritance:d', '/grant', f'*{GUESTS}:R'], check=True, capture_output=True)
         assert all(GUESTS in who for who in windows_access.outsiders(kept_files())[1].values())
     proxy.start()
     proxy.runs(NEWER)

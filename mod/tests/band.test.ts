@@ -83,6 +83,7 @@ const TITLED = '"aiTitle":"Login page"\n"customTitle":"Fix the \\"login\\" page"
 let transcript = TITLED
 /** A device with no `sh`, as Windows: the band then reads the transcript's own file (`files`). */
 let noShell = false
+let textOnly = false
 /** What the proxy's /band answers; a test sets it after `stubSession`. */
 let snapshot: Snap
 /** Whether each read of /band stamps the snapshot with the test clock's time, as a live proxy does. */
@@ -167,6 +168,7 @@ function stubSession(
   const clock = mock.clock(on, { now: NOW })
   transcript = TITLED
   noShell = false
+  textOnly = false
   snapshot = snap
   failure = undefined
   hang = undefined
@@ -221,7 +223,7 @@ function stubSession(
   })
   on('fs.read', (_$, e) => {
     const text = files[named(e.path)] ?? ''
-    if (e.as !== 'bytes') return { value: text }
+    if (textOnly || e.as !== 'bytes') return { value: text }
     const at = e.offset ?? 0
     ranges.push([at, e.length ?? Infinity])
     return { value: { base64: bytesOf(text).subarray(at, at + (e.length ?? Infinity)).toBase64() } }
@@ -251,7 +253,7 @@ function stubSession(
     value: {
       exitCode: 0,
       stdout: e.argv[0] === 'date' ? '+0800\n'
-        : e.argv[0] === 'sh' ? transcript
+        : e.argv[0] === 'sh' || e.argv[0]?.endsWith('powershell.exe') ? transcript
           : e.argv.includes('branch') ? 'main\n' : ' M a\n M b\n M c\n',
       stderr: '', isStdoutTruncated: false, isStderrTruncated: false,
     },
@@ -1015,6 +1017,22 @@ test('band on Windows, with no sh and its home in USERPROFILE, names the session
   await $.command.run({ command: 'handoff', args: '', origin: { kind: 'composer' }, presentation: 'inline' } as never)
   for (let k = 0; k < 20 && !submitted.length; k++) await clock.settle()
   expect(Object.keys(files).filter(f => /^\/Users\/me\/\.cache\/cliproxy-kit\/handoff\/s1-[^/]+\.md$/.test(f)).length).toBe(1)
+})
+
+test('Windows without sh on a Claude Code that reads only whole text files still names a session', async ($, on) => {
+  const clock = stubSession(on, SNAP, { USERPROFILE: 'C:\\Users\\me', SYSTEMROOT: 'C:\\Windows', ANTHROPIC_BASE_URL: 'https://mac.tailnet.ts.net:8317', ANTHROPIC_AUTH_TOKEN: 'sk-device' })
+  noShell = textOnly = true
+  on('classic.SessionStart', () => ({}))
+  const path = 'C:\\Users\\me\\.claude\\projects\\p\\s1.jsonl'
+  files['/Users/me/.claude/projects/p/s1.jsonl'] = userRecord('Check the ledger')
+  transcript = userRecord('Check the ledger') + '\r\n'
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await $.classic.SessionStart({ session_id: SESSION.id, transcript_path: path, source: 'startup' })
+  await clock.advance(10_000)
+  expect(sent['X-Band-Title']).toBe('Check%20the%20ledger')
+  transcript = '"customTitle":"帳本"\r\n'
+  await clock.advance(60_000)
+  expect(sent['X-Band-Title']).toBe(encodeURIComponent('帳本'))
 })
 
 test('band whose sh fails on macOS or Linux reads the transcript no other way', async ($, on) => {

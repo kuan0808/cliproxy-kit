@@ -475,3 +475,28 @@ func TestTheBandsRepositoryRootWinsOverAFolderHere(t *testing.T) {
 		t.Fatalf("a band's folder = %+v", info)
 	}
 }
+
+// Before drive letters were folded, a Windows band could leave a lower-case drive in
+// sessions.json even on a Unix proxy. Old and new sessions must use the same project key.
+func TestSavedWindowsProjectsKeepOnePathAfterUpgrade(t *testing.T) {
+	tempHome(t)
+	resetNamed()
+	t.Cleanup(resetNamed)
+	now := time.Now().UnixMilli()
+	body, err := json.Marshal(map[string]namedSession{
+		"cwd":   {At: now, Cwd: "c:/work/app", Remote: true},
+		"root":  {At: now, Root: "c:/work/app", Cwd: "c:/work/app/src", Placed: true},
+		"place": {At: now, Place: &placedProject{Path: "c:/work/app", Project: "app", Repo: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(namedPath(), body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"cwd", "root", "place"} {
+		if got := sessionMeta(id); got.Path != "C:/work/app" || got.Project != "app" {
+			t.Errorf("%s after upgrade = %+v", id, got)
+		}
+	}
+}

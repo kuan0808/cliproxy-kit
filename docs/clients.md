@@ -169,12 +169,14 @@ The default is `show`. Use `--session` to override `QUOTA_SESSION`. After a prox
 `No linked reply yet` shows until another successful main turn. `watch` polls every ten seconds until Ctrl-C. Project reporting is off by default
 and never runs in `statusline`. Exit 1 means a cancelled or refused command, 2 a usage error or missing terminal,
 3 a proxy error or unsupported switch. Both `quota-session` and `setup` accept `--version`
-and `--help` offline. In Git Bash on Windows, type `quota-session.cmd`.
+and `--help` offline. In Git Bash on Windows, use `quota-session.cmd show` to read a session.
+For `switch`, `prefer` and `cancel-preference`, paste the command it prints into a PowerShell or
+cmd tab in Windows Terminal. Git Bash's default MinTTY cannot confirm these commands.
 
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder. The archive is in every [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) from 0.6.1 on, for Windows from 0.6.2 on. Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
+Use an empty folder. Use the archive for your system from the [latest release](https://github.com/kuan0808/cliproxy-kit/releases/latest). Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
 p=darwin_arm64
@@ -200,7 +202,7 @@ $p = 'windows_amd64'
     if ($LASTEXITCODE) { throw "$name was not downloaded" }
   }
   $sum = (Get-FileHash $file).Hash
-  if (-not (Select-String -Quiet "^$sum  $file$" checksums.txt)) { throw "$file does not match its checksum" }
+  if (!$sum -or (Get-Content checksums.txt) -notcontains "$sum  $file") { throw "$file does not match its checksum" }
   tar.exe -xzf $file
   if ($LASTEXITCODE) { throw "$file was not unpacked" }
   .\quota-session\setup.cmd install --link

@@ -106,10 +106,12 @@ quota-session cancel-preference --session claude:SESSION_ID
 
 預設執行 `show`，`--session` 優先於 `QUOTA_SESSION`。proxy 重新啟動後，要等下一輪主要請求成功。`watch` 每 10 秒查一次，按 Ctrl-C 停止。預設不回報專案，`statusline` 一律不回報。結束狀態 1 表示取消或拒絕指令，2 表示參數錯誤或缺少終端機，3 表示 proxy 錯誤或不支援切換。`quota-session` 和 `setup` 都能離線執行 `--version` 和 `--help`。
 
+在 Windows 的 Git Bash 裡，用 `quota-session.cmd show` 查看對話。Git Bash 預設的 MinTTY 無法確認操作。請把畫面上的 `switch`、`prefer` 或 `cancel-preference` 指令貼到 Windows Terminal 的 PowerShell 或 cmd 分頁執行。
+
 <details>
 <summary>安裝指令</summary>
 
-請在空資料夾內操作。0.6.1 以上的每個 [release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 都附上封存檔，Windows 的從 0.6.2 開始。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
+請在空資料夾內操作。從[最新 release](https://github.com/kuan0808/cliproxy-kit/releases/latest) 下載符合系統的封存檔。把 `p` 設成你的平台：`darwin_arm64`、`darwin_amd64`、`linux_amd64` 或 `linux_arm64`。Linux 上把 `shasum -a 256 -c` 換成 `sha256sum -c`。
 
 ```sh
 p=darwin_arm64
@@ -135,7 +137,7 @@ $p = 'windows_amd64'
     if ($LASTEXITCODE) { throw "$name was not downloaded" }
   }
   $sum = (Get-FileHash $file).Hash
-  if (-not (Select-String -Quiet "^$sum  $file$" checksums.txt)) { throw "$file does not match its checksum" }
+  if (!$sum -or (Get-Content checksums.txt) -notcontains "$sum  $file") { throw "$file does not match its checksum" }
   tar.exe -xzf $file
   if ($LASTEXITCODE) { throw "$file was not unpacked" }
   .\quota-session\setup.cmd install --link

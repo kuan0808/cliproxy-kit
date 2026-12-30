@@ -1425,7 +1425,8 @@ one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` 
 `POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
 them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
 
-On Windows the one script runs in Git for Windows' bash, which Claude Code uses there too.
+On Windows the one script runs in [Git Bash](https://code.claude.com/docs/en/setup#set-up-on-windows),
+which Claude Code uses when Git for Windows is installed.
 [`quota-pool.cmd`](../scripts/quota-pool.cmd) beside it starts it from PowerShell and cmd: with
 `CLAUDE_CODE_GIT_BASH_PATH`, else the bash of the Git on `PATH`, else one in Git's usual folders,
 never one in the folder it runs in nor WSL's in System32. Without one it exits 3 with `NO_GIT_BASH`.
@@ -2092,8 +2093,8 @@ It then removes the link if it is `setup`'s, the folder, and
 `~/.cache/cliproxy-kit/session-switched`, nothing else of `~/.cache/cliproxy-kit/`. Codex's own
 `/statusline` choice is Codex's and stays.
 
-On Windows, where a symlink needs a right most users lack, `current` and `previous` are text files
-that name their version. `setup.cmd` and `quota-session.cmd` in that folder are one small file,
+On Windows, setup replaces one file, `current`, to switch both versions together. The first line
+names the active folder and the second names the rollback folder, if any. `setup.cmd` and `quota-session.cmd` in that folder are one small file,
 [`quota-session.cmd`](../scripts/quota-session.cmd), which starts the Python program it is named
 after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
 `python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
@@ -2566,8 +2567,10 @@ new session gets, ranked as a pick ranks them (an estimate: the host may also le
 that does not serve the model). The session and its model go with every read; its title, folder,
 root and remote only once that base URL has answered with a snapshot (a new base URL starts over),
 and the band reads the transcript for a title only then, so a gateway that is not quota-pilot never
-receives them. It reads the transcript with `sh`, and on a device without one (Windows) through
-Claude Code's own file reading.
+receives them. On macOS and Linux it reads the transcript with `sh`. On Windows it reads byte
+ranges in Claude Code, or uses Windows PowerShell when that API is unavailable, including on
+Claude Code 2.1.287 through 2.1.325. Both readers limit titles to the last 8 MiB and look for
+the first request in the first 64 MiB.
 Resources are read-only routes, so a switch, route or back goes with the next read in
 `X-Band-Command`, and the snapshot that read returns acknowledges it; one not acknowledged within a
 minute, or across a proxy restart, says so. When `/band` gives nothing the band says why (a key the

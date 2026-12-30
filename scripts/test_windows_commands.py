@@ -156,10 +156,17 @@ ENV['CODEX_HOME'] = os.path.dirname(CONFIG)
 empty = os.path.join(HOME, 'Downloads', 'an empty folder')
 os.makedirs(empty)
 install = guide('install --link')
-for wrong in (('$file).Hash', 'checksums.txt).Hash'), ('(Get-FileHash $file).Hash', "''")):  # another file's sum, and none
-    assert install.count(wrong[0]) == 1, install
-    code, said, err = powershell(install.replace(*wrong), cwd=empty)
+sums = os.path.join(RELEASE, 'checksums.txt')
+with open(sums, 'rb') as f:
+    original = f.read()
+for wrong in ('0' * 64 + f'  quota-session_windows_{arch}.tar.gz\n', '',
+              original.decode().replace('.tar.gz', '-tar-gz')):
+    with open(sums, 'w', newline='\n') as f:
+        f.write(wrong)
+    code, said, err = powershell(install, cwd=empty)
     assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
+with open(sums, 'wb') as f:
+    f.write(original)
 code, said, err = powershell(install, cwd=empty)
 assert code == 0 and 'quota-session 0.0.1 · installed' in said, (code, said, err)
 # A folder that others may read, with a config.toml in it that only this user may: so it stays, in what
@@ -234,7 +241,6 @@ assert code == 0 and 'Healthy.' in said, (code, said, err)
 
 step('a download or an archive that fails stops the lines of docs/clients.md')
 archive = os.path.join(RELEASE, f'quota-session_windows_{arch}.tar.gz')
-sums = os.path.join(RELEASE, 'checksums.txt')
 kept = {name: open(name, 'rb').read() for name in (archive, sums)}
 for gone in (archive, sums):  # the files of the installation before are in this folder, and match
     os.remove(gone)
@@ -273,6 +279,20 @@ for name, verb in (('codex:demo', 'switch'), ('claude:demo', 'prefer'), ('claude
 code, said, err = run([command, 'statusline'], input='{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n')
 assert code == 0 and json.loads(said)['result']['tools'][0]['name'] == 'statusline' and '\r' not in said, (code, said, err)
 
+step('only the archive programs run, with no fallback to a namesake in another folder')
+active = os.path.join(ROOT, 'versions', '0.0.1')
+for rel, other, starter in [('setup', 'bin/setup', 'setup.cmd'), ('bin/quota-session', 'quota-session', 'quota-session.cmd')]:
+    program, decoy = os.path.join(active, rel), os.path.join(active, other)
+    with open(decoy, 'w') as f:
+        f.write('print("decoy")\n')
+    os.rename(program, program + '.away')
+    try:
+        code, said, err = run([os.path.join(ROOT, starter), '--version'])
+        assert code != 0 and 'decoy' not in said, (starter, code, said, err)
+    finally:
+        os.rename(program + '.away', program)
+        os.remove(decoy)
+
 step('another quota-session first on PATH, and Codex as a .bat, are found as cmd finds them')
 other = os.path.join(WORK, 'other')
 os.makedirs(other)
@@ -305,6 +325,13 @@ for verb, want in (('remove', mine.decode()), ('install', entry)):
 step('a second version, the way back and a repair')
 code, said, err = cmd('quota-session\\setup.cmd install', cwd=os.path.dirname(trees['0.0.2']))
 assert code == 0 and 'Previous version · 0.0.1' in said, (code, said, err)
+assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
+# Holding current without delete sharing defeats every replacement attempt. Both
+# rollback and an upgrade must leave the pair intact, including the way back.
+with open(os.path.join(ROOT, 'current'), 'rb') as held:
+    for path, verb in ((ROOT, 'rollback'), (trees['0.0.1'], 'install')):
+        code, said, err = run([os.path.join(path, 'setup.cmd'), verb])
+        assert code == 3 and 'Traceback' not in err, (verb, code, said, err)
 assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
 code, said, err = run([os.path.join(ROOT, 'setup.cmd'), 'rollback'])
 assert code == 0 and run([command, '--version'])[1].strip() == 'quota-session 0.0.1', (code, said, err)
@@ -341,17 +368,26 @@ gits = [git for git in gits if os.path.exists(git)]
 assert len(gits) > 1 and all(unix_shell.git_folder(git) == unix_shell.GIT for git in gits), gits
 with open(os.path.join(HERE, '..', 'skills', 'quota-pool', 'SKILL.md'), encoding='utf-8') as f:
     examples = dict.fromkeys(re.findall(r'`(quota-pool --(?!help)[^`]+)`', f.read()))
-for line in examples:  # what each asks about, without any quotes it is written with
-    examples[line] = re.search(r'''--(?:model|session) ['"]?([\w.:-]+)''', line).group(1)
-assert len(examples) == 3, examples
+# The skill asks about the weekly floor, the 30-day floor and one owned session.
+expected = {
+    ('pool', ('claude-opus-5-5',), (), ('25',), None),
+    ('pool-v2', ('gpt-6.3-astra',), ('30d',), ('25',), None),
+    ('session', (), (), (), 'claude:example-id'),
+}
 for shell in (powershell, cmd, git_bash):
     code, said, err = shell('quota-pool --model claude-opus-5-5')
     assert code == 0 and json.loads(said) == {'schema_version': 1, 'models': []}, (code, said, err)
     assert seen[-1][:2] == ('pool', f'Bearer {KEY}'), seen[-1]
-    for line, want in examples.items():
+    requests = set()
+    for line in examples:
+        start = len(asked)
         code, said, err = shell(line)
-        assert code in (0, 3) and 'schema' in said.lower(), (line, code, said, err)
-        assert urllib.parse.parse_qs(asked[-1].partition('?')[2]).get('model', [seen[-1][2]]) == [want], (line, asked[-1], seen[-1])
+        assert code in (0, 3) and 'schema' in said.lower() and len(asked) == start + 1, (line, code, said, err)
+        url = urllib.parse.urlsplit(asked[-1])
+        query = urllib.parse.parse_qs(url.query, keep_blank_values=True)
+        route = url.path.removeprefix('/v0/resource/plugins/quota-pilot/')
+        requests.add((route, *(tuple(query.get(k, ())) for k in ('model', 'window', 'floor')), seen[-1][2]))
+    assert requests == expected, (shell, requests)
     code, said, err = shell('quota-pool --floor 15')
     assert code == 2 and not said and err.startswith('quota-pool: '), (code, said, err)
     # The stub's answer is of schema 1: Python was found and read it.

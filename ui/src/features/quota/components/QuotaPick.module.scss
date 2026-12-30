@@ -158,7 +158,7 @@
 
 .refCode {
   min-width: 0;
-  font-family: $font-mono;
+  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12px;
   overflow-wrap: anywhere;
   color: var(--text-primary);

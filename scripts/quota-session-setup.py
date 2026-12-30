@@ -62,7 +62,7 @@ FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
 EXECUTABLES = ('setup', 'bin/quota-session')
 # Windows runs no file by its #! line and gives symlinks to administrators alone. There a starter
 # finds Python and the version in use: this file of the archive, installed under the name of each
-# program it starts; `current` and `previous` are files that name a version's folder; and the link
+# program it starts. The first line of current names the active folder, the second the way back. The link
 # is a file that runs the installed starter.
 STARTER = 'setup.cmd'
 LINK = ('@rem Added by quota-session setup, which takes it out: setup remove --link\n'
@@ -148,8 +148,10 @@ def read_manifest(tree):
             m = json.load(f)
     except (OSError, ValueError):
         raise Fail(f'{tree} has no readable manifest.json: download the archive again')
-    files = m.get('files') if isinstance(m, dict) else None
-    needed = EXECUTABLES + ((STARTER,) if str(m.get('platform')).startswith('windows-') else ())
+    if not isinstance(m, dict):
+        raise Fail(f'{tree}/manifest.json is not a quota-session manifest: download the archive again')
+    files = m.get('files')
+    needed = EXECUTABLES + ((STARTER,) if m.get('platform') in ('windows-amd64', 'windows-arm64') else ())
     if (m.get('name') != NAME or not VERSION.match(str(m.get('version'))) or not isinstance(m.get('platform'), str)
             or not isinstance(files, dict) or not all((FILE.match(p) or p in needed) and re.match(r'^[0-9a-f]{64}$', str(h))
                                                       for p, h in files.items())
@@ -224,9 +226,12 @@ def write_cmd(path, text, mode='w'):
         f.write(text)
 
 
-def version_of(link):
-    t = target(link)
-    return os.path.basename(t) if t else None
+def selected(places):
+    """The active and rollback versions. On Windows the starter reads just the first line."""
+    if WINDOWS:
+        lines = (target(places.current) or '').splitlines()
+        return tuple(os.path.basename(line) if line else None for line in (lines + ['', ''])[:2])
+    return tuple(os.path.basename(t) if t else None for t in (target(places.current), target(places.previous)))
 
 
 def on_path(places, name):
@@ -250,7 +255,26 @@ def swap_link(link, to):
             f.write(to)
     else:
         os.symlink(to, tmp)
-    replace(tmp, link)
+    try:
+        replace(tmp, link)
+    except OSError as error:
+        if not WINDOWS:
+            raise
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise Fail(f'could not switch versions ({error}): the active and previous versions are unchanged')
+
+
+def activate(places, version, previous):
+    """Commit both Windows pointers together, even if another program has current open."""
+    current = os.path.join('versions', version)
+    if WINDOWS:
+        back = os.path.join('versions', previous) if previous else ''
+        swap_link(places.current, f'{current}\n{back}\n')
+    else:
+        if previous:
+            swap_link(places.previous, os.path.join('versions', previous))
+        swap_link(places.current, current)
 
 
 def install_starters(places, tree):
@@ -364,15 +388,13 @@ def install(source, places, link, codex):
         if ran is None:
             raise Fail(f'{places.show(dest)}/bin/{NAME} does not run, {why}; the version in use did not change')
         install_starters(places, dest)
-        was = version_of(places.current)
-        if was and was != version and os.path.isdir(os.path.join(places.versions, was)):
-            swap_link(places.previous, os.path.join('versions', was))
-        swap_link(places.current, os.path.join('versions', version))
-        kept = {version, version_of(places.previous)} - {None}
-        clean(places, kept)
+        was, previous = selected(places)
+        back = was if was and was != version and os.path.isdir(os.path.join(places.versions, was)) else None
+        activate(places, version, back or (previous if WINDOWS else None))
+        clean(places, {version, back or previous} - {None})
     active = localized('installed', '已安裝', '已安装', 'установлен')
     lines = [f'{NAME} {version} · {active}', Raw(f'  {places.show(places.exe)}')]
-    previous = version_of(places.previous)
+    _, previous = selected(places)
     if previous and previous != version:
         lines.append(localized('Previous version', '上一版', '上一版', 'Предыдущая версия') + f' · {previous}')
     left = False
@@ -688,15 +710,14 @@ def next_steps(places, footer):
 
 def rollback(places):
     with locked(places):
-        was, back = version_of(places.current), version_of(places.previous)
+        was, back = selected(places)
         if not back or back == was or not os.path.isdir(os.path.join(places.versions, back)):
             raise Fail('there is no version before this one to go back to: install the archive of the one you want', 1)
         tree = os.path.join(places.versions, back)
         bad = mismatched(tree, read_manifest(tree))
         if bad:
             raise Fail(f"{back}'s {', '.join(bad)} differ from its manifest: install its archive again")
-        swap_link(places.previous, os.path.join('versions', was))
-        swap_link(places.current, os.path.join('versions', back))
+        activate(places, back, was)
     say([f'{NAME} {back} is in use again; {was} stays as the version before.'])
     return 0
 
@@ -704,12 +725,11 @@ def rollback(places):
 def doctor(places):
     """Offline: the installed trees against their manifests, the copy running, the link and the entry."""
     problems, lines = [], []
-    current = version_of(places.current)
+    current, previous = selected(places)
     if not current:
         say([f'{NAME} is not installed here ({places.show(places.root)}): run setup install from its archive.'])
         return 1
-    for label, link in (('in use', places.current), ('before', places.previous)):
-        v = version_of(link)
+    for label, v in (('in use', current), ('before', previous)):
         if not v:
             continue
         tree = os.path.join(places.versions, v)

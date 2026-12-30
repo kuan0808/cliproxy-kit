@@ -135,6 +135,23 @@ func TestTheDataFolderIsClosedToOthersThoughTheFolderAboveIsNot(t *testing.T) {
 				t.Fatal("cannot leave the folder of an earlier version")
 			}
 		}
+		if earlier {
+			// Explicit grants and protected children survive a change to the parent's ACL.
+			allow(t, left[1], "/inheritance:d", "/grant", guests+":(OI)(CI)R")
+			for _, path := range []string{"state.json", "state.json.changes", "usage/sessions.json", "usage/sessions.json.changes"} {
+				file := filepath.Join(data, path)
+				if err := os.WriteFile(file, []byte("{}"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				left = append(left, file)
+			}
+			for _, file := range left[2:] {
+				allow(t, file, "/inheritance:d", "/grant", guests+":R")
+				if !guestsMayRead(t, file) {
+					t.Fatalf("missing grant on %s", file)
+				}
+			}
+		}
 		if kitDir() != data {
 			t.Fatalf("the data folder is %s", kitDir())
 		}

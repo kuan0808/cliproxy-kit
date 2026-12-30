@@ -10,6 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -74,7 +75,7 @@ const inShell = process.platform === 'win32' ? test.skip : test;
 
 describe('the agents’ quota query', () => {
   inShell('a clean shell can run the release asset after installation in a spaced path', () => {
-    const home = mkdtempSync(join(process.cwd(), 'pool home '));
+    const home = mkdtempSync(join(tmpdir(), 'pool home '));
     try {
       const shell = [
         'curl() {',
@@ -123,7 +124,7 @@ describe('the commands Help shows', () => {
   });
 
   inShell('the removal takes out the status line’s entry alone', () => {
-    const home = mkdtempSync(join(process.cwd(), 'session home '));
+    const home = mkdtempSync(join(tmpdir(), 'session home '));
     try {
       const setup = join(home, '.local/share/cliproxy-kit/quota-session/current/setup');
       const config = join(home, '.codex/config.toml');

@@ -157,6 +157,12 @@ jobs:
       - run: claude plugin validate .
       - run: claude plugin validate mod
       - run: claude plugin test mod
+      - if: runner.os == 'Windows'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ui/package.json
+      - if: runner.os == 'Windows'
+        run: bun test scripts/windows-transcript.test.ts
 
   scripts:
     runs-on: ubuntu-latest

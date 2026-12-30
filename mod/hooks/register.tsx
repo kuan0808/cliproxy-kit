@@ -4,6 +4,7 @@
 // terminal (terminal.tsx), as cards in the desktop app (desktop.tsx).
 import { atom, read, update } from 'claude-code'
 import { offerFailure } from './offer'
+import { TITLE_FIELD, windowsTranscript } from './windowsTranscript'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { BandError, CacheInfo, Live, ModelInfo, Move, Pending, SessionAbout, SessionInfo, Snap, UiState } from '../types'
@@ -434,7 +435,6 @@ async function heardAbout($: $T, id: string | undefined, transcript: string | un
 
 // A title changes rarely: the transcript is read for it at most once a minute.
 const TITLE_EVERY_MS = 60_000
-const TITLE_FIELD = '"(customTitle|aiTitle)":"([^"\\\\]|\\\\.)*"'
 
 // The titles in a transcript's last 8 MiB, then, when $3 asks, the user records in its first
 // 64 MiB, passing over one of 4 MiB or more as the proxy's own reader does.
@@ -451,11 +451,18 @@ const TRANSCRIPT_READ = [
  */
 async function readTranscript($: $T, path: string, request: boolean): Promise<{ title: string, request: string }> {
   try {
-    const found = await $.process.run(['sh', '-c', TRANSCRIPT_READ, 'sh', path, TITLE_FIELD, request ? 'head' : ''])
-      .then(r => r.stdout, error => {
-        if (path.startsWith('/')) throw error // not on Windows: there is a shell, and it failed
-        return transcriptParts($, path, request)
-      })
+    let found: string
+    if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(path)) {
+      try {
+        found = await transcriptParts($, path, request)
+      } catch {
+        const system = await $.env.get('SYSTEMROOT') || await $.env.get('SystemRoot')
+        if (!system) return { title: '', request: '' }
+        found = (await $.process.run(windowsTranscript(system, path, request))).stdout
+      }
+    } else {
+      found = (await $.process.run(['sh', '-c', TRANSCRIPT_READ, 'sh', path, TITLE_FIELD, request ? 'head' : ''])).stdout
+    }
     let custom = ''
     let ai = ''
     const records: string[] = []
@@ -477,10 +484,9 @@ async function readTranscript($: $T, path: string, request: boolean): Promise<{ 
 }
 
 /**
- * What TRANSCRIPT_READ prints, on a device with no `sh` (Windows), read as parts of the file, at most
+ * What TRANSCRIPT_READ prints, on Windows, read as parts of the file, at most
  * 4 MiB each: the titles in the last 8 MiB and, when asked, the user records of the first 64 MiB, up
- * to the part that holds the first request. Only Claude Code 2.1.326 and newer reads parts, so the
- * shell stays the way everywhere else.
+ * to the part that holds the first request. Older versions use Windows PowerShell.
  */
 async function transcriptParts($: $T, path: string, request: boolean): Promise<string> {
   const { size } = await $.fs.stat(path)

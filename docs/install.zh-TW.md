@@ -8,7 +8,7 @@
 
 ## 需要什麼
 
-- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，macOS、Linux 或 Windows 都可以，並已登入你的帳號。quota-pilot 在 8.0.66、8.0.69 和 8.1.23 上都驗證過；每次修改也會在各系統的 8.1.40 正式版上驗證。
+- [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 8.0.66 以上，macOS、Linux 或 Windows 都可以，並已登入你的帳號。詳見[測試範圍](architecture.md#what-this-release-runs-where)。
 - 額度列需要 [Claude Code](https://code.claude.com) 2.1.287 以上。
 
 > [!IMPORTANT]
@@ -55,13 +55,13 @@ CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" sc
 頁面、額度列和指令的功能都和 macOS、Linux 相同。不同的地方：
 
 - **`~`** 在這些指南裡是你的使用者資料夾 `C:\Users\you`。外掛把檔案放在其他使用者讀不到的資料夾。
-- **[Git for Windows](https://git-scm.com/downloads/win)** 附有 Git Bash，[步驟 3](../README.zh-TW.md#快速開始) 的指令和 `quota-pool` 都在裡面執行。步驟 3 還需要 `jq`（`winget install jqlang.jq`）。裝好後請開一個新的 Git Bash。
-- **終端機指令** [在 PowerShell 安裝](clients.zh-TW.md)，在 PowerShell 和 cmd 都能執行。在 Git Bash 請輸入 `quota-session.cmd`。
+- **[Git for Windows](https://git-scm.com/downloads/win)** 附有 Git Bash，[步驟 3](../README.zh-TW.md#快速開始) 的指令和 `quota-pool` 都在裡面執行。步驟 3 還需要 `jq`（`winget install jqlang.jq`）。裝好後請開一個新的 Git Bash。指令會用 Windows PowerShell 建立只有你能讀寫的設定檔和備份，請選用支援 Windows 權限的磁碟。
+- **終端機指令** [在 PowerShell 安裝](clients.zh-TW.md)，在 PowerShell 和 cmd 都能執行。在 Git Bash 請用 `quota-session.cmd show` 查看對話。預設的 MinTTY 無法確認操作，請把 `switch`、`prefer` 或 `cancel-preference` 指令貼到 Windows Terminal 的 PowerShell 或 cmd 分頁執行。
 - **額度列的語言**依 `LANG` 決定，而 Windows 不會設定它。要顯示繁體中文，請在 `~/.claude/settings.json` 的 `env` 底下加入 `"LANG": "zh_TW.UTF-8"`。
 - **從原始碼安裝**時，在 Git Bash 執行 `scripts/install-plugin.sh`，`PATH` 裡要有 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 或 Go 能用的其他 C 編譯器。
 
 > [!NOTE]
-> 每次修改都會在 GitHub 的 Windows 電腦上用虛構帳號測試，處理器包含 Intel/AMD 和 ARM。如果在你的電腦上有不同的狀況，請開 [issue](https://github.com/kuan0808/cliproxy-kit/issues) 告訴我們。
+> 初版在 GitHub 的 Windows Intel/AMD 和 ARM 電腦上，用 CLIProxyAPI 8.1.40 和虛構帳號通過商店安裝、路由、執行中更新和還原測試。Intel/AMD 也通過 8.0.66 的測試，還原時需要重新啟動。尚未測試真實帳號登入或以 Windows 服務執行。
 
 ## 手動連接 Claude Code
 

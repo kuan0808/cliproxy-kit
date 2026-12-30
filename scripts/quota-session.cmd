@@ -7,8 +7,8 @@ if not exist "%~dp0current" goto find
 set /p KIT_VERSION=<"%~dp0current"
 set "KIT_TREE=%~dp0%KIT_VERSION%"
 :find
-set "KIT_PROGRAM=%KIT_TREE%\%~n0"
-if exist "%KIT_TREE%\bin\%~n0" set "KIT_PROGRAM=%KIT_TREE%\bin\%~n0"
+set "KIT_PROGRAM=%KIT_TREE%\setup"
+if /i "%~n0"=="quota-session" set "KIT_PROGRAM=%KIT_TREE%\bin\quota-session"
 rem From PATH alone, by its whole path: cmd would first run a python.exe of the folder it is in.
 rem A python that only opens the Microsoft Store fails the check, as one older than 3.9 does.
 for %%N in (py python python3) do for /f "delims=" %%P in ('%SystemRoot%\System32\where.exe $PATH:%%N 2^>nul') do (

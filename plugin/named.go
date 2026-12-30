@@ -73,6 +73,15 @@ func loadNamedLocked() {
 	}
 	named = map[string]namedSession{}
 	found, _ := namedFile.load(&named)
+	// Versions that accepted Windows paths before folding drive letters can have
+	// left the same project under two keys, including on proxies running on Unix.
+	for id, s := range named {
+		s.Cwd, s.Root = drivePath(s.Cwd), drivePath(s.Root)
+		if s.Place != nil {
+			s.Place.Path = drivePath(s.Place.Path)
+		}
+		named[id] = s
+	}
 	// What has run out leaves the files too (see keptFile), though nothing may be said again.
 	namedDirty = trimNamedLocked(time.Now()) || found || namedDirty
 }
@@ -321,18 +330,30 @@ func cleanPath(s string) string {
 	if len(s) > 1024 || strings.IndexFunc(s, unicode.IsControl) >= 0 {
 		return ""
 	}
-	drive := len(s) > 2 && s[1] == ':' && (s[2] == '\\' || s[2] == '/')
+	drive := isDrivePath(s)
 	share := strings.HasPrefix(s, `\\`) || strings.HasPrefix(s, "//")
 	switch {
 	case drive:
-		// Claude Code says C: and some editors c: for one drive.
-		return strings.ToUpper(s[:1]) + strings.ReplaceAll(s[1:], `\`, "/")
+		return drivePath(s)
 	case share:
 		return strings.ReplaceAll(s, `\`, "/")
 	case strings.HasPrefix(s, "/"):
 		return s
 	}
 	return ""
+}
+
+func isDrivePath(s string) bool {
+	return len(s) > 2 && s[1] == ':' && (s[2] == '/' || s[2] == '\\') &&
+		(s[0] >= 'a' && s[0] <= 'z' || s[0] >= 'A' && s[0] <= 'Z')
+}
+
+// Claude Code says C: and some editors c: for one drive.
+func drivePath(s string) string {
+	if isDrivePath(s) {
+		return strings.ToUpper(s[:1]) + strings.ReplaceAll(s[1:], `\`, "/")
+	}
+	return s
 }
 
 // slashed is a path this machine's system gave, as cleanPath writes paths.
