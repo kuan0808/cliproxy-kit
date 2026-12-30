@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, test } from 'bun:test';
-import { outlookOf, projectedTimeline } from '@/features/quota/pages/outlook';
+import { projectedTimeline } from '@/features/quota/pages/outlook';
 import { lastingOf } from '@/features/quota/timelineModel';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import type { QuotaPilotTimeline } from '@/types';
@@ -65,67 +65,6 @@ const timelineOf = (accounts: { name: string; left: number; perHour: number }[])
     ],
   }) as unknown as QuotaPilotTimeline;
 
-describe('how far the quota goes', () => {
-  test('each account falls at its own pace, one after the other, whatever its plan', () => {
-    // a: 48% at 2% an hour is a day; b: 24% at 2% an hour is half a day more.
-    const o = outlookOf(
-      snapshotOf([cred('a', 0.48, 96), cred('b', 0.24, 100)]),
-      timelineOf([
-        { name: 'a', left: 0.48, perHour: 2 },
-        { name: 'b', left: 0.24, perHour: 2 },
-      ]),
-      'claude',
-      NOW_MS
-    )!;
-    expect(o.turn?.label).toBe('a•••');
-    expect(Math.abs(o.turn!.emptyAt! - NOW_MS - DAY)).toBeLessThanOrEqual(HOUR);
-    const b = o.runners.find((r) => r.label === 'b•••')!;
-    expect(b.turnAt).toBe(o.turn!.emptyAt);
-    expect(Math.abs(o.gap!.from - NOW_MS - 1.5 * DAY)).toBeLessThanOrEqual(HOUR);
-    // Nothing until the first of them is reset.
-    expect(o.gap!.to).toBe(NOW_MS + 96 * HOUR);
-    expect(o.gap!.who).toBe(o.turn!.id);
-  });
-
-  test('one that lasts until its reset leaves no gap and says no time it runs out', () => {
-    const o = outlookOf(
-      snapshotOf([cred('a', 0.9, 24)]),
-      timelineOf([{ name: 'a', left: 0.9, perHour: 0.5 }]),
-      'claude',
-      NOW_MS
-    )!;
-    expect(o.paced).toBe(true);
-    expect(o.gap).toBeNull();
-    expect(o.turn!.emptyAt).toBeNull();
-  });
-
-  test('all used up: nobody works until the first reset', () => {
-    const o = outlookOf(
-      snapshotOf([cred('a', 0, 30), cred('b', 0, 20)]),
-      timelineOf([]),
-      'claude',
-      NOW_MS
-    )!;
-    expect(o.turn).toBeNull();
-    expect(o.runners.map((r) => [r.label, r.state, r.spent])).toEqual([
-      ['b•••', 'out', 'week'],
-      ['a•••', 'out', 'week'],
-    ]);
-    expect(o.gap).toEqual({ from: NOW_MS, to: NOW_MS + 20 * HOUR, who: 'claude-b.json' });
-  });
-
-  test('without a pace nothing is said about how far it goes', () => {
-    const o = outlookOf(snapshotOf([cred('a', 0.5, 60)]), null, 'claude', NOW_MS)!;
-    expect(o.turn?.label).toBe('a•••');
-    expect(o.paced).toBe(false);
-    expect(o.gap).toBeNull();
-  });
-
-  test('no account, nothing to say', () => {
-    expect(outlookOf(snapshotOf([cred('a', 0.5, 60)]), null, 'codex', NOW_MS)).toBeNull();
-  });
-});
-
 describe('projecting measured demand across plans', () => {
   const scenario = () => {
     const snapshot = snapshotOf([cred('a', 0.48, 96), cred('b', 0.24, 100)]);
@@ -134,6 +73,7 @@ describe('projecting measured demand across plans', () => {
       { name: 'b', left: 0.24, perHour: 2 },
     ]);
     history.toMs = NOW_MS;
+    history.untilMs = NOW_MS + 7 * DAY;
     const view = history.providers[0].views[0];
     view.pooled = [[NOW_MS, 0.72, 2]];
     view.paces = [{
@@ -150,14 +90,17 @@ describe('projecting measured demand across plans', () => {
     return { history, snapshot };
   };
 
-  const project = ({ history, snapshot }: ReturnType<typeof scenario>) => {
+  const timeline = ({ history, snapshot }: ReturnType<typeof scenario>) => {
     setSystemTime(NOW_MS);
     try {
-      return projectedTimeline(snapshot, history, '24h')!.providers[0].views[0].paces[0];
+      return projectedTimeline(snapshot, history, '24h')!;
     } finally {
       setSystemTime();
     }
   };
+
+  const project = (trial: ReturnType<typeof scenario>) =>
+    timeline(trial).providers[0].views[0].paces[0];
 
   test('one measured total drives the plotted zero and its headline', () => {
     const run = project(scenario());
@@ -192,10 +135,104 @@ describe('projecting measured demand across plans', () => {
     expect(Math.abs(run.weekEmptyAtMs! - NOW_MS - 36 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
   });
 
-  test('a combined rate never makes stale readings forecastable', () => {
+  test('the plugin keeps idle readings current until it reports them stale', () => {
     const trial = scenario();
-    trial.history.providers[0].views[0].accounts[0].observedAtMs = NOW_MS - HOUR;
-    expect(project(trial)).toBeUndefined();
+    const at = NOW_MS - 90 * 60_000;
+    const [a] = trial.snapshot.providers.claude.credentials;
+    for (const w of a.windows) w.observedAtMs = at;
+    trial.history.providers[0].views[0].accounts[0].observedAtMs = at;
+    expect(project(trial).weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+    a.windows[0].stale = true;
+    expect(project(trial)).toMatchObject({ unknown: 'unread', points: [], weekEmptyAtMs: null });
+  });
+
+  test('the timeline itself still expires after 15 minutes', () => {
+    const trial = scenario();
+    trial.history.toMs -= 16 * 60_000;
+    expect(project(trial).points).toEqual([]);
+  });
+
+  test('a newer snapshot updates the plotted balance, account details and Ledger together', () => {
+    const trial = scenario();
+    const [a] = trial.snapshot.providers.claude.credentials;
+    const resetAtMs = NOW_MS + 120 * HOUR;
+    a.plan = 'Team';
+    Object.assign(a.windows[0], { observedAtMs: NOW_MS, remaining: 0.36, resetAtMs });
+    const result = timeline(trial);
+    const view = result.providers[0].views[0];
+    expect(view.pooled.at(-1)).toEqual([NOW_MS, 0.6, 2]);
+    expect(view.accounts[0]).toMatchObject({ left: 0.36, plan: 'Team', resetAtMs });
+    expect(view.accounts[0].points.at(-1)).toEqual([NOW_MS, 0.36]);
+    expect(view.paces[0].points[0]).toEqual([NOW_MS, 0.6, 0.36, 0.24]);
+    const deadline = lastingOf(result).claude['7d'].weekEmptyAtMs!;
+    expect(Math.abs(deadline - NOW_MS - 15 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
+    expect(trial.history.providers[0].views[0].accounts[0].left).toBe(0.48);
+  });
+
+  test('a conflicting older snapshot cannot overwrite a newer reading', () => {
+    const trial = scenario();
+    trial.snapshot.providers.claude.credentials[0].windows[0].remaining = 0.1;
+    trial.history.providers[0].views[0].accounts[0].observedAtMs = NOW_MS;
+    expect(project(trial)).toMatchObject({ unknown: 'limit_changed', points: [] });
+  });
+
+  test('cooling keeps history and names the paused account without a deadline', () => {
+    const trial = scenario();
+    const [a] = trial.snapshot.providers.claude.credentials;
+    a.reason = 'cooling down on some model';
+    a.heldUntilMs = NOW_MS + HOUR;
+    const result = timeline(trial);
+    const view = result.providers[0].views[0];
+    expect(view.pooled).toEqual([[NOW_MS, 0.72, 2]]);
+    expect(view.paces[0]).toMatchObject({ unknown: 'paused', unknownAccounts: [a.id], points: [] });
+    expect(lastingOf(result).claude['7d']).toMatchObject({ unknown: true, weekEmptyAtMs: null });
+  });
+
+  test('Codex keeps the plugin reason for a 30-day account', () => {
+    const trial = scenario();
+    trial.snapshot.providers.codex = trial.snapshot.providers.claude;
+    const group = trial.history.providers[0];
+    group.provider = 'codex';
+    const [a] = trial.snapshot.providers.codex.credentials;
+    a.windows[0].kind = '30d';
+    a.absent.push('7d');
+    Object.assign(group.views[0].paces[0], { unknown: 'other_window', unknownAccounts: [a.id] });
+    expect(project(trial)).toMatchObject({
+      unknown: 'other_window', unknownAccounts: [a.id], points: [], weekEmptyAtMs: null,
+    });
+  });
+
+  test('no model date without a weekly pace for every eligible account', () => {
+    const trial = scenario();
+    const { views } = trial.history.providers[0];
+    const week = views[0];
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    for (const account of [a, b]) account.absent.push('7d_fable');
+    views.unshift({ ...week, kind: '7d_fable', accounts: [...week.accounts] });
+    week.accounts[1].points = [[NOW_MS, 0.24]];
+    week.accounts.push({ ...week.accounts[0], id: 'former', removed: true });
+    const result = timeline(trial);
+    const [model, shared] = result.providers[0].views;
+    expect(shared.paces[0]).toMatchObject({ unknown: 'no_pace', unknownAccounts: [b.id] });
+    expect(model.pooled).toEqual([[NOW_MS, 0.72, 2]]);
+    expect(model.paces[0]).toMatchObject({ unknown: 'no_week', points: [], weekEmptyAtMs: null });
+    expect(lastingOf(result).claude['7d_fable'].unknown).toBe(true);
+  });
+
+  test('Fable history survives an account being switched off or removed', () => {
+    for (const removed of [false, true]) {
+      const trial = scenario();
+      const { views } = trial.history.providers[0];
+      const [a, b] = trial.snapshot.providers.claude.credentials;
+      a.absent.push('7d_fable');
+      b.use = 'off';
+      views[0].accounts[1].removed = removed;
+      views.unshift({ ...views[0], kind: '7d_fable' });
+      const [model] = timeline(trial).providers[0].views;
+      expect(model.accounts[0].points.at(-1)).toEqual([NOW_MS, 0.48]);
+      expect(model.pooled).toEqual([[NOW_MS, 0.72, 2]]);
+      expect(model.paces[0]).toMatchObject({ unknown: 'pool_changed', points: [] });
+    }
   });
 });
 
@@ -277,9 +314,9 @@ describe('a model shares the Claude week', () => {
   test('without Fable use in the selected period, neither an old burst nor the week gives it a date', () => {
     const { model, week, ledger } = forecast(0.12, 30);
     expect(week.weekEmptyAtMs).toBeGreaterThan(NOW_MS);
-    expect(model.paces).toHaveLength(0);
+    expect(model.paces[0]).toMatchObject({ unknown: 'flat', points: [] });
     expect(model.forecast).toHaveLength(0);
     expect(model.pooled).toEqual([[NOW_MS, 0.24, 1]]);
-    expect(ledger['7d_fable']).toBeUndefined();
+    expect(ledger['7d_fable']).toMatchObject({ unknown: true, weekEmptyAtMs: null });
   });
 });

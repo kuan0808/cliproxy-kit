@@ -355,7 +355,7 @@ function ProviderForecast({
   const blocked = stop && stop.kind !== view.kind;
   const run = paceOf(view, pace);
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
-  const raw = !!pool && (!run || !!stop);
+  const raw = !!pool && (!run || !!run.unknown || !!stop);
   const balance = raw ? pool.left / 100 : view.left;
   const capacity = raw ? pool.capacity : view.capacity * 100;
   const paceName = t(`quota_forecast.pace_${pace}`);
@@ -690,6 +690,7 @@ function ForecastChart({
       : t(empty === run?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.empty_mark', {
           when: `${formatDay(empty, locale)} ${formatTime(empty, locale)}`,
         });
+  const showLabel = details && width >= 400;
   const emptyRef = useRef<SVGTextElement>(null);
   // The words' measured size, their top from the baseline; guessed until the page has drawn them.
   const [measured, setMeasured] = useState({ text: '', width: 0, height: 0, top: 0 });
@@ -699,7 +700,7 @@ function ForecastChart({
     const b = text.getBBox();
     const top = b.y - text.y.baseVal[0].value;
     setMeasured({ text: emptyText, width: b.width, height: b.height, top });
-  }, [emptyText]);
+  }, [emptyText, showLabel]);
   const size =
     measured.text === emptyText ? measured : { width: emptyText.length * 6, height: 13, top: -10 };
 
@@ -763,7 +764,7 @@ function ForecastChart({
         ? { x: xOf(f, empty), y: yOf(f, stepAt(run.points, empty) ?? 0) }
         : null;
     const label =
-      !details || width < 400 ? null : point &&
+      !showLabel ? null : point &&
       placeLabel(
         f,
         point.x,
@@ -780,7 +781,7 @@ function ForecastChart({
         nowX
       );
     return { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label };
-  }, [view, run, timeline, now, width, details, matched, empty, size.width, size.height]);
+  }, [view, run, timeline, now, width, details, showLabel, matched, empty, size.width, size.height]);
   const { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label } = drawn;
   const spans = details ? spansOf(since, now, view.unread, view.estimated) : [];
   const stop: Stop | undefined = shown === null ? undefined : stops[shown];

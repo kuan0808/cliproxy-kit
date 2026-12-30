@@ -261,7 +261,8 @@ test('the Ledger counts all sessions once, even for blocked or paused accounts',
     const page = await mount(<App />);
     const said = page.host.querySelector('header')!.textContent!;
     page.unmount();
-    expect(said.match(/3 sessions/g)).toHaveLength(1);
+    const count = i18n.resolvedLanguage === 'zh-TW' ? /3 個對話/g : /3 sessions/g;
+    expect(said.match(count)).toHaveLength(1);
     return all.filter((words) => said.includes(words));
   };
   try {
@@ -270,7 +271,10 @@ test('the Ledger counts all sessions once, even for blocked or paused accounts',
     expect(await top('off', 'on')).toEqual([all[1]]);
     expect(await top('on', 'new')).toEqual([all[0]]);
     expect(await top('off', 'off')).toEqual([]);
+    await i18n.changeLanguage('zh-TW');
+    await top('on', 'on');
   } finally {
+    await i18n.changeLanguage('en');
     globalThis.fetch = original;
   }
 });
@@ -573,6 +577,32 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
       ].map((b) => b.textContent),
   };
 }
+
+test('Usage starts on Claude without changing All on Ledger, Forecast or reload', async () => {
+  const original = globalThis.fetch;
+  const { page, click } = await mountOneCodexAccount();
+  const active = (host: HTMLElement) =>
+    host.querySelector('[aria-label="Provider"] button[aria-pressed=true]')?.textContent;
+  try {
+    expect(active(page.host)).toStartWith('All');
+    await click((b) => b.id === 'view-usage', 'Usage');
+    expect(active(page.host)).toStartWith('Claude');
+    await click((b) => b.id === 'view-forecast', 'Forecast');
+    expect(active(page.host)).toStartWith('All');
+    await click((b) => b.id === 'view-ledger', 'Ledger');
+    expect(active(page.host)).toStartWith('All');
+    page.unmount();
+    const reloaded = await mount(<App />);
+    try {
+      expect(active(reloaded.host)).toStartWith('All');
+    } finally {
+      reloaded.unmount();
+    }
+  } finally {
+    if (page.host.isConnected) page.unmount();
+    globalThis.fetch = original;
+  }
+});
 
 test("a Ledger meter opens Usage with that account selected", async () => {
   const original = globalThis.fetch;

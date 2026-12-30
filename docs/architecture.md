@@ -2253,7 +2253,9 @@ credits, gives its age only when it differs from the account's or the reading is
 live only in memory and the page. Claude can charge for a request once included quota runs out, even
 with no payer preference.
 
-Usage offers the provider, individual accounts and all providers. A longer list uses one
+Usage offers the provider, individual accounts and all providers. Opening Usage from All
+starts on the first provider for that visit. Only an explicit provider selection changes the
+shared filter saved in the browser. A longer list uses one
 selector. The cards state the current amount used. The dated activity report is independent.
 The first project opens by default. Only projects with named chart segments use distinct
 colours in the table. The account buttons, card segments and Forecast detail rows follow the
@@ -2296,8 +2298,10 @@ sign-in filters and tokens. It assigns no quota shares. Forecast links to
 the same report. There is no Google pick, order, forecast or route.
 
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
-weeks in that timeline. The balance opens the calculation. The panel projects fresh matched
-readings in ten-minute steps. For Claude's week it uses the measured pooled burn when
+weeks in that timeline. The balance opens the calculation. The plugin sets each reading's
+stale flag from its polling interval. The panel projects in ten-minute steps while the timeline
+is within 15 minutes of the current time. A newer snapshot supplies the current balance,
+plan and reset while the timeline supplies past consumption. For Claude's week it uses the measured pooled burn when
 every contributor matches an included account. A mixed-plan timeline supplies this observation
 even when it withholds its own projection. This estimates percentage points of pooled demand,
 without asserting equal request capacity. For Codex or an unmatched pool it uses each
@@ -2307,7 +2311,8 @@ The timeline identifies the accounts eligible to serve a model. When an eligible
 reports that it has no separate model limit, its shared week supplies its balance.
 The panel projects the shared week first. At each step it caps each model balance by the
 same account's projected weekly balance before choosing the next account and recording
-interruptions. The model can therefore run out earlier than the shared week, never later.
+interruptions. A missing weekly projection for any eligible account leaves the model without
+a projection. The model can therefore run out earlier than the shared week, never later.
 Both methods apply the observed five-hour to weekly consumption ratio where available.
 Each account refills at its own reset. A temporary pause cannot end before both its
 scheduled return and any blocking reset. An indefinite pause contributes no forecast. A model
@@ -2321,9 +2326,12 @@ to the nearest position that crosses neither line nor any point, right of now by
 preference. A place across now (now's line breaks around the words) wins when it is more than 40 px
 nearer the point than the nearest clear place right of now; one over the past only when nothing else
 is clear. Below the plot are the recovery time and the calculation rule. Details adds
-the individual hourly rates and the short interruptions grouped by date. For a pace with `unknown` it says the run-out is unknown and
-why, naming the accounts, a flat pace reads as no change read rather than nothing used, and the
-chart draws nothing ahead. A code the page does not know reads as unknown alone. Picking the point
+the individual hourly rates and the short interruptions grouped by date. When a projection
+is unavailable, the headline gives one short reason, using the plugin's `unknown` code and
+account labels where supplied. The panel also identifies paused accounts, missing paces,
+changes in model membership and missing weekly forecasts. A flat pace means no measured
+change. Unrecognized codes give a generic message. The chart keeps the historical lines,
+including Fable readings from accounts since removed, and the Ledger omits the date. Picking the point
 where no account can serve, or where the week runs out, tells when one can again (`back_at`,
 `week_back_at`). A **Details** switch on each card,
 off at first and kept in the browser like the page's other choices, adds each account's thin line,

@@ -12,7 +12,6 @@ import type {
   QuotaPilotTimelinePace,
   QuotaPilotTimelineView,
 } from '@/types';
-import { planLabel } from './usageFormat';
 
 export const PACES: QuotaPilotPace[] = ['1h', '3h', '6h', '24h', '7d'];
 
@@ -75,6 +74,10 @@ export const UNKNOWN_CODES = [
   'plans_differ',
   'limit_changed',
   'flat',
+  'paused',
+  'no_pace',
+  'pool_changed',
+  'no_week',
 ] as const;
 
 /** The labels of the accounts a pace with no forecast names, as the view lists them. */
@@ -295,14 +298,6 @@ export function marksAt(view: QuotaPilotTimelineView, stops: Stop[], index: numb
   if (!stop || stop.forecast) return [];
   const prev = stops[index - 1];
   return marksIn(view, prev ? prev.t + 1 : stop.t, stop.t);
-}
-
-/** The plans of the accounts that count, when they are not all the same. */
-export function mixedPlans(provider: string, view: QuotaPilotTimelineView): string[] {
-  const plans = new Set(
-    view.accounts.filter((a) => !a.removed && a.counted && a.plan).map((a) => planLabel(provider, a.plan))
-  );
-  return plans.size > 1 ? [...plans].sort() : [];
 }
 
 /** The chart's frame: its size in pixels and what it spans. */

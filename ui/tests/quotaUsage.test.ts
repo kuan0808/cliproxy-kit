@@ -477,6 +477,16 @@ describe('usage view', () => {
     expect(all).toContain('<span class="lensName">Codex Weekly</span>');
   });
 
+  test('segment titles round the displayed percent and preserve sub-percent usage', () => {
+    const cards = [{
+      kind: '7d', used: 93, capacity: 200,
+      segments: [{ label: 'A', used: 92.99999999999999 }, { label: 'B', used: 0.2 }],
+    }];
+    const markup = render({ cards });
+    expect(markup).toContain('title="A 93%"');
+    expect(markup).toContain('title="B &lt;1%"');
+  });
+
   test('a provider card counts the accounts in use, as the Ledger does', () => {
     const cards = (alice: string, bob: string) => {
       const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;

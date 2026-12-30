@@ -117,7 +117,6 @@ export interface LedgerPool {
    */
   segments: { label: string; used: number | null; off?: true; blocked?: true }[];
   stop?: WindowStop;
-  comparable: boolean;
   stale: boolean;
   /** Percent used, added over the accounts in use that were read. */
   used: number;
@@ -266,7 +265,6 @@ const poolOf = (all: LedgerRow[], kind: string, limited: boolean, now: number): 
   if (!distinct.size && !limited) return null;
   const readings = [...distinct.values()].filter(({ row }) => inUse(row));
   const awaited = unread.filter(inUse);
-  const plans = new Set(readings.map(({ row }) => row.plan));
   const byRow = new Map([...distinct.values()].map(({ row, window }) => [row, window]));
   const missing = new Set(unread);
   const stops = readings.map(({ row }) => windowStop(row.windows, kind, now));
@@ -288,7 +286,6 @@ const poolOf = (all: LedgerRow[], kind: string, limited: boolean, now: number): 
       const blocked = entry && entry.remaining > 0 && windowStop(row.windows, kind, now);
       return [{ label, used: entry ? 100 - entry.remaining : null, ...(blocked && { blocked: true }) }];
     }),
-    comparable: readings.length < 2 || (plans.size === 1 && !plans.has('')),
     stale: readings.some(({ window }) => window.stale),
     used: readings.reduce((sum, { window }) => sum + 100 - window.remaining, 0),
     capacity: (readings.length + awaited.length) * 100,

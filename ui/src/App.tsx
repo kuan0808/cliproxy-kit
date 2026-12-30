@@ -76,10 +76,14 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [refreshing, setRefreshing] = useState(false);
   const store = useSettingsStore(
     key,
-    view === 'settings' || !!live?.policy,
+    view === 'settings',
     snapshot.status === 'live' && snapshot.full ? snapshot.snapshot : null
   );
   const state = useSettingsState(store);
+  const hasPolicy = !!live?.policy;
+  useEffect(() => {
+    if (hasPolicy && store.get().status === 'loading') void store.load();
+  }, [hasPolicy, store]);
   // Read the newly active account set without waiting for the next polling interval.
   const digest = state.schema?.active.digest;
   const lastDigest = useRef(digest);
@@ -127,12 +131,13 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   }, [live, t]);
   // A remembered tab whose provider is gone falls back to all; while loading it is kept.
   const [visit, setVisit] = useState<Visit>(() => ({ choices: new Map() }));
-  const tab = visit.target || !live || types.includes(pickedTab) ? pickedTab : 'all';
+  const sharedTab = !live || types.includes(pickedTab) ? pickedTab : 'all';
+  const tab = visit.target?.provider ??
+    (visit.firstProvider && sharedTab === 'all' && types[1] ? types[1] : sharedTab);
 
   // The panel owns the URL. History gets an opaque index only, never a session or account.
   type Origin = {
     view: QuotaView;
-    tab: string;
     search: string;
     kind: string;
     visit: Visit;
@@ -152,7 +157,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const open = (target: Destination) => {
     const origin = {
       view,
-      tab,
       search,
       kind,
       visit,
@@ -168,7 +172,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     setVisit({ target, choices: new Map() });
     setView(target.view);
     setSearch('');
-    setPickedTab(target.provider);
     setKind(target.kind);
   };
   useEffect(() => {
@@ -181,7 +184,6 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       setTrail(trail.slice(0, index));
       setVisit(prev.visit);
       setView(prev.view);
-      setPickedTab(prev.tab);
       setSearch(prev.search);
       setKind(prev.kind);
     };
@@ -239,11 +241,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   };
   const pickView = (next: QuotaView) => {
     if (next === view) return;
-    // Usage opens on one provider's windows. All is still available for comparing providers.
-    if (next === 'usage' && tab === 'all' && types[1]) pickTab(types[1]);
     setSearch('');
     document.getElementById('root')?.scrollTo(0, 0);
-    setVisit({ choices: new Map() });
+    setVisit({ choices: new Map(), firstProvider: next === 'usage' });
     setView(next);
     writeQuotaUiState({ view: next });
   };

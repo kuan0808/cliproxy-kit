@@ -14,7 +14,6 @@ export const providerScope = (provider: string) => `provider:${provider}`;
 /** One window of the scope, as its card shows it. */
 export interface LensCard {
   kind: string;
-  comparable?: boolean;
   known?: number;
   stale?: boolean;
   /** Percent used, added over a provider's accounts in use, or of the one account picked. */
@@ -42,8 +41,8 @@ export function lensCards(ledger: Ledger, scope: string): LensCard[] {
     return Object.keys(group.pools).sort(compareKinds).flatMap((kind) => {
       const pool = group.pools[kind];
       if (!pool) return [];
-      const { used, capacity, segments, known, comparable, stale } = pool;
-      return [{ kind, used, capacity, segments, known, comparable, stale }];
+      const { used, capacity, segments, known, stale } = pool;
+      return [{ kind, used, capacity, segments, known, stale }];
     });
   const row = group.rows.find((item) => item.key === scope);
   return (row?.windows ?? [])

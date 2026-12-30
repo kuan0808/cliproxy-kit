@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import {
@@ -15,7 +15,6 @@ import {
   dayTicks,
   lastingOf,
   marksAt,
-  mixedPlans,
   nowStop,
   paceOf,
   percentTicks,
@@ -433,14 +432,9 @@ describe('timeline chart model', () => {
     expect(dayTicks(frame(300))).toEqual(wide.filter((_, i) => i % 3 === 0));
   });
 
-  test('mixed plans retain balances and list the plans in Details', () => {
-    expect(mixedPlans('claude', week)).toEqual([]);
+  test('mixed plans retain the pooled balance', () => {
     const accounts = week.accounts.map((a) => (a.id === B ? { ...a, plan: 'pro' } : a));
     const mixed = { ...week, accounts };
-    expect(mixedPlans('claude', mixed)).toEqual(['max', 'pro']);
-    expect(mixedPlans('claude', { ...mixed, accounts: accounts.filter((a) => a.id !== A) })).toEqual(
-      []
-    );
     const shown = {
       ...timeline,
       providers: [{ ...timeline.providers[0], views: [mixed, ...timeline.providers[0].views.slice(1)] }],
@@ -997,6 +991,10 @@ describe('a pace the readings cannot carry on', () => {
       ['plans_differ', [], 'Different plans'],
       ['limit_changed', [A], 'Limits changed · a•••'],
       ['no_reading', [], 'Not enough history'],
+      ['paused', [A], 'Account paused · a•••'],
+      ['no_pace', [B], 'No measured pace · b•••'],
+      ['pool_changed', [], 'Accounts changed during this period'],
+      ['no_week', [], 'Weekly forecast unavailable'],
       ['a_later_code', [A], 'Estimate unavailable'],
     ];
     for (const [code, accounts, why] of cases) {
@@ -1096,6 +1094,53 @@ describe("the chart's card", () => {
     chart.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
   const click = (chart: HTMLElement, x: number) =>
     chart.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: x }));
+
+  test('the mask fits the measured label on opening Details and widening the plot', async () => {
+    const prototype = Object.getPrototypeOf(
+      document.createElementNS('http://www.w3.org/2000/svg', 'text')
+    );
+    const original = Object.getOwnPropertyDescriptor(prototype, 'getBBox');
+    const observer = globalThis.ResizeObserver;
+    let resize: (width: number) => void = () => {};
+    let width = 168;
+    Object.defineProperty(prototype, 'getBBox', {
+      configurable: true,
+      value(this: SVGTextElement) {
+        const y = Number(this.getAttribute('y'));
+        Object.defineProperty(this, 'y', { configurable: true, value: { baseVal: [{ value: y }] } });
+        return new DOMRect(0, y - 10, width, 14);
+      },
+    });
+    globalThis.ResizeObserver = class extends observer {
+      constructor(callback: ResizeObserverCallback) {
+        super(callback);
+        resize = (width) =>
+          callback([{ contentRect: new DOMRect(0, 0, width, 232) } as ResizeObserverEntry], this);
+      }
+    };
+    function Chart() {
+      const [details, setDetails] = useState<string[]>([]);
+      return createElement(QuotaForecastView, {
+        ...props, details, onDetails: (provider, on) => setDetails(on ? [provider] : []),
+      });
+    }
+    const page = await mount(createElement(Chart));
+    const mask = () => page.host.querySelector('mask rect[fill="black"]')?.getAttribute('width');
+    try {
+      await page.run(() => page.host.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
+      expect(mask()).toBe('178');
+      await page.run(() => resize(399));
+      expect(mask()).toBeUndefined();
+      width = 180;
+      await page.run(() => resize(400));
+      expect(mask()).toBe('190');
+    } finally {
+      page.unmount();
+      globalThis.ResizeObserver = observer;
+      if (original) Object.defineProperty(prototype, 'getBBox', original);
+      else Reflect.deleteProperty(prototype, 'getBBox');
+    }
+  });
 
   test('floats while a point is pointed at, and goes when the pointer leaves', async () => {
     const page = await open();

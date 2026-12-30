@@ -21,6 +21,7 @@ export type SettingsPlace = Pick<Destination, 'provider' | 'account'>;
 
 export type Visit = {
   target?: Destination;
+  firstProvider?: boolean;
   choices: Map<string, unknown>;
 };
 

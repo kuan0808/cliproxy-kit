@@ -293,12 +293,6 @@ describe('the accounts in use', () => {
     expect(group([account('a', 60), none], choice(1, 2)).pools['7d']?.segments).toHaveLength(1);
   });
 
-  test('plans are compared among those in use', () => {
-    const other = account('c', 90, { ...off, plan: 'Pro' });
-    expect(group([account('a', 60), account('b', 20), other]).pools['7d']?.comparable).toBe(true);
-    expect(group([account('a', 60), { ...other, use: 'on' }]).pools['7d']?.comparable).toBe(false);
-  });
-
   test('an account signed in twice counts once, in use or not', () => {
     const twin = (more: object = {}) => account('a2', 60, { same_as: 'claude-a.json', ...more });
     const used = group([account('a', 60), twin(), account('b', 20, off)], choice(1, 2));

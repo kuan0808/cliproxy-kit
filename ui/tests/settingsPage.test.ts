@@ -305,6 +305,28 @@ describe('the message', () => {
 });
 
 describe('the way in and out', () => {
+  test('Settings recovers from a failed Ledger read and rereads on each entry', async () => {
+    const answer = globalThis.fetch;
+    let reads = 0;
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/schema') && ++reads === 1) return new Response(null, { status: 500 });
+      return answer(input, init);
+    }) as typeof fetch;
+    try {
+      await openPage('ledger');
+      await until(() => reads === 1);
+      await press(tab('settings'));
+      await until(() => part('claude'));
+      const before = reads;
+      await press(tab('ledger'));
+      await press(tab('settings'));
+      await until(() => reads > before);
+      expect(proxy.writes).toEqual([]);
+    } finally {
+      globalThis.fetch = answer;
+    }
+  });
+
   test('the browser can show and hide Ledger emails without changing the policy', async () => {
     await openSettings();
     const emails = () => button('Show emails in Ledger');

@@ -355,7 +355,7 @@ export function QuotaUsageView({
                   {card.segments.map((segment, index) => (
                     <i
                       key={index}
-                      title={`${segment.label} ${segment.used === null ? '–' : `${segment.used}%`}`}
+                      title={`${segment.label} ${segment.used === null ? '–' : `${figure(segment.used)}%`}`}
                     >
                       {segment.used !== null && (
                         <b

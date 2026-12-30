@@ -50,8 +50,7 @@ describe('zh-TW words', () => {
     expect(zhTW.quota_ledger.last_error).toBe('外掛最近錯誤');
   });
 
-  test('the band is 額度列 and a session is session; 狀態列 is only Codex CLI', () => {
-    // CONTEXT.md, Words in zh-TW: band 額度列, session session (not 工作階段).
+  test('the band is 額度列 and a session is 對話; 狀態列 is only Codex CLI', () => {
     for (const section of SECTIONS) {
       for (const [key, text] of Object.entries(zhTW[section] as Record<string, string>)) {
         expect(text).not.toContain('工作階段');
