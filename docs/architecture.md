@@ -2322,10 +2322,12 @@ Forecast names excluded accounts and keeps projecting the others. Only when none
 projected does it keep history alone and give a reason.
 
 Claude's pooled pace measures demand in percentage points, including across plans with
-different request capacities. When contributors are excluded, only the remaining accounts'
-measured consumption counts. Accounts removed before the pace period affect history alone.
+different request capacities. The remaining accounts take over an excluded account's
+work at the full measured pace, even if they were idle. Accounts removed before the pace
+period affect history alone.
 Codex and a Claude week whose membership changed during the pace period use each account's
 last active pace in turn. Claude model weeks require measured model use in the selected period.
+When membership changes, the model pace omits the use of accounts removed or switched off.
 The timeline identifies the accounts eligible to serve a model. When an eligible account
 reports that it has no separate model limit, its shared week supplies its balance. Details
 names these contributors when the projection includes them.
@@ -2339,8 +2341,9 @@ pace. A shared-only account can keep serving the model after the dedicated limit
 Temporary access ends at `use_until`. The account keeps its own balance, which leaves the
 usable total and the capacity line at that instant. The next account takes the remaining
 minutes of the step. If none remain, Ledger and Forecast show when access ends.
-A scheduled account joins with its snapshot balance after both its return time and any
-blocking resets. Until then it contributes neither balance nor capacity. The timeline identifies
+A timed cooldown or rest delays service until it ends and all blocking limits reset.
+A scheduled account joins with its snapshot balance at the later of that time and its
+scheduled return. Until then it contributes neither balance nor capacity. The timeline identifies
 returning accounts whose model registration rules them out. An account without history can
 join at a pooled Claude pace. Where an individual pace is required it stays out until a pace
 can be measured. An indefinite pause contributes no forecast.
@@ -2358,7 +2361,8 @@ nearer the point than the nearest clear place right of now; one over the past on
 is clear. Below the plot are the recovery time and the calculation rule. Details adds
 the individual hourly rates and the short interruptions grouped by date. When a projection
 is unavailable, the headline gives one short reason, using the plugin's `unknown` code and
-account labels where supplied. The panel also identifies paused accounts, missing paces,
+account labels even when the pool is empty or the timeline has expired. If every account
+is signed out, the headline names those accounts. The panel also identifies paused accounts, missing paces,
 changes in model membership and missing weekly forecasts. A flat pace means no measured
 change. Unrecognized codes give a generic message. The chart keeps the historical lines,
 including Fable readings from accounts since removed, and the Ledger omits the date. Picking the point

@@ -101,10 +101,18 @@ const ofAccount = (window: QuotaPilotWindow, provider: Provider) =>
   window.kind === '7d' ||
   (provider === 'codex' && !window.kind.startsWith('7d_') && !window.kind.includes('@'));
 
-export function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts['cannot'] {
+export function accessOf(cred: QuotaPilotCredential): AccountFacts['cannot'] {
   if (cred.reason === 'disabled') return { why: 'disabled', until: null };
   if (cred.readFailure === 'refused' && cred.readStatus === 401)
     return { why: 'login', until: null };
+  if (cred.reason === COOLING) return { why: 'cooling', until: cred.heldUntilMs };
+  if (!cred.rest) return null;
+  return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
+}
+
+function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts['cannot'] {
+  const access = accessOf(cred);
+  if (access?.why === 'disabled' || access?.why === 'login') return access;
   const spent = cred.windows.filter(
     (window) => window.remaining <= 0 && !window.stale && ofAccount(window, provider)
   );
@@ -115,9 +123,7 @@ export function cannotOf(cred: QuotaPilotCredential, provider: Provider): Accoun
     );
     return { why: last.kind === '5h' ? '5h' : '7d', until: last.resetAtMs };
   }
-  if (cred.reason === COOLING) return { why: 'cooling', until: cred.heldUntilMs };
-  if (!cred.rest) return null;
-  return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
+  return access;
 }
 
 function extraOf(cred: QuotaPilotCredential): AccountFacts['extra'] {

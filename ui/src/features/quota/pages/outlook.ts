@@ -7,7 +7,6 @@
  */
 
 import type {
-  QuotaPilotCredential,
   QuotaPilotSnapshot,
   QuotaPilotWindow,
   QuotaPilotTimeline,
@@ -15,7 +14,7 @@ import type {
   QuotaPilotTimelinePace,
   QuotaPilotTimelineView,
 } from '@/types';
-import { cannotOf } from '../accountChoice';
+import { accessOf } from '../accountChoice';
 import { activeSignIns, sameReset } from '../ledgerModel';
 
 const MIN = 60_000;
@@ -196,7 +195,9 @@ export function projectedTimeline(
         }
         return stock(w, now);
       });
-      return { ...cred, windows };
+      const access = accessOf(cred);
+      const resume = Math.max(access?.until ?? now, cred.rest?.untilMs ?? now);
+      return { ...cred, windows, access, resume };
     });
     // Model and provider steps must coincide. End temporary access at the exact
     // instant, including when another account takes over between ten-minute ticks.
@@ -206,6 +207,7 @@ export function projectedTimeline(
     };
     for (const cred of credentials) {
       addTime(cred.useUntilMs);
+      addTime(cred.resume);
       for (const w of cred.windows) addTime(w.resetAtMs);
     }
     for (const view of group.views) {
@@ -242,9 +244,13 @@ export function projectedTimeline(
           !view.ineligible?.includes(cred.id) &&
           (cred.absent.includes(view.kind) || cred.windows.some((w) => w.kind === view.kind));
       });
+      if (included.length && included.every((c) => c.access?.why === 'login'))
+        return past('login', included.map((c) => c.id));
+      if (!included.length || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) {
+        return past(measured?.unknown ?? undefined, measured?.unknownAccounts);
+      }
       const reason = measured?.unknown === 'plans_differ' ? null : measured?.unknown;
       if (reason && !measured?.unknownAccounts.length) return past(reason);
-      if (!snapshot || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) return past();
       const lastChange = (id: string) => {
         const marks = members.get(id)?.marks ?? [];
         const shared = model ? weekAccounts.get(id)?.marks ?? [] : [];
@@ -256,21 +262,33 @@ export function projectedTimeline(
           ? (a.untilMs ?? a.observedAtMs ?? now) <= since
           : included.some((c) => c.id === a.id)
       ) && included.every((c) => c.use === 'off' || members.has(c.id));
-      const combined = provider === 'claude' && (samePool || model) && measured && measured.burn > 0
+      const observedRate = (readings: [number, number][]) =>
+        readings.reduce((sum, [at, value], i, all) =>
+          i > 0 && at > since && at <= now
+            ? sum + Math.max(0, all[i - 1][1] - value)
+            : sum, 0) / hours;
+      let combined = provider === 'claude' && (samePool || model) && measured && measured.burn > 0
         ? measured.burn : null;
+      if (combined && !samePool) {
+        combined = included.reduce((sum, { id }) => {
+          const limit = lastChange(id);
+          const readings = members.get(id)?.points.filter(([at]) => at >= limit) ?? [];
+          return sum + observedRate(readings);
+        }, 0);
+      }
       const sims: Sim[] = [];
       const scopes = new Set<string>();
       const rates = new Map<string, number>();
       const returns = new Map<string, { at: number | null; label: string }>();
-      const add = (cred: QuotaPilotCredential): string | null => {
-        const { id, absent, plan } = cred;
+      const add = (cred: typeof credentials[number]): string | null => {
+        const { id, absent, plan, access } = cred;
         const scheduled = cred.use === 'off' ? cred.useUntilMs : null;
         const temporary = cred.use === 'lent' || cred.use === 'filling';
         const until = temporary ? cred.useUntilMs ?? Infinity : Infinity;
         const account = members.get(id);
         const shared = weekAccounts.get(id);
-        const cannot = cannotOf(cred, provider);
-        if (cannot?.why === 'login') return 'login';
+        if (access?.why === 'login') return 'login';
+        if (access?.until === null) return 'paused';
         if (reason && measured?.unknownAccounts.includes(id)) return reason;
         const lastLimit = lastChange(id);
         if (lastLimit > since) return 'limit_changed';
@@ -300,8 +318,6 @@ export function projectedTimeline(
             return 'unread';
           if ((w.stale || coverage === 'stale') && !(w.rolled && w.remaining === 1)) return 'unread';
         }
-        if (cannot && (cannot.why === 'cooling' || cannot.why === 'rest') &&
-          (cannot.until === null || cannot.until > now)) return 'paused';
         const sharedWeek = model ? weekly.get(id) : [];
         const observedAtMs = Math.max(weekWindow.observedAtMs!, limit.observedAtMs!);
         const recorded = account?.observedAtMs ?? now;
@@ -330,10 +346,10 @@ export function projectedTimeline(
           return 'limit_changed';
         }
         if (!sharedWeek) return 'no_week';
-        if (model && provider === 'claude' && !combined) return 'no_reading';
+        if (model && provider === 'claude' && combined === null) return 'no_reading';
         const readings = (account?.points ?? []).filter(([at]) => at >= lastLimit);
         const rate = combined ?? paceOf(readings, now, hours);
-        if (rate === null) return 'no_pace';
+        if (!rate) return 'no_pace';
         let points = account?.points ?? [];
         if (account && !scheduled && (observedAtMs > recorded || rolled)) {
           points = [...points.filter(([t]) => t < now), [now, left]];
@@ -347,6 +363,7 @@ export function projectedTimeline(
           });
         }
         const from = Math.max(
+          cred.resume,
           scheduled ?? now,
           five?.remaining === 0 ? five.resetAtMs ?? Infinity : now,
           weekLeft === 0 ? weekReset ?? Infinity : now,
@@ -355,12 +372,7 @@ export function projectedTimeline(
         if (scheduled && from >= now + WEEK) return 'paused';
         if (scheduled) returns.set(id, { at: from, label: cred.label });
         scopes.add(scope);
-        if (readings.length) {
-          rates.set(id, combined === null ? rate : readings.reduce((sum, [at, value], i, all) =>
-            i > 0 && at > since && at <= now
-              ? sum + Math.max(0, all[i - 1][1] - value)
-              : sum, 0) / hours);
-        }
+        if (readings.length) rates.set(id, combined === null ? rate : observedRate(readings));
         sims.push({
           id,
           pace: rate,
@@ -386,14 +398,6 @@ export function projectedTimeline(
         returns.set(cred.id, { at: null, label: cred.label });
       }
       if (!sims.length) return past(firstReason, named);
-      const partial = !samePool || included.some(
-        (c) => members.has(c.id) && returns.get(c.id)?.at === null
-      );
-      if (combined && partial) {
-        const burn = [...rates.values()].reduce((sum, rate) => sum + rate, 0);
-        if (!burn) return past('no_pace', sims.map((s) => s.id));
-        for (const sim of sims) sim.pace = burn;
-      }
       const { points, waits, last } = simulate(sims, steps, model);
       if (!model) sims.forEach(({ id, week }) => weekly.set(id, week));
       const expires = new Map(
@@ -417,7 +421,7 @@ export function projectedTimeline(
             start > now && points.some(([at, left]) => at === start && left > 0)
           ),
         },
-        burn: combined ? sims[0].pace : measured?.burn ?? 0,
+        burn: combined ?? measured?.burn ?? 0,
         emptyAtMs: stop,
         backAtMs: waits[0]?.end ?? null,
         weekEmptyAtMs: empty,

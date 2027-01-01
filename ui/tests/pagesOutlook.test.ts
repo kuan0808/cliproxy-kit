@@ -228,11 +228,11 @@ describe('projecting measured demand across plans', () => {
       return renderToStaticMarkup(createElement(QuotaForecastView, {
         snapshot,
         state: { status: 'ready', failure: null, timeline: history, latest: history },
-        tab: 'claude',
+        tab: history.providers[0].provider,
         kind,
         range: '7d',
         pace: '24h',
-        details: ['claude'],
+        details: [history.providers[0].provider],
         search: '',
         resolvedTheme: 'light',
         onKind: () => {},
@@ -433,7 +433,9 @@ describe('projecting measured demand across plans', () => {
   function expectOnly(
     trial: ReturnType<typeof scenario>,
     name: 'a' | 'b',
-    left: number
+    left: number,
+    hours: number,
+    modelHours = hours
   ) {
     const result = timeline(trial);
     const provider = result.providers[0];
@@ -453,7 +455,8 @@ describe('projecting measured demand across plans', () => {
         expect(accountsAt(view, run, stop).map((a) => a.id)).toEqual([id]);
       }
       const deadline = lastingOf(result)[provider.provider][view.kind].weekEmptyAtMs!;
-      expect(Math.abs(deadline - NOW_MS - (name === 'a' ? 24 : 12) * HOUR))
+      const expected = view.kind === '7d' ? hours : modelHours;
+      expect(Math.abs(deadline - NOW_MS - expected * HOUR))
         .toBeLessThanOrEqual(HOUR / 3);
     }
   }
@@ -489,7 +492,7 @@ describe('projecting measured demand across plans', () => {
     expect(read().points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
     Object.assign(raw.windows[1], { rolled: false });
     read();
-    expectOnly(trial, 'a', 0.48);
+    expectOnly(trial, 'a', 0.48, 12);
   });
 
   test('weekly and model resets roll by whole weeks and leave history intact', () => {
@@ -533,7 +536,7 @@ describe('projecting measured demand across plans', () => {
     trial.history.providers[0].views[0].accounts[0].observedAtMs = at;
     expect(project(trial).weekEmptyAtMs).toBeGreaterThan(NOW_MS);
     a.windows[0].stale = true;
-    expectOnly(trial, 'b', 0.24);
+    expectOnly(trial, 'b', 0.24, 6);
     trial.snapshot.providers.claude.credentials[1].windows[0].stale = true;
     expect(project(trial)).toMatchObject({ unknown: 'unread', points: [], weekEmptyAtMs: null });
   });
@@ -565,7 +568,7 @@ describe('projecting measured demand across plans', () => {
     const trial = scenario();
     const [a] = trial.snapshot.providers.claude.credentials;
     a.windows[0].remaining = 0.1;
-    expectOnly(trial, 'b', 0.24);
+    expectOnly(trial, 'b', 0.24, 6);
     const account = trial.history.providers[0].views[0].accounts[0];
     account.observedAtMs = NOW_MS;
     account.resetAtMs = NOW_MS + 96 * HOUR;
@@ -574,7 +577,7 @@ describe('projecting measured demand across plans', () => {
     const deadline = lastingOf(result).claude['7d'].weekEmptyAtMs!;
     expect(Math.abs(deadline - NOW_MS - 18 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
     account.plan = 'Team';
-    expectOnly(trial, 'b', 0.24);
+    expectOnly(trial, 'b', 0.24, 6);
   });
 
   test('history outside the 24-hour pace never changes the week or Fable', () => {
@@ -606,7 +609,7 @@ describe('projecting measured demand across plans', () => {
     a.absent.push('7d_fable');
     b.absent.push('7d_fable');
     views.push({ ...views[0], kind: '7d_fable' });
-    expectOnly(trial, 'a', 0.48);
+    expectOnly(trial, 'a', 0.48, provider === 'claude' ? 12 : 24);
     if (provider === 'claude') {
       const html = render(trial, '7d_fable');
       expect(html).toContain('b••• · Not included in forecast');
@@ -623,7 +626,7 @@ describe('projecting measured demand across plans', () => {
     Object.assign(b, { readFailure: 'refused', readStatus: 503 });
     expect(project(trial).points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
     b.windows[1].stale = true;
-    expectOnly(trial, 'a', 0.48);
+    expectOnly(trial, 'a', 0.48, 12);
   });
 
   test.each(['claude', 'codex'])('%s never burns a mixed-plan limit change', (provider) => {
@@ -635,7 +638,7 @@ describe('projecting measured demand across plans', () => {
     views.push({ ...structuredClone(views[0]), kind: '7d_fable' });
     const change = { atMs: NOW_MS - HOUR, mark: 'limit' as const, before: 0.9, after: 0.48 };
     views[0].accounts[1].marks.push(change);
-    expectOnly(trial, 'a', 0.48);
+    expectOnly(trial, 'a', 0.48, provider === 'claude' ? 12 : 24);
     change.atMs = NOW_MS - DAY;
     views[1].accounts[0].marks.push({ ...change, atMs: NOW_MS });
     const [week, model] = timeline(trial).providers[0].views;
@@ -644,13 +647,147 @@ describe('projecting measured demand across plans', () => {
     expect(model.paces[0].projection?.returns?.get('claude-a.json')?.at).toBeNull();
   });
 
-  test('cooling keeps history and projects the other account', () => {
+  test.each(['cooling', 'rest'])('a timed %s delays service without losing quota', (pause) => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    for (const c of [a, b]) c.absent.push('7d_fable');
+    const { views } = trial.history.providers[0];
+    views.push({ ...views[0], kind: '7d_fable' });
+    if (pause === 'cooling') {
+      a.reason = 'cooling down on some model';
+      a.heldUntilMs = NOW_MS + HOUR;
+    } else {
+      a.rest = { untilMs: NOW_MS + HOUR, moments: 2 };
+    }
+    const result = timeline(trial);
+    for (const view of result.providers[0].views) {
+      const run = view.paces[0];
+      expect(view.forecast).toEqual([a.id, b.id]);
+      const firstHour = run.points.find(([at]) => at === NOW_MS + HOUR)!;
+      expect(firstHour[2]).toBe(0.48);
+      expect(firstHour[3]).toBeCloseTo(0.20);
+      const deadline = lastingOf(result).claude[view.kind].weekEmptyAtMs!;
+      expect(Math.abs(deadline - NOW_MS - 18 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
+    }
+    expect(render(trial, '7d')).not.toContain('Not included in forecast');
+  });
+
+  test.each([
+    { hold: 6 * HOUR + 42_000, rest: 0, delay: 6 * HOUR + 42_000 },
+    { hold: 6 * HOUR, rest: 7 * HOUR + 42_000, delay: 7 * HOUR + 42_000 },
+    { hold: 2 * HOUR, rest: 0, delay: 5 * HOUR },
+  ])('scheduled access waits $delay ms for all holds and resets', ({ hold, rest, delay }) => {
+    const trial = scheduledReturn();
+    const [, b] = trial.snapshot.providers.claude.credentials;
+    b.reason = 'cooling down on some model';
+    b.heldUntilMs = NOW_MS + hold;
+    if (rest) b.rest = { untilMs: NOW_MS + rest, moments: 2 };
+    const at = NOW_MS + delay;
+    for (const view of timeline(trial).providers[0].views) {
+      const run = view.paces[0];
+      expect(run.projection?.returns?.get(b.id)?.at).toBe(at);
+      const stops = stopsOf(view, run, NOW_MS);
+      expect(stops.find((s) => s.t === at)?.capacity).toBe(2);
+      expect(last(stops.filter((s) => s.t < at)).capacity).toBe(1);
+    }
+  });
+
+  test('an indefinite cooldown excludes only the paused account', () => {
     const trial = scenario();
     const [a] = trial.snapshot.providers.claude.credentials;
     a.reason = 'cooling down on some model';
-    a.heldUntilMs = NOW_MS + HOUR;
-    expectOnly(trial, 'b', 0.24);
+    a.heldUntilMs = null;
+    expectOnly(trial, 'b', 0.24, 6);
     expect(render(trial, '7d')).toContain('a••• · Not included in forecast');
+  });
+
+  test.each([
+    { before: 0.92, burn: 0.50 / 24, hours: 43.2 },
+    { before: 0.90, burn: 0.48 / 24, hours: 45 },
+  ])('the remaining account takes all Claude demand for $hours hours', ({ before, burn, hours }) => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    Object.assign(a, { readFailure: 'refused', readStatus: 401 });
+    b.windows[0].remaining = 0.9;
+    for (const c of [a, b]) c.absent.push('7d_fable');
+    const { views } = trial.history.providers[0];
+    const week = views[0];
+    week.accounts[1].left = 0.9;
+    week.accounts[1].points = [[NOW_MS - DAY, before], [NOW_MS, 0.9]];
+    week.pooled = [[NOW_MS - DAY, 0.96 + before, 2], [NOW_MS, 1.38, 2]];
+    week.left = 1.38;
+    week.paces[0].burn = burn;
+    views.push({ ...week, kind: '7d_fable' });
+    expectOnly(trial, 'b', 0.9, hours);
+    for (const view of timeline(trial).providers[0].views) {
+      const run = view.paces[0];
+      expect(run.burn).toBeCloseTo(burn);
+      expect(run.points[6][1]).toBeCloseTo(0.9 - burn);
+    }
+  });
+
+  test('Fable keeps demand from a signed-out account and drops only removed demand', () => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    Object.assign(a, { readFailure: 'refused', readStatus: 401 });
+    for (const c of [a, b]) c.absent.push('7d_fable');
+    const { views } = trial.history.providers[0];
+    const model = structuredClone(views[0]);
+    model.kind = '7d_fable';
+    model.accounts.push({ ...model.accounts[0], id: 'former', removed: true });
+    model.paces[0].burn = 0.06;
+    views.push(model);
+    const result = timeline(trial).providers[0].views[1];
+    expect(result.forecast).toEqual([b.id]);
+    expect(result.paces[0].burn).toBeCloseTo(0.04);
+  });
+
+  test.each([
+    { code: 'other_window', message: 'Different limit · a•••' },
+    { code: 'unread', message: 'No reading for a•••' },
+    { code: 'login', message: 'Signed out · a•••' },
+  ])('an empty Codex week still explains $code and keeps Ledger unknown', ({ code, message }) => {
+    const trial = scenario();
+    trial.snapshot.providers.codex = trial.snapshot.providers.claude;
+    const group = trial.history.providers[0];
+    group.provider = 'codex';
+    const [a] = trial.snapshot.providers.codex.credentials;
+    trial.snapshot.providers.codex.credentials.pop();
+    if (code === 'other_window') {
+      a.windows = [{ ...a.windows[0], kind: '30d' }];
+      a.absent.push('7d');
+    } else {
+      a.windows = [];
+      if (code === 'login') Object.assign(a, { readFailure: 'refused', readStatus: 401 });
+    }
+    const week = group.views[0];
+    week.accounts = [{ ...week.accounts[0], counted: false, points: [], left: 0 }];
+    week.pooled = [];
+    week.forecast = [];
+    week.capacity = week.left = 0;
+    Object.assign(week.paces[0], {
+      burn: 0, unknown: code === 'login' ? 'unread' : code, unknownAccounts: [a.id],
+    });
+    const result = timeline(trial);
+    expect(result.providers[0].views[0].paces[0]).toMatchObject({
+      unknown: code, unknownAccounts: [a.id], points: [],
+    });
+    expect(lastingOf(result).codex['7d']).toMatchObject({ unknown: true, weekEmptyAtMs: null });
+    const html = render(trial, '7d');
+    expect(html).toContain(message);
+    expect(html).not.toContain('Not enough history');
+    expect(html).not.toContain(a.id);
+  });
+
+  test('a named reason survives a missing snapshot or an expired timeline', () => {
+    const trial = scenario();
+    const [view] = trial.history.providers[0].views;
+    const reason = { unknown: 'unread', unknownAccounts: [view.accounts[1].id] };
+    Object.assign(view.paces[0], reason);
+    expect(projectedTimeline(null, trial.history, '24h')!.providers[0].views[0].paces[0])
+      .toMatchObject(reason);
+    trial.history.toMs -= 16 * 60_000;
+    expect(project(trial)).toMatchObject(reason);
   });
 
   test('Codex applies a named plugin reason only to the affected account', () => {
@@ -662,7 +799,7 @@ describe('projecting measured demand across plans', () => {
     a.windows[0].kind = '30d';
     a.absent.push('7d');
     Object.assign(group.views[0].paces[0], { unknown: 'other_window', unknownAccounts: [a.id] });
-    expectOnly(trial, 'b', 0.24);
+    expectOnly(trial, 'b', 0.24, 12);
   });
 
   test('the model projects only accounts with a matching weekly projection', () => {
@@ -674,7 +811,7 @@ describe('projecting measured demand across plans', () => {
     views.unshift({ ...week, kind: '7d_fable', accounts: [...week.accounts] });
     week.accounts[1].points = [[NOW_MS, 0.24]];
     week.accounts.push({ ...week.accounts[0], id: 'former', removed: true });
-    expectOnly(trial, 'a', 0.48);
+    expectOnly(trial, 'a', 0.48, 24, 12);
   });
 
   test('Fable history survives an account being switched off or removed', () => {
@@ -690,7 +827,7 @@ describe('projecting measured demand across plans', () => {
       expect(last(model.accounts[0].points)).toEqual([NOW_MS, 0.48]);
       expect(model.pooled).toEqual([[NOW_MS, 0.48, 1]]);
       expect(model.forecast).toEqual([a.id]);
-      expect(model.paces[0].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+      expect(Math.abs(model.paces[0].weekEmptyAtMs! - NOW_MS - DAY)).toBeLessThanOrEqual(HOUR / 3);
     }
   });
 });

@@ -200,7 +200,9 @@ export function QuotaForecastView({
 
   const empty = !providers.length || (
     waitingForReading(snapshot, tab) &&
-    providers.every((p) => p.views.every((v) => !v.pooled.length))
+    providers.every((p) => p.views.every((v) =>
+      !v.pooled.length && !paceOf(v, pace)?.unknownAccounts.length
+    ))
   );
   const group = snapshot?.providers[tab];
   const selected = group?.credentials.filter((c) =>
@@ -367,7 +369,13 @@ function ProviderForecast({
   // A historical balance can outlive every live reading for this provider.
   const unread = group && !off && !pool && !group.noLimit.includes(view.kind) &&
     !accountRows(group.rows).some((row) => inUse(row) && row.windows.length);
-  const none = off || unread || pool?.capacity === 0;
+  const reason = run?.unknown
+    ? t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
+        accounts: unknownLabels(view, run, group?.rows).join(t('quota_usage.list_separator')),
+      })
+    : null;
+  const named = run?.unknownAccounts.length ? reason : null;
+  const none = off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
   const stop = pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
@@ -444,7 +452,7 @@ function ProviderForecast({
 
       {none ? (
         <p className={styles.note}>
-          {t(off ? 'quota_ledger.none_on' : unread
+          {named ?? t(off ? 'quota_ledger.none_on' : unread
             ? 'quota_ledger.reason_unknown'
             : 'quota_ledger.no_window')}
         </p>
@@ -470,17 +478,13 @@ function ProviderForecast({
               <span className={styles.bigOf}> / {capacity}%</span>
             </span>
           </button>
-          {stopped ? (
+          {stopped && !named ? (
             <p className={styles.pace}>
               {stop ? windowStopText(t, stop, view.kind, now, locale) : t('quota_ledger.health_exhausted')}
             </p>
           ) : run && (view.forecast.length > 0 || run.unknown) && (
             <p className={styles.pace}>
-              {run.unknown ? (
-                t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
-                  accounts: unknownLabels(view, run, group?.rows).join(t('quota_usage.list_separator')),
-                })
-              ) : run.weekEmptyAtMs ? (
+              {reason ?? (run.weekEmptyAtMs ? (
                 <span>{t('quota_forecast.pace_runs_out', { when: date(run.weekEmptyAtMs) })}</span>
               ) : (
                 <strong>
@@ -488,7 +492,7 @@ function ProviderForecast({
                     ? t('quota_forecast.access_ends', { when: stamp(run.projection.untilMs) })
                     : t('quota_forecast.pace_lasts', { when: stamp(timeline.untilMs) })}
                 </strong>
-              )}
+              ))}
             </p>
           )}
         </div>
@@ -509,7 +513,7 @@ function ProviderForecast({
         <p>{t('quota_forecast.method_lines')}</p>
       </div>
       {view.pooled.length === 0 ? (
-        <p className={styles.note}>
+        !named && <p className={styles.note}>
           {model
             ? t('quota_forecast.no_readings_model', { model })
             : t('quota_forecast.no_readings')}

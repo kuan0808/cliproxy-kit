@@ -144,8 +144,9 @@ them.
 
 **Forecast** shows how long the remaining quota may last and when it refills. Fable also uses
 Claude's shared weekly quota and pauses when the account hits its 5-hour limit. An account
-without a separate Fable limit can still serve it on the shared week. If a forecast is
-unavailable, the chart keeps the history and explains why.
+without a separate Fable limit can still serve it on the shared week. Forecast accounts for
+timed pauses and carries Claude's demand over to the remaining accounts when one is excluded.
+If a forecast is unavailable, the chart keeps the history and explains why.
 
 Pick a pace and history range above the chart. **Details** shows each account's rate and
 the times when a 5-hour limit could interrupt work.
