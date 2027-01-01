@@ -11,7 +11,10 @@ import (
 func replaceFile(tmp, path string) error { return os.Rename(tmp, path) }
 
 // makeKitDir makes the folder that holds the plugin's files.
-func makeKitDir(dir string) { _ = os.MkdirAll(dir, 0o700) }
+func makeKitDir(dir string) string {
+	_ = os.MkdirAll(dir, 0o700)
+	return dir
+}
 
 // cutBack shortens a file open for appending.
 func cutBack(f *os.File, size int64) error { return f.Truncate(size) }

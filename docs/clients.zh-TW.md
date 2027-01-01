@@ -132,15 +132,25 @@ $p = 'windows_amd64'
   $ErrorActionPreference = 'Stop'
   $release = 'https://github.com/kuan0808/cliproxy-kit/releases/latest/download'
   $file = "quota-session_$p.tar.gz"
-  foreach ($name in $file, 'checksums.txt') {
-    curl.exe -fsSLO "$release/$name"
-    if ($LASTEXITCODE) { throw "$name was not downloaded" }
+  $dir = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
+  New-Item -ItemType Directory -Path $dir | Out-Null
+  Push-Location -LiteralPath $dir
+  try {
+    foreach ($name in $file, 'checksums.txt') {
+      curl.exe -fsSLO "$release/$name"
+      if ($LASTEXITCODE) { throw "$name was not downloaded" }
+    }
+    $sum = (Get-FileHash $file).Hash
+    if (!$sum -or (Get-Content checksums.txt) -notcontains "$sum  $file") {
+      throw "$file does not match its checksum"
+    }
+    tar.exe -xzf $file
+    if ($LASTEXITCODE) { throw "$file was not unpacked" }
+    .\quota-session\setup.cmd install --link
+  } finally {
+    Pop-Location
+    Remove-Item -LiteralPath $dir -Recurse -Force
   }
-  $sum = (Get-FileHash $file).Hash
-  if (!$sum -or (Get-Content checksums.txt) -notcontains "$sum  $file") { throw "$file does not match its checksum" }
-  tar.exe -xzf $file
-  if ($LASTEXITCODE) { throw "$file was not unpacked" }
-  .\quota-session\setup.cmd install --link
 }
 ```
 

@@ -1438,8 +1438,9 @@ On Windows the plugin creates the data folder with a protected access list for t
 SYSTEM only. If the folder already exists, the plugin checks that it is a directory and not a
 reparse point before setting the same list on it. Existing and new files and subfolders inherit
 these permissions. Explicit grants and protected lists on individual files stay in place.
-The plugin leaves `~/.cache` unchanged. If it cannot secure the folder, it keeps running and
-reports the failure as its last error.
+The plugin leaves `~/.cache` unchanged. If it cannot secure an existing directory, it keeps using
+it and reports the failure as its last error. Each lookup checks the data folder itself, even
+after startup. A junction there blocks reads, writes and log pruning.
 
 | File | What |
 | --- | --- |
@@ -2095,12 +2096,17 @@ It then removes the link if it is `setup`'s, the folder, and
 `~/.cache/cliproxy-kit/session-switched`, nothing else of `~/.cache/cliproxy-kit/`. Codex's own
 `/statusline` choice is Codex's and stays.
 
-On Windows, setup replaces one file, `current`, to switch both versions together. The first line
-names the active folder and the second names the rollback folder, if any. `setup.cmd` and `quota-session.cmd` in that folder are one small file,
+On Windows the PowerShell installer downloads and unpacks each archive in a fresh temporary folder.
+Setup replaces one file, `current`, to switch both versions together. The first line names the
+active folder and the second names the rollback folder, if any. If setup cannot read or validate
+that file, installation stops before replacing either version. If a folder move fails or is
+interrupted during repair, setup moves the old copy back and reports its location if that fails.
+`setup.cmd` and `quota-session.cmd` in the installation folder are one small file,
 [`quota-session.cmd`](../scripts/quota-session.cmd), which starts the Python program it is named
 after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
 `python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
-name in `~\.local\bin` that calls it. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
+name in `~\.local\bin` that calls it. An edited Codex command stays in place. If it uses that link,
+setup keeps both the link and the installation. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
 the folder `setup remove` deletes, and one `setup` holds it for all it does, the link and the Codex entry
 included. A new `config.toml` is made for the user, the administrators and the system alone, and gets the
 old one's access list while it is still empty. If setup cannot preserve that list or replace the file,

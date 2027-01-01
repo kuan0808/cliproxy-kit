@@ -7,6 +7,7 @@ python scripts/test_windows_commands.py
 
 Nothing of this machine is read or changed: the home is a temporary folder, the keys and accounts
 are made up, and the proxy is a local stub. The console needs pywinpty (pip install pywinpty)."""
+import ctypes
 import hashlib
 import importlib.util
 import json
@@ -153,8 +154,13 @@ mine = b'model = "gpt-demo"\r\n\r\n[tui]\r\ntheme = "dark"\r\n'
 with open(CONFIG, 'wb') as f:
     f.write(mine)
 ENV['CODEX_HOME'] = os.path.dirname(CONFIG)
-empty = os.path.join(HOME, 'Downloads', 'an empty folder')
-os.makedirs(empty)
+working = os.path.join(HOME, 'Downloads', 'a folder with an earlier download')
+old = os.path.join(working, 'quota-session')
+os.makedirs(old)
+with open(os.path.join(old, 'current'), 'w') as f:
+    f.write('versions\\0.0.0\n')
+with open(os.path.join(working, 'checksums.txt'), 'w') as f:
+    f.write('keep this file')
 install = guide('install --link')
 sums = os.path.join(RELEASE, 'checksums.txt')
 with open(sums, 'rb') as f:
@@ -163,12 +169,13 @@ for wrong in ('0' * 64 + f'  quota-session_windows_{arch}.tar.gz\n', '',
               original.decode().replace('.tar.gz', '-tar-gz')):
     with open(sums, 'w', newline='\n') as f:
         f.write(wrong)
-    code, said, err = powershell(install, cwd=empty)
+    code, said, err = powershell(install, cwd=working)
     assert code != 0 and 'does not match its checksum' in err and not os.path.exists(ROOT), (code, said, err)
 with open(sums, 'wb') as f:
     f.write(original)
-code, said, err = powershell(install, cwd=empty)
+code, said, err = powershell(install, cwd=working)
 assert code == 0 and 'quota-session 0.0.1 · installed' in said, (code, said, err)
+assert os.listdir(old) == ['current'] and open(os.path.join(working, 'checksums.txt')).read() == 'keep this file'
 # A folder that others may read, with a config.toml in it that only this user may: so it stays, in what
 # setup writes too, before a word is in it.
 GUESTS = 'S-1-5-32-546'
@@ -270,9 +277,9 @@ assert code == 0 and 'Healthy.' in said, (code, said, err)
 step('a download or an archive that fails stops the lines of docs/clients.md')
 archive = os.path.join(RELEASE, f'quota-session_windows_{arch}.tar.gz')
 kept = {name: open(name, 'rb').read() for name in (archive, sums)}
-for gone in (archive, sums):  # the files of the installation before are in this folder, and match
+for gone in (archive, sums):
     os.remove(gone)
-    code, said, err = powershell(install, cwd=empty)
+    code, said, err = powershell(install, cwd=working)
     assert code != 0 and 'was not downloaded' in err and 'installed' not in said, (gone, code, said, err)
     with open(gone, 'wb') as f:
         f.write(kept[gone])
@@ -280,7 +287,7 @@ with open(archive, 'wb') as f:
     f.write(kept[archive][:200])
 with open(sums, 'w', newline='\n') as f:
     f.write(f'{hashlib.sha256(kept[archive][:200]).hexdigest()}  {os.path.basename(archive)}\n')
-code, said, err = powershell(install, cwd=empty)
+code, said, err = powershell(install, cwd=working)
 assert code != 0 and 'was not unpacked' in err and 'installed' not in said, (code, said, err)
 for name, body in kept.items():
     with open(name, 'wb') as f:
@@ -350,9 +357,85 @@ for verb, want in (('remove', mine.decode()), ('install', entry)):
     with open(CONFIG, encoding='utf-8', newline='') as f:
         assert code == 0 and f.read() == want, (verb, code, said, err)
 
+step('an edited Codex command stays even with the marker intact and no Codex on PATH')
+edited = entry.replace(json.dumps(command, ensure_ascii=False), json.dumps(r'D:\Tools\custom.cmd'))
+assert edited != entry
+with open(CONFIG, 'wb') as f:
+    f.write(edited.encode())
+without_codex = {'PATH': os.pathsep.join([os.path.dirname(LINK), PYTHON, SYSTEM32])}
+for args, env, expected in [(['remove', '--codex'], without_codex, 0), (['install', '--codex'], {}, 1)]:
+    code, said, err = run([places.setup, *args], env=env)
+    assert code == expected and open(CONFIG, 'rb').read() == edited.encode(), (args, code, said, err)
+with open(os.path.join(other, 'quota-session.cmd'), 'w') as f:
+    f.write('@echo another copy\n')
+for name in (LINK, 'quota-session.cmd', 'quota-session'):
+    via_link = entry.replace(json.dumps(command, ensure_ascii=False), json.dumps(name, ensure_ascii=False))
+    with open(CONFIG, 'wb') as f:
+        f.write(via_link.encode())
+    for env in (without_codex, {}):
+        for flags in ([], ['--link'], ['--link', '--codex']):
+            code, said, err = run([places.setup, 'remove', *flags], env=env)
+            assert code == 1 and open(CONFIG, 'rb').read() == via_link.encode(), (name, flags, code, said, err)
+            assert os.path.isfile(LINK) and os.path.isfile(command)
+    if name != LINK:
+        code, said, err = run([places.setup, 'remove', '--codex'], env=first)
+        assert code == 0 and open(CONFIG, 'rb').read() == via_link.encode(), (name, code, said, err)
+with open(CONFIG, 'wb') as f:
+    f.write(entry.encode())
+
+step('a sharing violation during repair leaves the active version usable')
+active_program = os.path.join(active, 'bin', 'quota-session')
+with open(active_program, 'rb') as f:
+    original_program = f.read()
+damaged = original_program + b'\n# repair marker\n'
+with open(active_program, 'wb') as f:
+    f.write(damaged)
+repair = r'''
+import os, runpy, sys
+
+script, active, mode = sys.argv[1:]
+original = os.stat(active)
+blocked = False
+
+def sharing_violation(event, args):
+    global blocked
+    if event != 'os.rename' or (mode == 'brief' and blocked):
+        return
+    if mode == 'aside' and args[0] == active:
+        raise PermissionError(13, 'simulated sharing violation', active)
+    if args[1] != active:
+        return
+    if os.path.samestat(original, os.stat(args[0])):
+        return
+    if blocked and mode == 'interrupt':
+        raise KeyboardInterrupt
+    blocked = True
+    raise PermissionError(13, 'simulated sharing violation', active)
+
+sys.addaudithook(sharing_violation)
+sys.argv[:] = [script, 'install']
+runpy.run_path(script, run_name='__main__')
+'''
+for mode, want in [('aside', 3), ('lasting', 3), ('interrupt', 130), ('brief', 0)]:
+    code, said, err = run([sys.executable, '-c', repair, os.path.join(trees['0.0.1'], 'setup'), active, mode])
+    assert code == want and 'Traceback' not in err, (mode, code, said, err)
+    assert run([command, '--version'])[1].strip() == 'quota-session 0.0.1'
+    with open(active_program, 'rb') as f:
+        assert f.read() == (original_program if mode == 'brief' else damaged), mode
+
 step('a second version, the way back and a repair')
 code, said, err = cmd('quota-session\\setup.cmd install', cwd=os.path.dirname(trees['0.0.2']))
 assert code == 0 and 'Previous version · 0.0.1' in said, (code, said, err)
+assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
+kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+kernel.CreateFileW.restype = ctypes.c_void_p
+handle = kernel.CreateFileW(places.current, 0x80000000, 6, None, 3, 0, None)
+assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
+try:
+    code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'install'])
+    assert code == 3 and 'current' in err and 'Traceback' not in err, (code, said, err)
+finally:
+    kernel.CloseHandle(ctypes.c_void_p(handle))
 assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
 # Holding current without delete sharing defeats every replacement attempt. Both
 # rollback and an upgrade must leave the pair intact, including the way back.

@@ -1622,8 +1622,7 @@ func kitDir() string {
 		home = os.TempDir()
 	}
 	dir := filepath.Join(home, ".cache", "cliproxy-kit")
-	makeKitDir(dir)
-	return dir
+	return makeKitDir(dir)
 }
 
 func newBootID() string {

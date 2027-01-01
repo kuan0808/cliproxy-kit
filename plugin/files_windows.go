@@ -42,36 +42,53 @@ var kitDirs = struct {
 	done map[string]bool
 }{done: map[string]bool{}}
 
-func makeKitDir(dir string) {
+const unusableDir = "\x00"
+
+func makeKitDir(dir string) string {
 	kitDirs.Lock()
 	defer kitDirs.Unlock()
-	if _, err := os.Stat(dir); err == nil && kitDirs.done[dir] {
-		return
+	name, err := windows.UTF16PtrFromString(dir)
+	if err != nil {
+		state.NoteError(kitDirOpen + err.Error())
+		return unusableDir
+	}
+	attr, err := windows.GetFileAttributes(name)
+	if err == nil {
+		if attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attr&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+			delete(kitDirs.done, dir)
+			state.NoteError(kitDirOpen + "unexpected link or file type")
+			return unusableDir
+		}
+		if kitDirs.done[dir] {
+			return dir
+		}
+	} else if !os.IsNotExist(err) {
+		state.NoteError(kitDirOpen + err.Error())
+		return unusableDir
 	}
 	_ = os.MkdirAll(filepath.Dir(dir), 0o700)
-	err := makePrivate(dir)
-	kitDirs.done[dir] = true
-	if err != nil {
-		_ = os.MkdirAll(dir, 0o700)
+	if err := makePrivate(name); err != nil {
 		state.NoteError(kitDirOpen + err.Error())
-		return
+		attr, statErr := windows.GetFileAttributes(name)
+		if statErr != nil || attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attr&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+			return unusableDir
+		}
+	} else {
+		state.ClearError(kitDirOpen)
 	}
-	state.ClearError(kitDirOpen)
+	kitDirs.done[dir] = true
+	return dir
 }
 
 // kitDirOpen begins the plugin's error when other users may be able to read its files.
 const kitDirOpen = "data folder not closed to other users: "
 
-func makePrivate(dir string) error {
+func makePrivate(name *uint16) error {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		return err
 	}
 	only, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;" + user.User.Sid.String() + ")")
-	if err != nil {
-		return err
-	}
-	name, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
 		return err
 	}

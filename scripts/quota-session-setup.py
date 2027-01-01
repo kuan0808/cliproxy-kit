@@ -236,8 +236,18 @@ def write_cmd(path, text, mode='w'):
 def selected(places):
     """The active and rollback versions. On Windows the starter reads just the first line."""
     if WINDOWS:
-        lines = (target(places.current) or '').splitlines()
-        return tuple(os.path.basename(line) if line else None for line in (lines + ['', ''])[:2])
+        try:
+            with open(places.current, encoding='utf-8') as f:
+                lines = f.read().splitlines()
+        except FileNotFoundError:
+            return None, None
+        except (OSError, UnicodeDecodeError) as error:
+            raise Fail(f'Cannot read {places.show(places.current)}. The installed versions were left in place.') from error
+        if (not lines or not lines[0] or len(lines) > 2 or
+                any(line and (os.path.dirname(line) != 'versions' or not VERSION.fullmatch(os.path.basename(line)))
+                    for line in lines)):
+            raise Fail(f'Invalid version in {places.show(places.current)}. The installed versions were left in place.')
+        return os.path.basename(lines[0]), os.path.basename(lines[1]) if len(lines) == 2 and lines[1] else None
     return tuple(os.path.basename(t) if t else None for t in (target(places.current), target(places.previous)))
 
 
@@ -249,6 +259,8 @@ def on_path(places, name):
         return shutil.which(name, path=path)
     dirs = [d for d in path.split(os.pathsep) if os.path.isabs(d)]
     exts = [ext.lower() for ext in (places.env.get('PATHEXT') or '.COM;.EXE;.BAT;.CMD').split(';') if ext]
+    if os.path.splitext(name)[1]:
+        exts = ['']
     return next(filter(os.path.isfile, (os.path.join(d, name + ext) for d in dirs for ext in exts)), None)
 
 
@@ -364,11 +376,25 @@ def copy_version(source, manifest, places):
         shutil.rmtree(partial, ignore_errors=True)
         raise Fail('the copy did not match the manifest: nothing was changed; try again')
     # Only now does a version of that name change: the old copy goes aside, the new one comes in.
+    move = replace if WINDOWS else os.rename
     aside = None
-    if os.path.lexists(dest):
-        aside = os.path.join(places.versions, f".{manifest['version']}.old-{os.getpid()}")
-        os.rename(dest, aside)
-    os.rename(partial, dest)
+    try:
+        if os.path.lexists(dest):
+            aside = os.path.join(places.versions, f".{manifest['version']}.old-{os.getpid()}")
+            move(dest, aside)
+        move(partial, dest)
+    except (Fail, OSError, KeyboardInterrupt) as error:
+        if not WINDOWS:
+            raise
+        if aside and not os.path.exists(dest) and os.path.lexists(aside):
+            try:
+                replace(aside, dest)
+            except (Fail, OSError) as restore:
+                raise Fail(f'Could not restore {dest}. The previous copy is in {aside}. {restore}', 1) from restore
+        shutil.rmtree(partial, ignore_errors=True)
+        if isinstance(error, (Fail, KeyboardInterrupt)):
+            raise
+        raise Fail(f'Could not install {dest}: {error}') from error
     if aside:
         shutil.rmtree(aside, ignore_errors=True)
     return dest
@@ -397,18 +423,18 @@ def install(source, places, link, codex):
     if bad:
         raise Fail(f"{', '.join(bad)} differ from the archive's manifest: nothing was changed; download it again")
     with locked(places):
+        was, previous = selected(places)
         dest = copy_version(source, manifest, places)
         ran, why = runs(os.path.join(dest, 'bin', NAME), places.env)
         if ran is None:
             raise Fail(f'{places.show(dest)}/bin/{NAME} does not run, {why}; the version in use did not change')
         install_starters(places, dest)
-        was, previous = selected(places)
         back = was if was and was != version and os.path.isdir(os.path.join(places.versions, was)) else None
         activate(places, version, back or (previous if WINDOWS else None))
-        clean(places, {version, back or previous} - {None})
+        previous = back or previous
+        clean(places, {version, previous} - {None})
     active = localized('installed', '已安裝', '已安装', 'установлен')
     lines = [f'{NAME} {version} · {active}', Raw(f'  {places.show(places.exe)}')]
-    _, previous = selected(places)
     if previous and previous != version:
         lines.append(localized('Previous version', '上一版', '上一版', 'Предыдущая версия') + f' · {previous}')
     left = False
@@ -597,10 +623,10 @@ def restore_config(places, before):
         raise Fail(f'Could not restore {places.show(places.codex_config)}. Check the {SERVER} entry. {why}', 1) from error
 
 
-def owned_block(text):
+def owned_block(text, places):
     """The entry setup wrote, as (match, command), when the file still has it unchanged."""
     m = ENTRY.search(text or '')
-    if not m:
+    if not m or (WINDOWS and m.group(1) != toml_string(places.exe)[1:-1]):
         return None
     rest = text[m.end():]
     # A key written after the entry, before any other table, would belong to it in TOML.
@@ -632,7 +658,7 @@ def register(places):
     # Codex refuses a CODEX_HOME that does not exist; the entry goes there all the same.
     os.makedirs(places.codex_home, mode=0o700, exist_ok=True)
     have = codex_get(places, codex)
-    block = owned_block(before)
+    block = owned_block(before, places)
     if have is not None and block is None:
         return (f"{shown} already has a server named {SERVER} that is not setup's (command "
                 f"{places.show(str(have.get('command')))}), so it is left as it is. To use this one, take that "
@@ -674,15 +700,27 @@ def entry_command(places, text, codex):
         return c.group(1)
 
 
+def runs_link(places, command):
+    if not command:
+        return False
+    if os.path.normcase(command) in (NAME, NAME + '.cmd'):
+        command = on_path(places, command)
+    return bool(command) and os.path.normcase(os.path.normpath(command)) == os.path.normcase(places.link)
+
+
 def runs_installed(places, command):
-    return os.path.isabs(command) and os.path.normcase(os.path.normpath(command)).startswith(
-        os.path.normcase(os.path.join(places.root, '')))
+    if WINDOWS and runs_link(places, command):
+        return linked(places) == places.exe
+    if not os.path.isabs(command):
+        return False
+    path = os.path.normcase(os.path.normpath(command))
+    return path.startswith(os.path.normcase(os.path.join(places.root, '')))
 
 
 def unregister(places):
     """Take out the entry setup added; any other entry of that name stays."""
     before = read_config(places)
-    block = owned_block(before)
+    block = owned_block(before, places)
     shown = places.show(places.codex_config)
     codex = on_path(places, 'codex')
     if block is None:
@@ -788,7 +826,7 @@ def doctor(places):
     else:
         lines.append(f'  link     none (setup install --link adds {places.show(places.link)})')
     text = read_config(places)
-    block = owned_block(text)
+    block = owned_block(text, places)
     codex = on_path(places, 'codex')
     if block:
         command = json.loads('"' + block.group(1) + '"')
@@ -823,12 +861,15 @@ def remove(places, link, codex):
         if text:
             lines.append(text)
         left |= not ok
-        if both and not ok:
+        if not ok and (both or WINDOWS and link):
             say(lines + ['Nothing else was removed, so the entry still names an installed copy.'])
             return 1
     if both or link:
         have = linked(places)
         if have == places.exe:
+            if WINDOWS and link and not codex and runs_link(places, entry_command(places, read_config(places), None)):
+                say([f'The {SERVER} entry uses {places.show(places.link)}, so the link stays.'])
+                return 1
             try:
                 os.unlink(places.link)
             except PermissionError as error:
@@ -888,6 +929,10 @@ if __name__ == '__main__':
             stream.reconfigure(encoding='utf-8')
     try:
         sys.exit(main(sys.argv[1:], os.environ))
+    except KeyboardInterrupt:
+        if not WINDOWS:
+            raise
+        sys.exit(130)
     except Fail as e:
         say([f'setup: {e}'], file=sys.stderr)
         sys.exit(e.code)

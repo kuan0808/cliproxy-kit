@@ -165,3 +165,42 @@ func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
 		t.Errorf("the plugin says %q", got)
 	}
 }
+
+func TestDataFolderJunctionIsNotUsed(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		home := t.TempDir()
+		setHome(t, home)
+		t.Cleanup(func() { state.ClearError(kitDirOpen) })
+		cache := filepath.Join(home, ".cache")
+		outside := filepath.Join(cache, "other")
+		if err := os.MkdirAll(filepath.Join(outside, "usage"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if cached {
+			if err := os.Remove(kitDir()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range []string{"state.json", "usage/2000-01.jsonl"} {
+			if err := os.WriteFile(filepath.Join(outside, name), []byte("private"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command(filepath.Join(os.Getenv("SYSTEMROOT"), "System32", "cmd.exe"),
+			"/d", "/c", "mklink", "/J", "cliproxy-kit", "other")
+		cmd.Dir = cache
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("create junction: %v %s", err, out)
+		}
+		if _, err := os.ReadFile(statePath()); err == nil {
+			t.Fatal("read state through the junction")
+		}
+		if err := writeAtomic(statePath(), []byte("{}")); err == nil {
+			t.Fatal("wrote state through the junction")
+		}
+		pruneLog(time.Now())
+		if b, err := os.ReadFile(filepath.Join(outside, "usage", "2000-01.jsonl")); err != nil || string(b) != "private" {
+			t.Fatalf("pruned outside usage: %v %q", err, b)
+		}
+	}
+}
