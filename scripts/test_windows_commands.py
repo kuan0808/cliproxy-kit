@@ -306,15 +306,30 @@ for name, body in kept.items():
     with open(name, 'wb') as f:
         f.write(body)
 
+
+def check_starters(env):
+    for starter, program in ((os.path.join(trees['0.0.1'], 'setup.cmd'), 'setup'), (places.setup, 'setup'),
+                             (places.exe, 'quota-session'), (LINK, 'quota-session')):
+        code, said, err = run([starter, '--version'], env=env)
+        assert (code, said.strip()) == (0, f'{program} 0.0.1'), (starter, code, said, err)
+
+
 step('both starters run their archive programs with only a forwarding python.bat on PATH')
 shims = os.path.join(WORK, 'Python shims')
 os.makedirs(shims)
 with open(os.path.join(shims, 'python.bat'), 'w') as f:
     f.write('@"%REAL_PYTHON%" %*\n')
-for starter, program in ((os.path.join(trees['0.0.1'], 'setup.cmd'), 'setup'), (places.setup, 'setup'),
-                         (places.exe, 'quota-session'), (LINK, 'quota-session')):
-    code, said, err = run([starter, '--version'], env={'PATH': shims, 'REAL_PYTHON': sys.executable})
-    assert (code, said.strip()) == (0, f'{program} 0.0.1'), (starter, code, said, err)
+check_starters({'PATH': shims, 'REAL_PYTHON': sys.executable})
+
+launcher = shutil.which('py.exe')
+if launcher:
+    step('both starters keep the Python checked by py.exe despite a decoy python3.exe on PATH')
+    decoy = os.path.join(WORK, 'Python decoy')
+    os.makedirs(decoy)
+    shutil.copy(os.path.join(SYSTEM32, 'where.exe'), os.path.join(decoy, 'python3.exe'))
+    check_starters({'PATH': os.pathsep.join([decoy, os.path.dirname(launcher)])})
+else:
+    step('NOT CHECKED: py.exe is missing from PATH')
 
 step('quota-session runs from PowerShell, cmd and as Codex starts it')
 for shell in (powershell, cmd):
