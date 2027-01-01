@@ -23,6 +23,18 @@ const HOUR = 60 * MIN;
 const WEEK = 7 * 24 * HOUR;
 const STEP = 10 * MIN;
 
+function stock(window: QuotaPilotWindow, now: number): QuotaPilotWindow {
+  const reset = window.resetAtMs;
+  if (reset == null || reset > now) return window;
+  if (window.kind !== '5h' && window.kind !== '7d' && !window.kind.startsWith('7d_')) return window;
+  return {
+    ...window,
+    rolled: true,
+    remaining: 1,
+    resetAtMs: window.kind === '5h' ? null : now + WEEK - ((now - reset) % WEEK),
+  };
+}
+
 /** How much of its week an account used per hour in the last day it served, as the plugin's own pace. */
 function paceOf(points: [number, number][], now: number, hours: number): number | null {
   let end: number | null = null;
@@ -175,6 +187,16 @@ export function projectedTimeline(
         return false;
       selected.set(id, cred);
       return true;
+    }).map((cred) => {
+      const reset = cred.windows.find((w) => w.kind === '7d')?.resetAtMs ?? null;
+      const windows = cred.windows.map((w) => {
+        if (w.kind.startsWith('7d_') && reset !== null &&
+          (w.resetAtMs === null || sameReset(w.resetAtMs, reset))) {
+          return stock({ ...w, resetAtMs: reset }, now);
+        }
+        return stock(w, now);
+      });
+      return { ...cred, windows };
     });
     // Model and provider steps must coincide. End temporary access at the exact
     // instant, including when another account takes over between ten-minute ticks.
@@ -184,12 +206,7 @@ export function projectedTimeline(
     };
     for (const cred of credentials) {
       addTime(cred.useUntilMs);
-      const weekReset = cred.windows.find((w) => w.kind === '7d')?.resetAtMs ?? null;
-      for (const w of cred.windows) {
-        if (w.kind === '5h' || w.kind === '7d' || !sameReset(w.resetAtMs, weekReset)) {
-          addTime(w.resetAtMs);
-        }
-      }
+      for (const w of cred.windows) addTime(w.resetAtMs);
     }
     for (const view of group.views) {
       for (const account of view.accounts) {
@@ -225,11 +242,8 @@ export function projectedTimeline(
           !view.ineligible?.includes(cred.id) &&
           (cred.absent.includes(view.kind) || cred.windows.some((w) => w.kind === view.kind));
       });
-      const login = included.find((c) => c.use !== 'off' && cannotOf(c, provider)?.why === 'login');
-      if (login) return past('login', [login.id]);
-      if (measured?.unknown && measured.unknown !== 'plans_differ') {
-        return past(measured.unknown, measured.unknownAccounts);
-      }
+      const reason = measured?.unknown === 'plans_differ' ? null : measured?.unknown;
+      if (reason && !measured?.unknownAccounts.length) return past(reason);
       if (!snapshot || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) return past();
       const lastChange = (id: string) => {
         const marks = members.get(id)?.marks ?? [];
@@ -237,16 +251,13 @@ export function projectedTimeline(
         return [...marks, ...shared].reduce((last, m) =>
           m.mark === 'limit' && m.atMs <= now ? Math.max(last, m.atMs) : last, 0);
       };
-      const changed = included.filter((c) => c.use !== 'off' && lastChange(c.id) > since);
-      if (changed.length) return past('limit_changed', changed.map((c) => c.id));
       const samePool = view.accounts.every((a) =>
         a.removed
           ? (a.untilMs ?? a.observedAtMs ?? now) <= since
           : included.some((c) => c.id === a.id)
       ) && included.every((c) => c.use === 'off' || members.has(c.id));
-      const combined =
-        provider === 'claude' && samePool && measured && measured.burn > 0 ? measured.burn : null;
-      if (model && !samePool) return past('pool_changed');
+      const combined = provider === 'claude' && (samePool || model) && measured && measured.burn > 0
+        ? measured.burn : null;
       const sims: Sim[] = [];
       const scopes = new Set<string>();
       const rates = new Map<string, number>();
@@ -258,9 +269,12 @@ export function projectedTimeline(
         const until = temporary ? cred.useUntilMs ?? Infinity : Infinity;
         const account = members.get(id);
         const shared = weekAccounts.get(id);
+        const cannot = cannotOf(cred, provider);
+        if (cannot?.why === 'login') return 'login';
+        if (reason && measured?.unknownAccounts.includes(id)) return reason;
         const lastLimit = lastChange(id);
-        if (scheduled && lastLimit > since) return 'limit_changed';
-        if (!account && !scheduled) return 'pool_changed';
+        if (lastLimit > since) return 'limit_changed';
+        if (!scheduled && !account) return 'pool_changed';
         const windows = cred.windows.filter(
           (w) => w.kind === '5h' || w.kind === '7d' || w.kind === view.kind
         );
@@ -278,11 +292,14 @@ export function projectedTimeline(
             (w) => w.reading && w.reading.durationSeconds !== (w.kind === '5h' ? 5 * HOUR : WEEK) / 1000
           )
         ) return 'other_window';
-        if ((!scheduled && (!account?.counted || !account.points.length)) || !weekWindow || !limit ||
-          !scope || scopes.has(scope) || (!five && !absent.includes('5h')) || cred.readFailure ||
-          windows.some((w) => w.stale || !w.observedAtMs || w.confirming ||
-            w.reading?.coverage !== 'measured')) return 'unread';
-        const cannot = cannotOf(cred, provider);
+        if (!weekWindow || !limit || !scope || scopes.has(scope) ||
+          (!scheduled && !account?.counted) || (!five && !absent.includes('5h'))) return 'unread';
+        for (const w of windows) {
+          const coverage = w.reading?.coverage;
+          if (!w.observedAtMs || w.confirming || (coverage !== 'measured' && coverage !== 'stale'))
+            return 'unread';
+          if ((w.stale || coverage === 'stale') && !(w.rolled && w.remaining === 1)) return 'unread';
+        }
         if (cannot && (cannot.why === 'cooling' || cannot.why === 'rest') &&
           (cannot.until === null || cannot.until > now)) return 'paused';
         const sharedWeek = model ? weekly.get(id) : [];
@@ -291,15 +308,25 @@ export function projectedTimeline(
         const newer = !scheduled && account && recorded > observedAtMs ? account : null;
         const newerWeek = !scheduled && shared && (shared.observedAtMs ?? 0) > weekWindow.observedAtMs!
           ? shared : null;
-        const weekReset = newerWeek ? newerWeek.resetAtMs : weekWindow.resetAtMs;
-        const weekLeft = newerWeek?.left ?? weekWindow.remaining;
-        const ownReset = newer ? newer.resetAtMs : limit.resetAtMs;
-        const reset = limit === weekWindow || ownReset == null || sameReset(ownReset, weekReset)
-          ? weekReset : ownReset;
-        if ([reset, weekReset, five?.resetAtMs].some((at) => at != null && at <= now)) return 'unread';
-        const snapshotLeft = limit === weekWindow ? weekLeft : Math.min(weekLeft, limit.remaining);
-        if (!scheduled && account && recorded >= observedAtMs && (account.plan !== plan ||
-          (recorded === observedAtMs && Math.abs(account.left - snapshotLeft) > 0.0001))) {
+        const weeklyStock = newerWeek
+          ? stock({
+              ...weekWindow, rolled: false, remaining: newerWeek.left, resetAtMs: newerWeek.resetAtMs,
+            }, now)
+          : weekWindow;
+        const weekReset = weeklyStock.resetAtMs;
+        const weekLeft = weeklyStock.remaining;
+        const own = newer
+          ? stock({ ...limit, rolled: false, remaining: newer.left, resetAtMs: newer.resetAtMs }, now)
+          : limit;
+        const followsWeek = own.resetAtMs == null || sameReset(own.resetAtMs, weekReset);
+        const reset = limit === weekWindow || followsWeek ? weekReset : own.resetAtMs;
+        const rolled = weeklyStock.rolled || own.rolled;
+        const refilled = weeklyStock.rolled && followsWeek && weekReset != null &&
+          (newer?.observedAtMs ?? own.observedAtMs!) <= weekReset - WEEK;
+        const ownLeft = limit === weekWindow ? weekLeft : refilled ? 1 : own.remaining;
+        const left = Math.min(weekLeft, ownLeft);
+        if (!scheduled && account?.counted && recorded >= observedAtMs && (account.plan !== plan ||
+          (!rolled && recorded === observedAtMs && Math.abs(account.left - left) > 0.0001))) {
           return 'limit_changed';
         }
         if (!sharedWeek) return 'no_week';
@@ -307,20 +334,18 @@ export function projectedTimeline(
         const readings = (account?.points ?? []).filter(([at]) => at >= lastLimit);
         const rate = combined ?? paceOf(readings, now, hours);
         if (rate === null) return 'no_pace';
-        const left = newer?.left ?? snapshotLeft;
         let points = account?.points ?? [];
-        if (account && !scheduled && observedAtMs > recorded) {
+        if (account && !scheduled && (observedAtMs > recorded || rolled)) {
           points = [...points.filter(([t]) => t < now), [now, left]];
           members.set(id, {
             ...account,
             points,
             left,
-            observedAtMs,
+            observedAtMs: newer?.observedAtMs ?? observedAtMs,
             plan,
             resetAtMs: reset,
           });
         }
-        const ownLeft = model && limit !== weekWindow && !newer ? limit.remaining : left;
         const from = Math.max(
           scheduled ?? now,
           five?.remaining === 0 ? five.resetAtMs ?? Infinity : now,
@@ -351,14 +376,23 @@ export function projectedTimeline(
         });
         return null;
       };
+      let firstReason: string | undefined;
+      const named: string[] = [];
       for (const cred of included) {
-        if (cred.use === 'off') continue;
-        const reason = add(cred);
-        if (reason) return past(reason, [cred.id]);
+        const excluded = add(cred);
+        if (!excluded) continue;
+        firstReason ??= excluded;
+        if (excluded === firstReason) named.push(cred.id);
+        returns.set(cred.id, { at: null, label: cred.label });
       }
-      if (!sims.length) return past();
-      for (const cred of included) {
-        if (cred.use === 'off' && add(cred)) returns.set(cred.id, { at: null, label: cred.label });
+      if (!sims.length) return past(firstReason, named);
+      const partial = !samePool || included.some(
+        (c) => members.has(c.id) && returns.get(c.id)?.at === null
+      );
+      if (combined && partial) {
+        const burn = [...rates.values()].reduce((sum, rate) => sum + rate, 0);
+        if (!burn) return past('no_pace', sims.map((s) => s.id));
+        for (const sim of sims) sim.pace = burn;
       }
       const { points, waits, last } = simulate(sims, steps, model);
       if (!model) sims.forEach(({ id, week }) => weekly.set(id, week));
@@ -383,7 +417,7 @@ export function projectedTimeline(
             start > now && points.some(([at, left]) => at === start && left > 0)
           ),
         },
-        burn: measured?.burn ?? 0,
+        burn: combined ? sims[0].pace : measured?.burn ?? 0,
         emptyAtMs: stop,
         backAtMs: waits[0]?.end ?? null,
         weekEmptyAtMs: empty,

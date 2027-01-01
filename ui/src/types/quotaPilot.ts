@@ -27,6 +27,7 @@ export interface QuotaPilotWindow {
   resetAtMs: number | null;
   observedAtMs: number | null;
   stale: boolean;
+  rolled?: boolean;
   /** Only the outer `remaining` counts toward Ledger totals while a drop is pending. */
   confirming: { remaining: number; byMs: number } | null;
 }

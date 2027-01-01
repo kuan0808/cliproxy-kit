@@ -122,6 +122,7 @@ const normalizeWindow = (value: unknown): QuotaPilotWindow | null => {
     resetAtMs: asInstantMs(value.reset_at),
     observedAtMs: asInstantMs(value.observed_at),
     stale,
+    ...(value.rolled === true && { rolled: true }),
     confirming: normalizeConfirming(value.confirming),
   };
 };

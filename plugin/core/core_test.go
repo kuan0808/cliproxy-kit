@@ -1518,8 +1518,17 @@ func TestAPassedFiveHourResetIsNotInvented(t *testing.T) {
 	setQuota(s, c, "claude-a", 0.2, 0.5, 24*time.Hour)
 	c.add(6 * time.Hour)
 	for _, w := range s.Build().Providers["claude"].Credentials[0].Windows {
-		if w.Kind == KindFiveHour && (!w.ResetAt.IsZero() || w.Remaining != 1) {
+		if w.Kind == KindWeekly && (!w.Stale || w.Rolled) {
+			t.Fatalf("old week before reset: %+v", w)
+		}
+		if w.Kind == KindFiveHour && (!w.ResetAt.IsZero() || w.Remaining != 1 || !w.Stale || !w.Rolled) {
 			t.Fatalf("5-hour window after its reset: %+v", w)
+		}
+	}
+	c.add(18 * time.Hour)
+	for _, w := range s.Build().Providers["claude"].Credentials[0].Windows {
+		if w.Kind == KindWeekly && (!w.Rolled || w.Remaining != 1 || !w.ResetAt.Equal(c.t.Add(7*24*time.Hour))) {
+			t.Fatalf("week at its reset: %+v", w)
 		}
 	}
 }

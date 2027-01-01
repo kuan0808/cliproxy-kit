@@ -346,19 +346,22 @@ function ProviderForecast({
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const noteId = useId();
   const [explained, setExplained] = useState(false);
-  const active = view.accounts.filter((a) => !a.removed);
+  const run = paceOf(view, pace);
+  const active = view.accounts.filter((a) =>
+    !a.removed && (!run?.projection || view.forecast.includes(a.id))
+  );
   const measured = active.filter((a) => a.counted);
   const held = measured.length;
   // Membership comes from the model history even if its pace cannot be projected.
   // Ledger and Usage still count only the dedicated model limits.
-  const eligible = model && group
+  const eligible = (model || run?.projection) && group
     ? group.rows.filter((row) => active.some((a) => a.id === row.key))
     : [];
   const sharedOnly = accountRows(eligible).filter((row) =>
     inUse(row) && row.absent.includes(view.kind) && measured.some((a) => a.id === row.key)
   );
-  const pool = sharedOnly.length
-    ? poolOf(eligible, view.kind, !!group?.choice?.limited, now, true)
+  const pool = group && (run?.projection || sharedOnly.length)
+    ? poolOf(eligible, view.kind, !!group.choice?.limited, now, !!model)
     : group?.pools[view.kind];
   const off = group && !accountRows(group.rows).some(inUse);
   // A historical balance can outlive every live reading for this provider.
@@ -367,7 +370,6 @@ function ProviderForecast({
   const none = off || unread || pool?.capacity === 0;
   const stop = pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
-  const run = paceOf(view, pace);
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
   const raw = !!pool && (!run || !!run.unknown || !!stop);
   const balance = raw ? pool.left / 100 : view.left;

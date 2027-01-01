@@ -262,8 +262,8 @@ export function accountsAt(
   stop: Stop
 ): { id: string; label: string; left: number }[] {
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
-  if (stop.forecast && pace) {
-    const point = pace.points[stop.row] ?? [];
+  if (pace && (stop.forecast || (pace.projection && stop.t === pace.points[0]?.[0]))) {
+    const point = pace.points[stop.forecast ? stop.row : 0] ?? [];
     return view.forecast.flatMap((id, i) => {
       if (!availableAt(pace, id, stop.t)) return [];
       const label = labels.get(id) ?? pace.projection?.returns?.get(id)?.label ?? '•••';
@@ -271,7 +271,6 @@ export function accountsAt(
     });
   }
   return view.accounts.flatMap((a) => {
-    if (stop.t === pace?.points[0]?.[0] && pace?.projection?.returns?.has(a.id)) return [];
     if (!a.counted || (a.untilMs !== null && stop.t >= a.untilMs)) return [];
     const left = stepAt(a.points, stop.t);
     return left === null ? [] : [{ id: a.id, label: a.label, left }];

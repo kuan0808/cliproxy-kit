@@ -366,6 +366,7 @@ type WindowView struct {
 	Source          string    `json:"source"`
 	Coverage        string    `json:"coverage"`
 	Stale           bool      `json:"stale"`
+	Rolled          bool      `json:"rolled,omitempty"`
 	// Confirming is a fall of the window that waits for the readings after it (window.go): a reset
 	// in place, or a late reading. Remaining stays the figure in force until it is taken.
 	Confirming *Confirming `json:"confirming,omitempty"`
@@ -891,6 +892,7 @@ func (s *State) windowViewsLocked(c *Cred, now time.Time) []WindowView {
 		rem, reset, _, fresh := s.effective(c, k, now)
 		w := c.Windows[k]
 		v := WindowView{Kind: k, Label: windowLabel(k), Remaining: rem, ResetAt: reset, ObservedAt: w.ObservedAt, Stale: !fresh}
+		v.Rolled = !reset.Equal(w.ResetAt)
 		v.DurationSeconds, v.Family, v.Slot, v.Source = w.DurationSeconds, w.Family, w.Slot, w.Source
 		v.Metric = "share"
 		account := s.identities[c.ID].Account

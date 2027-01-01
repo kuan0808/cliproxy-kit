@@ -2310,34 +2310,44 @@ Its Forecast view draws `timeline` each minute, a card per provider with a switc
 weeks in that timeline. The balance opens the calculation. The plugin sets each reading's
 stale flag from its polling interval. The panel projects in ten-minute steps while the timeline
 is within 15 minutes of the current time. The newer of the snapshot and timeline readings
-supplies the balance and reset. The timeline supplies past consumption. A limit change in
-the pace period prevents a projection even across mixed plans. For Claude's week the panel
-uses measured pooled burn when every contributor during the pace period matches an included
-account. Older removed accounts remain in history only. A mixed-plan timeline supplies this
-observation even when it withholds its own projection. This estimates percentage points of pooled demand,
-without asserting equal request capacity. For Codex or an unmatched pool it uses each
-account's last active pace in turn for the provider week. Claude model weeks require
-their own measured total pace over the selected period. Without one they show history only.
+supplies the balance and reset. The timeline supplies past consumption.
+
+Forecast checks each account separately. A refused sign-in excludes that account. After a
+transient read failure the last fresh reading still counts. The snapshot marks a window
+`rolled` when its reset has passed. The panel applies the same rule if the reset falls between
+polls. A five-hour window starts full on the next use. A weekly window refills and advances
+to the next reset on its weekly schedule. Other stale readings stay out of the forecast.
+A limit change during the pace period excludes the affected account even across mixed plans.
+Forecast names excluded accounts and keeps projecting the others. Only when none can be
+projected does it keep history alone and give a reason.
+
+Claude's pooled pace measures demand in percentage points, including across plans with
+different request capacities. When contributors are excluded, only the remaining accounts'
+measured consumption counts. Accounts removed before the pace period affect history alone.
+Codex and a Claude week whose membership changed during the pace period use each account's
+last active pace in turn. Claude model weeks require measured model use in the selected period.
 The timeline identifies the accounts eligible to serve a model. When an eligible account
 reports that it has no separate model limit, its shared week supplies its balance. Details
 names these contributors when the projection includes them.
 The panel projects the shared week first. At each step it caps each model balance by the
 same account's projected weekly balance before choosing the next account and recording
-interruptions. A missing weekly projection for any eligible account leaves the model without
-a projection. The model can therefore run out earlier than the shared week, never later.
+interruptions. Only accounts with a weekly projection can contribute to the model forecast.
+The model can therefore run out earlier than the shared week, never later.
 Both methods apply the observed five-hour to weekly consumption ratio where available.
 A model inherits the shared account's five-hour pauses even when it has a slower measured
 pace. A shared-only account can keep serving the model after the dedicated limits run out.
 Temporary access ends at `use_until`. The account keeps its own balance, which leaves the
 usable total and the capacity line at that instant. The next account takes the remaining
 minutes of the step. If none remain, Ledger and Forecast show when access ends.
-At a pooled Claude pace, a scheduled account joins with its snapshot balance after both its
-return time and any blocking resets. The timeline identifies returning accounts whose model
-registration rules them out. If an individual pace or a usable reading is missing, Forecast
-names the excluded account and continues with the others. An indefinite pause contributes
-no forecast. Each model balance refills at its own reset, capped by the shared weekly balance.
-A missing model reset or one within two minutes of the shared reset follows the shared week. With the shared week
-empty, the family balance remains visible but the chart starts at zero usable quota. Historical
+A scheduled account joins with its snapshot balance after both its return time and any
+blocking resets. Until then it contributes neither balance nor capacity. The timeline identifies
+returning accounts whose model registration rules them out. An account without history can
+join at a pooled Claude pace. Where an individual pace is required it stays out until a pace
+can be measured. An indefinite pause contributes no forecast.
+Each model balance refills at its own reset, capped by the shared weekly balance.
+A missing model reset or one within two minutes of the shared reset follows the shared week.
+With the shared week empty, the family balance remains visible but the chart starts at zero
+usable quota. Historical
 measurements remain separate from the panel's simulated points. The point where their
 sum reaches zero drives both the Ledger estimate and the Forecast headline.
 The pace and history buttons each change the projection in one tap. The deadline sits above
