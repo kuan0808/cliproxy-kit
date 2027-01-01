@@ -1979,7 +1979,7 @@ describe("a bar's card and the view's controls", () => {
       const selected = host.querySelector('.lensCard[aria-pressed="true"] strong')!;
       const rows = [...host.querySelectorAll('.projectRow, .specialRow')];
       expect(selected.textContent).toBe(`${total}%`);
-      expect(rows.map((row) => row.querySelector('.value')?.textContent)).toEqual(shares);
+      expect(rows.map((row) => row.querySelector('.value')?.textContent)).toEqual([...shares]);
       expect(rows[1].querySelector('.specialName')?.textContent).toBe('Not attributed');
       const widths = rows.map((row) =>
         parseFloat(row.querySelector<HTMLElement>('.fill')!.style.width)
