@@ -143,6 +143,8 @@ The last successful figures stay visible with a warning when available.
   they mean: when 5-hour quota is low, when an idle session changes accounts, accounts that keep
   failing, the [reminder](configuration.md#low-quota-reminders), how often quota is read and the
   context size of a model. The reminder needs **Asks first** under **Switching to Codex**.
+  An entry that cannot be used stays in its field with the reason, and the last valid number goes
+  on counting.
   Turn on **Show emails in Ledger** to reveal addresses in Ledger and the model preview in this
   browser. This does not change the proxy's policy.
   **Manage plugins in the panel** opens the host's plugin manager.

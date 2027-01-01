@@ -169,8 +169,11 @@ function Panel({
   );
 }
 
-/** What was typed last, while it stands: why the field holds something else. */
-type Said = { text: string; bad: boolean; at: unknown } | null;
+/**
+ * What the field says of the last entry while the setting stays `at`. An entry that cannot be used
+ * is `refused`: it stays in the field with its error, and both go together.
+ */
+type Said = { text: string; refused?: string; at: unknown } | null;
 
 function NumberRow({
   store,
@@ -214,7 +217,7 @@ function NumberRow({
       const max = policy.recovery.max_rest_minutes;
       setSaid({
         text: problemText(t, problem, now.value, field, { max }, locale),
-        bad: true,
+        refused: text,
         at: value,
       });
       return;
@@ -227,10 +230,11 @@ function NumberRow({
               max: amount(t, now.max, 'minutes', locale),
             })
           : '';
-    setSaid(why ? { text: why, bad: false, at: now.value } : null);
+    setSaid(why ? { text: why, at: now.value } : null);
     set(now.value);
   };
-  const stands = said?.at === value ? said : null;
+  const stands = !idle && said?.at === value ? said : null;
+  const wrong = stands?.refused !== undefined;
   const help = idle
     ? t('quota_settings.error_incompatible_mode')
     : (stands?.text ??
@@ -247,7 +251,7 @@ function NumberRow({
         <label htmlFor={id} className={name ? page.srOnly : styles.label}>
           {label}
         </label>
-        <small id={`${id}-help`} role="status" data-tone={stands?.bad ? 'stop' : undefined}>
+        <small id={`${id}-help`} role="status" data-tone={wrong ? 'stop' : undefined}>
           {help}
         </small>
         {value !== usual && !idle && (
@@ -289,8 +293,8 @@ function NumberRow({
           autoComplete="off"
           disabled={idle}
           aria-describedby={`${id}-help`}
-          aria-invalid={stands?.bad || undefined}
-          value={text ?? String(value)}
+          aria-invalid={wrong || undefined}
+          value={text ?? stands?.refused ?? String(value)}
           onFocus={(event) => event.currentTarget.select()}
           onChange={(event) => setText(event.target.value)}
           onBlur={settle}
@@ -414,18 +418,19 @@ function SizeRow({
       const problem = { path: 'policy.context_lengths', code: now.code };
       setSaid({
         text: problemText(t, problem, now.value, field, { max: null }, locale),
-        bad: true,
+        refused: text,
         at: value,
       });
       return;
     }
     if (now.held) {
       const most = amount(t, now.value, field.unit, locale);
-      setSaid({ text: t('quota_rules.number_max', { value: most }), bad: false, at: now.value });
+      setSaid({ text: t('quota_rules.number_max', { value: most }), at: now.value });
     }
     if (now.value !== value) onChange(now.value);
   };
-  const stands = said && said.at === value ? said : null;
+  const stands = said?.at === value ? said : null;
+  const wrong = stands?.refused !== undefined;
   return (
     <div className={styles.size} data-field={model}>
       <label htmlFor={id}>{modelName(model)}</label>
@@ -442,9 +447,9 @@ function SizeRow({
               ? usual.toLocaleString(locale)
               : t('quota_rules.size_unknown')
         }
-        aria-invalid={stands?.bad || undefined}
+        aria-invalid={wrong || undefined}
         aria-describedby={stands ? `${id}-said` : undefined}
-        value={text ?? (value === null ? '' : value.toLocaleString(locale))}
+        value={text ?? stands?.refused ?? (value === null ? '' : value.toLocaleString(locale))}
         onChange={(event) => setText(event.target.value)}
         onBlur={settle}
         onKeyDown={(event) => {
@@ -452,7 +457,7 @@ function SizeRow({
         }}
       />
       <small>{t('quota_settings.unit_tokens')}</small>
-      <p id={`${id}-said`} role="status" data-tone={stands?.bad ? 'stop' : undefined}>
+      <p id={`${id}-said`} role="status" data-tone={wrong ? 'stop' : undefined}>
         {stands?.text}
       </p>
     </div>

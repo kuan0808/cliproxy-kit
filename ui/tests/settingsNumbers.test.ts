@@ -275,11 +275,37 @@ describe('on the page', () => {
       ['soon', 'Not a whole number. Enter 0 to 60 minutes.'],
     ]) {
       await type(soon, value);
-      expect(input(soon).value).toBe('60');
+      expect(input(soon).value).toBe(value);
       expect(input(soon).getAttribute('aria-invalid')).toBe('true');
       expect(helpOf(soon)).toBe(why);
     }
     expect(changes).toHaveLength(1);
+  });
+
+  test('an error stands beside what was typed, and both go together', async () => {
+    const { policy, store } = await open(PLAIN, { at: 'low' });
+    const now = () => [input(FIVE).value, input(FIVE).getAttribute('aria-invalid')];
+    await type(FIVE, 'abc');
+    expect(now()).toEqual(['abc', 'true']);
+    // Going to the field and leaving it again corrects nothing.
+    await page!.run(() => input(FIVE).focus());
+    await page!.run(() => input(FIVE).blur());
+    expect(now()).toEqual(['abc', 'true']);
+    expect(helpOf(FIVE)).toStartWith('Not a number.');
+    // The number that still counts, typed again, is a correction too.
+    await type(FIVE, '25');
+    expect(now()).toEqual(['25', null]);
+    await type(FIVE, 'abc');
+    await press(FIVE, 'More');
+    expect([...now(), policy().min_five_hour_left_percent]).toEqual(['30', null, 30]);
+    await type(FIVE, '-4');
+    await press(FIVE, 'Back to 25%');
+    expect(now()).toEqual(['25', null]);
+    // The number changed from elsewhere.
+    await type(FIVE, '');
+    expect(now()).toEqual(['', 'true']);
+    await page!.run(() => store.change(setValue(store.get().policy!, FIVE, 40)));
+    expect(now()).toEqual(['40', null]);
   });
 
   test('0 says what it means', async () => {
@@ -327,10 +353,11 @@ describe('on the page', () => {
     await type(FABLE, '200,000');
     expect(policy().context_lengths).toEqual({ 'claude-old-1': 100000, [FABLE]: 200000 });
     await type(FABLE, '0');
-    expect(input(FABLE).value).toBe('200,000');
+    expect(input(FABLE).value).toBe('0');
     expect(input(FABLE).getAttribute('aria-invalid')).toBe('true');
     await type(FABLE, '');
     expect(policy().context_lengths).toEqual({ 'claude-old-1': 100000 });
+    expect(input(FABLE).getAttribute('aria-invalid')).toBeNull();
   });
 
   test.each([
@@ -346,7 +373,7 @@ describe('on the page', () => {
       expect(changes).toHaveLength(0);
       expect(policy().context_lengths).toEqual({ [FABLE]: 200000 });
       expect(input(FABLE).getAttribute('aria-invalid')).toBe('true');
-      expect(input(FABLE).value).toBe(shown);
+      expect(input(FABLE).value).toBe(shown.slice(0, -1));
     } finally {
       page?.unmount();
       page = undefined;
