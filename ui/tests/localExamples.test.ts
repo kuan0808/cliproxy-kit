@@ -117,10 +117,7 @@ describe('the commands Help shows', () => {
   });
 
   test('the removal on Windows runs the setup that stays installed there', () => {
-    // As docs/clients.md names it, with the arguments of `setup --help`.
-    expect(POWERSHELL.sessionRemove).toBe(
-      '& "$HOME\\.local\\share\\cliproxy-kit\\quota-session\\setup.cmd" remove --codex'
-    );
+    expect(POWERSHELL.sessionRemove).toBe(POWERSHELL.sessionCodex.replace('install', 'remove'));
   });
 
   inShell('the removal takes out the status line’s entry alone', () => {

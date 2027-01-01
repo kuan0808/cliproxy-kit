@@ -998,6 +998,32 @@ describe('usage view', () => {
     expect(markup).not.toContain('specialRow');
   });
 
+  test('the before-log note dates a reset later today within the sentence', () => {
+    const noon = new Date(2026, 9, 5, 12).getTime();
+    const reset = new Date(2026, 9, 5, 18);
+    const usage = report({
+      to: noon,
+      providers: [
+        {
+          provider: 'claude',
+          accounts: [
+            account('a', 'Laptop', {
+              before_log: 0.96,
+              covered_from: noon - H,
+              reset_at: reset.toISOString(),
+            }),
+          ],
+        },
+      ],
+    });
+    const markup = render({
+      now: noon,
+      state: { status: 'ready', usage, failure: null, latest: usage },
+    });
+    expect(markup).toContain(`Laptop resets on ${formatDayTime(reset.getTime(), 'en')}`);
+    expect(markup).not.toContain('resets on Today');
+  });
+
   test("a model's own week dates its notes from that model's first reading", () => {
     // The account week counts from when logging began; a model's week from its first reading.
     const notes = (kind: string) => {
@@ -1995,6 +2021,28 @@ describe("a bar's card and the view's controls", () => {
       expect(widths[0] / widths[1]).toBeCloseTo(project / outside);
     } finally {
       unmount();
+    }
+  });
+
+  test('opening a project leaves the same path on another device closed', async () => {
+    const usage = report({
+      projects: ['laptop', 'desk'].map((device, i) => ({
+        ...projects[i],
+        name: `app · ${device}`,
+        path: '/home/me/app',
+      })),
+    });
+    const view = await mount(
+      createElement(UsageTable, { usage, windowLabel: 'Week', search: '', now: NOW_MS })
+    );
+    try {
+      const [laptop, desk] = view.host.querySelectorAll<HTMLButtonElement>('.projectRow button');
+      await view.run(() => laptop.click());
+      await view.run(() => desk.click());
+      expect(view.host.textContent).toContain('Home chat');
+      expect(view.host.textContent).not.toContain('Band redesign');
+    } finally {
+      view.unmount();
     }
   });
 

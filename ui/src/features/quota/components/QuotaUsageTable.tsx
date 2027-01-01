@@ -207,7 +207,7 @@ export function UsageTable({
       return;
     }
     handled.current = focus.ask;
-    const key = project.path || project.name || '-';
+    const key = project.name || '-';
     if (temporary(project)) setOpen((o) => ({ ...o, [folderKey]: true }));
     const { listed, automated } = splitAutomated(project.sessions, sourcesOf);
     const inGroup = automated.some((x) => x.id === id);
@@ -505,7 +505,7 @@ export function UsageTable({
           </div>
 
           {visible.map((project, index) => {
-            const key = project.path || project.name || '-';
+            const key = project.name || '-';
             const isOpen = open[key] ?? (index === 0 || Boolean(query));
             const colour = colourOf(project.name);
             const summary = projectSources(project.sessions, sourcesOf);

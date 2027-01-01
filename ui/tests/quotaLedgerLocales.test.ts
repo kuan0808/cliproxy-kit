@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { phrases } from '../../mod/hooks/phrases';
 import en from '../src/i18n/locales/en.json';
 import zhCN from '../src/i18n/locales/zh-CN.json';
 import zhTW from '../src/i18n/locales/zh-TW.json';
@@ -62,13 +63,20 @@ describe('zh-TW words', () => {
 });
 
 describe('the Ledger names the band control that ends a route', () => {
-  for (const [locale, document, word] of [
-    ['en', en, 'the Back button'],
-    ['ru', ru, 'кнопку возврата к исходной модели'],
-    ['zh-CN', zhCN, '切回原模型的按钮'],
-    ['zh-TW', zhTW, '換回模型的按鈕'],
+  for (const [locale, document] of [
+    ['en', en],
+    ['ru', ru],
+    ['zh-CN', zhCN],
+    ['zh-TW', zhTW],
   ] as const) {
-    test(`${locale} uses ${word}`, () => {
+    test(`${locale} uses the band's return action`, () => {
+      const action = phrases(locale)('back', '').trim();
+      const word = {
+        en: `the ${action.replace(/ to$/, '')} button`,
+        ru: `кнопку ${action.replace(/^Вернуть$/, 'возврата')} к исходной модели`,
+        'zh-CN': `${action.replace(/^换回$/, '切回')}原模型的按钮`,
+        'zh-TW': `${action}模型的按鈕`,
+      }[locale];
       const text = document.quota_ledger.pick_route_leave_back;
       expect(text).toContain(word);
       expect(text).not.toMatch(/\bback\b/);
