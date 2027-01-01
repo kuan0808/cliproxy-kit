@@ -2534,8 +2534,9 @@ digest: two after 150 ms each, the rest 750 ms apart.
 
 The pictures of the page in the README and docs/ come from fictional stand-in data, never a real
 log. The same data checks the page by hand without a proxy. `bun scripts/dev/readme-pictures.ts`
-does all of this for the READMEs' pictures ([develop.md](develop.md)). By hand, from the repository's
-root:
+captures the READMEs' pictures ([develop.md](develop.md)). With `--panel-only`, it captures the
+16 panel tiles and both guide pictures from one verified `readme` scene. To inspect the page by hand,
+start in the repository root.
 
 1. `bun run build` in `ui/`, which writes `plugin/page/index.html`.
 2. `LAB_OUT=$(mktemp -d) go test -run TestStandInLab .` in `plugin/` (skipped without `LAB_OUT`):
@@ -2580,8 +2581,9 @@ root:
    accounts in Settings. The screenshot script uses `LAB_SCENE=readme`. Put the card on a tile
    of the page's colour, 540 CSS px wide, 20 px from the top and sides, or in the middle when it
    is shorter. The script measures each card and ends the Usage picture between rows.
-   It checks the loopback page, the stand-in's boot ID and the five signed-in accounts of the
-   README scene before capture. Dee appears only in history.
+   It checks the loopback page, the stand-in's boot ID and the four fictional Claude accounts
+   before every capture. Ada, Bo and Dee are in use. Cy returns at the weekly reset. Any other
+   account label on the page stops the run.
    Round the tile by 12 px, give it a 1 px edge, and leave 20
    clear px under it. Save `ledger`, `usage`, `forecast`
    and `settings` as `docs/images/readme/<name>-dark.png` and `-light.png` (or under

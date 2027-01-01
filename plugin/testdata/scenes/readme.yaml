@@ -1,4 +1,5 @@
-# The README's pictures: the usual accounts, one of them left out until its weekly reset.
+# Four fictional Claude accounts. Cy returns at the weekly reset.
+lab: { accounts: [ada, bo, cy, dee] }
 policy:
   fallback_map:
     "claude:claude-fable-5-2":
@@ -11,3 +12,4 @@ policy:
         acc_ada: { in_use: true }
         acc_bo: { in_use: true }
         acc_cy: { in_use: false, back_at: "reset_cy" }
+        acc_dee: { in_use: true }

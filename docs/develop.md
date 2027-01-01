@@ -34,14 +34,16 @@ python3 scripts/test_connect_claude_code.py
 - `git config core.hooksPath scripts/git-hooks` turns on a pre-commit check for credentials (PyYAML;
   Python 3.11+ to read Codex's config).
 
-**README pictures and preview.** Two commands, after `bun install` in `ui/`. Both need Chrome:
+**README pictures and preview.** These commands need Chrome and the dependencies in `ui/`.
 
 ```sh
 bun scripts/dev/readme-pictures.ts   # takes all 28 PNGs of both READMEs again, into docs/images/
+bun scripts/dev/readme-pictures.ts --panel-only  # 16 panel tiles and both guide pictures
 bun scripts/dev/readme-preview.ts    # draws both READMEs as GitHub shows them, into a temporary folder
 ```
 
-- The pictures come from made-up data and need macOS, Go, Claude Code, Codex, tmux and Python 3. The command
+- The panel pictures use the offline stand-in on macOS with Go. The terminal pictures also need
+  Claude Code, Codex, tmux and Python 3. The command
   writes nothing if a picture fails, or shows a real e-mail, a credential file or a name of this machine
   (`bun test scripts/dev` tests that check). Look at every picture before you commit it.
 - The preview is light and dark, 1280 and 390 px wide, and sends nothing anywhere. It fails on a missing

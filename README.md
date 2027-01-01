@@ -91,7 +91,7 @@ terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ledger-dark.png">
-  <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger shows the available Claude account, its remaining limits and when blocked accounts return">
+  <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger shows remaining quota for four Claude accounts, three in use and one scheduled to return">
 </picture>
 
 **Ledger** shows the active session count, available accounts and remaining quota. If a
@@ -144,7 +144,7 @@ select **All**, then **Across providers**.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/forecast-dark.png">
-  <img align="right" width="400" src="docs/images/readme/forecast-light.png" alt="Forecast: Claude's weekly quota left over 7 days, then a dashed line to the time it runs out">
+  <img align="right" width="400" src="docs/images/readme/forecast-light.png" alt="Claude’s weekly quota over the past seven days, with a dashed forecast showing upcoming resets">
 </picture>
 
 **Forecast** shows how long the remaining quota may last and when it refills. Fable also uses

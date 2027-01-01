@@ -87,7 +87,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/ledger-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/ledger-light.png" alt="帳本列出可用的 Claude 帳號、剩餘額度和恢復時間">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/ledger-light.png" alt="帳本列出 4 個 Claude 帳號的剩餘額度，其中 3 個使用中，另 1 個會定時恢復">
 </picture>
 
 **帳本**在頁首顯示使用中的對話總數，列出可用帳號、剩餘額度和重設時間。同一帳號重複登入時，若一份憑證查詢額度時收到 401，帳本仍會用另一份有效憑證計入一次。已登出或無限期暫停的帳號保留讀數，合計下方會列出這些未計入的帳號。合計時會扣除來不及使用就會重設的模型額度。Proxy 冷卻期間，若已知重試時間，帳本也會顯示。額度用完時，看「恢復」就知道何時能再用該帳號。點帳號狀態或名稱就能開啟選單。在**設定**的帳號順序下方選擇模型，可查看新對話預估會用哪個帳號和原因。
@@ -126,7 +126,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/zh-TW/readme/forecast-dark.png">
-  <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="預測：Claude 近 7 天的每週剩餘額度，接著用虛線畫到預估用完的時間">
+  <img align="right" width="400" src="docs/images/zh-TW/readme/forecast-light.png" alt="Claude 近 7 天的每週剩餘額度，虛線顯示接下來的預測和重設時間">
 </picture>
 
 **預測**畫出剩餘額度，標出用完和恢復的時間。Fable 也會消耗 Claude 的每週額度，帳號的 5 小時額度用完時會暫停。沒有 Fable 專屬上限的帳號仍可用共用的每週額度。切換「每週」和「每週 Fable」，就能合併查看不同 Claude 方案的預測，也能看到暫停中的帳號何時恢復。無法預測時，圖表會保留歷史紀錄並說明原因。

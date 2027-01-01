@@ -4,6 +4,7 @@
 // words on them name nobody. The hero and connect SVGs are drawn by hand and are not touched.
 //
 //   bun scripts/dev/readme-pictures.ts     (writes into docs/images)
+//   bun scripts/dev/readme-pictures.ts --panel-only   (16 cards and both panel guide pictures)
 //
 // What it needs is in docs/develop.md.
 import {
@@ -18,7 +19,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { openChrome, until, type Page, type Theme } from './chrome.ts';
-import { readmePage, readmeScene } from './readme-scene.ts';
+import { readmeLabels, readmePage, readmeScene } from './readme-scene.ts';
 import { machineNames, privateWords } from './private-words.ts';
 import { codexModels, codexScreen, stopCodex } from './readme-codex.ts';
 import { bandPage, codexPage, frame, type Lang } from './readme-terminal.ts';
@@ -27,9 +28,11 @@ const ROOT = resolve(import.meta.dir, '../..');
 const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
+const panelOnly = Bun.argv.includes('--panel-only');
+const usageHeading = '^(Quota used|已用額度)';
 const CARDS = [
   { view: 'ledger', tab: 'all', heading: '^Claude$' },
-  { view: 'usage', tab: 'claude', heading: '^(Quota used|已用額度)' },
+  { view: 'usage', tab: 'claude', heading: usageHeading },
   { view: 'forecast', tab: 'claude', heading: '^Claude$' },
   { view: 'settings', tab: 'claude', heading: '^Claude$' },
 ];
@@ -38,7 +41,8 @@ const SCENE = 'readme';
 
 if (process.platform !== 'darwin')
   throw new Error('the pictures need macOS: its fonts and sandbox-exec');
-const missing = ['go', 'claude', 'codex', 'tmux', 'python3'].filter((name) => !Bun.which(name));
+const tools = panelOnly ? ['go'] : ['go', 'claude', 'codex', 'tmux', 'python3'];
+const missing = tools.filter((name) => !Bun.which(name));
 if (missing.length) throw new Error(`not installed: ${missing.join(', ')}`);
 
 const tmp = realpathSync(mkdtempSync(`${tmpdir()}/readme-`));
@@ -179,32 +183,35 @@ async function standIn() {
 
 async function cards(chrome: Page) {
   const { url, boot } = await standIn();
+  const projects = { view: 'projects', tab: 'claude', heading: usageHeading };
   for (const lang of LANGS)
     for (const theme of THEMES)
-      for (const card of CARDS) {
-        await chrome.window(540, 1700, 2, theme);
+      for (const card of panelOnly && theme === 'light' ? [...CARDS, projects] : CARDS) {
+        const guide = card === projects;
+        await chrome.window(guide ? 1100 : 540, 1700, 2, theme);
         await chrome.open(url);
         await chrome.run(
-          (view, tab, language, theme, expected) => {
+          (view, tab, language, theme, expected, kind) => {
             if (location.href !== expected) throw new Error('Unexpected stand-in page');
             localStorage.clear();
-            localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view, tab }));
+            localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view, tab, window: kind }));
             localStorage.setItem('cli-proxy-language', JSON.stringify({ state: { language } }));
             localStorage.setItem('cli-proxy-theme', JSON.stringify({ state: { theme } }));
             sessionStorage.setItem('quota-pilot.managementKey', 'lab');
           },
-          card.view,
+          guide ? 'usage' : card.view,
           card.tab,
           lang,
           theme,
-          url
+          url,
+          guide ? '7d_fable' : '7d'
         );
         await chrome.open(url);
         const what = `${lang} ${card.view} ${theme}`;
         const { box, under } = await settled(chrome, what, card.heading);
         for (const side of ['x', 'y', 'width', 'height'] as const)
           box[side] = Math.round(box[side] * 2) / 2;
-        const source = await chrome.run(async (expected, server) => {
+        const source = await chrome.run(async (expected, server, guide) => {
           if (location.href !== expected) throw new Error('Unexpected stand-in page');
           const response = await fetch('/v0/management/quota-pilot/snapshot?ledger=1', {
             cache: 'no-store',
@@ -214,11 +221,21 @@ async function cards(chrome: Page) {
             throw new Error('Unexpected stand-in server');
           const snapshot = await response.json();
           if (location.href !== expected) throw new Error('Unexpected stand-in page');
+          const selected = document.querySelectorAll('button[aria-pressed="true"]');
+          if (guide && ![...selected].some((button) => button.textContent?.includes('Fable')))
+            throw new Error('Expected the Weekly Fable view');
           return { snapshot, words: document.body.innerText };
-        }, url, boot);
+        }, url, boot, guide);
         readmeScene(source.snapshot, boot);
         clean(what, source.words);
+        readmeLabels(source.words, card.view === 'ledger' || card.view === 'settings');
         const image = await chrome.picture(box);
+        if (guide) {
+          const dir = lang === 'en' ? '' : 'zh-TW/';
+          await Bun.write(`${tmp}/done/${dir}projects.png`, image);
+          console.log(`${lang} projects`);
+          continue;
+        }
         // One CSS px is one pixel of the picture here: Chrome sets an image on whole CSS px, and would
         // stretch a card that ends on half of one.
         const high = Math.ceil(box.height) + 40;
@@ -245,7 +262,7 @@ function find(heading: string) {
       while (under && /^rgba\(.*, 0\)$/.test(getComputedStyle(under).backgroundColor))
         under = under.parentElement;
       const rows = card.querySelectorAll('[role="table"] [role="row"][data-layout="quota"]');
-      const bottom = rows[4]?.getBoundingClientRect().bottom;
+      const bottom = innerWidth === 540 ? rows[4]?.getBoundingClientRect().bottom : undefined;
       return {
         box: { x, y, width, height: bottom ? bottom - y : height },
         under: under ? getComputedStyle(under).backgroundColor : '',
@@ -284,7 +301,8 @@ img{position:absolute;left:${(1080 - width) / 2}px;top:${top}px}</style>
 
 async function stop() {
   for (const child of running) child.kill();
-  for (const lang of LANGS) for (const theme of THEMES) stopCodex(codexFolder(lang, theme));
+  if (!panelOnly)
+    for (const lang of LANGS) for (const theme of THEMES) stopCodex(codexFolder(lang, theme));
   await Promise.all(chromes.map((chrome) => chrome.close()));
   rmSync(tmp, { recursive: true, force: true });
 }
@@ -293,15 +311,20 @@ let failed = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const)
   process.on(signal, () => stop().then(() => process.exit(1)));
 try {
-  for (const name of ['terminals', 'cards'])
-    chromes.push(await openChrome(`${tmp}/chrome-${name}`));
-  await Promise.all([terminals(chromes[0]), cards(chromes[1])]);
-  for (const file of readdirSync(`${tmp}/done`, { recursive: true, encoding: 'utf8' }))
-    if (file.endsWith('.png')) {
-      mkdirSync(dirname(`${TO}/${file}`), { recursive: true });
-      cpSync(`${tmp}/done/${file}`, `${TO}/${file}`);
-    }
-  console.log(`28 pictures in ${TO}. Look at each one before you commit it.`);
+  chromes.push(await openChrome(`${tmp}/chrome-cards`));
+  if (panelOnly) await cards(chromes[0]);
+  else {
+    chromes.push(await openChrome(`${tmp}/chrome-terminals`));
+    await Promise.all([cards(chromes[0]), terminals(chromes[1])]);
+  }
+  const files = readdirSync(`${tmp}/done`, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('.png'));
+  if (files.length !== (panelOnly ? 18 : 28)) throw new Error('Incomplete picture set');
+  for (const file of files) {
+    mkdirSync(dirname(`${TO}/${file}`), { recursive: true });
+    cpSync(`${tmp}/done/${file}`, `${TO}/${file}`);
+  }
+  console.log(`${files.length} pictures in ${TO}. Look at each one before you commit it.`);
 } catch (error) {
   console.error(`No picture was written. ${error instanceof Error ? error.message : error}`);
   failed = true;

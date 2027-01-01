@@ -26,14 +26,15 @@ python3 scripts/test_connect_claude_code.py
 - `python3 scripts/build-client.py <版本>` 會把終端機指令的封存檔建置到 `dist/`。
 - `git config core.hooksPath scripts/git-hooks` 會開啟 commit 前的憑證檢查（需要 PyYAML；讀 Codex 的設定需要 Python 3.11 以上）。
 
-**README 圖片與預覽。**先在 `ui/` 執行 `bun install`，再用這兩個指令，兩個都需要 Chrome：
+**README 圖片與預覽。**這些指令需要 Chrome 和 `ui/` 的相依套件。
 
 ```sh
 bun scripts/dev/readme-pictures.ts   # 重拍兩份 README 的全部 28 張 PNG，存到 docs/images/
+bun scripts/dev/readme-pictures.ts --panel-only  # 只重拍 16 張面板圖和兩張使用指南的圖片
 bun scripts/dev/readme-preview.ts    # 照 GitHub 的樣子畫出兩份 README，存到暫存資料夾
 ```
 
-- 圖片用虛構資料拍攝，需要 macOS、Go、Claude Code、Codex、tmux 和 Python 3。只要有一張失敗，或出現真實 email、憑證檔名、這台電腦的名稱，就一張都不寫入（`bun test scripts/dev` 會測試這項檢查）。commit 前請逐張看過。
+- 面板圖片使用離線模擬的資料，需要 macOS 和 Go。終端機圖片還需要 Claude Code、Codex、tmux 和 Python 3。只要有一張失敗，或出現真實 email、憑證檔名、這台電腦的名稱，就一張都不寫入（`bun test scripts/dev` 會測試這項檢查）。commit 前請逐張看過。
 - 預覽有淺色和深色，寬度 1280 和 390 px，不會把內容送到任何地方。少了圖片、有 GitHub 會移除的標記，或頁面比視窗寬，指令就會失敗。
 
 **發布。**打上 `v<版本>` tag 會發布商店安裝用的 release，版本必須和 `mod/.claude-plugin/plugin.json` 一致。release 說明是 tag 的訊息（`git tag -a v<版本> --cleanup=whitespace -F <說明檔>`，少了這個選項，git 會刪掉 `#` 開頭的行），一般 tag 則用那個 commit 的訊息。
