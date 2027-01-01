@@ -619,6 +619,9 @@ describe('the pick in words', () => {
     expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
       'Resting until 00:20'
     );
+    const cooling = { ...row, reasonCode: 'cooling', params: {}, backAtMs: NOW_MS + 252_000 };
+    expect(rankText(i18n.t, cooling, NOW_MS, 'en')).toBe('Proxy cooldown · back 00:05');
+    expect(words('cooling_other_model', {})).toBe('Proxy cooldown');
     const parts = (reasonCode: string, params: Record<string, string>) =>
       rankParts(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
     expect(parts('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' })).toEqual([

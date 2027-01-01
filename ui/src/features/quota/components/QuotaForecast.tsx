@@ -18,7 +18,7 @@ import {
   windowStop,
   type LedgerGroup,
 } from '../ledgerModel';
-import type { Policy } from '../accountChoice';
+import { canReturn, type Policy } from '../accountChoice';
 import { hasHistory } from '../usageLens';
 import { EmptyReport, ReadProblem } from './QuotaReadState';
 import { projectedTimeline } from '../pages/outlook';
@@ -360,7 +360,7 @@ function ProviderForecast({
     ? group.rows.filter((row) => active.some((a) => a.id === row.key))
     : [];
   const sharedOnly = accountRows(eligible).filter((row) =>
-    inUse(row) && row.canReturn && row.absent.includes(view.kind) &&
+    inUse(row) && canReturn(row.access) && row.absent.includes(view.kind) &&
     measured.some((a) => a.id === row.key)
   );
   const pool = group && (run?.projection || model)

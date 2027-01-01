@@ -77,7 +77,7 @@ export interface LedgerRow {
   serving: boolean;
   next: boolean;
   unavailable: boolean;
-  canReturn: boolean;
+  access: ReturnType<typeof accessOf>;
   /** The account-wide limit whose reset ends the block, if known. */
   returnsOn?: string;
   /** How the choice of accounts sees it, and when that ends by itself. */
@@ -92,8 +92,6 @@ export interface LedgerRow {
   sameAs: string;
   /** That credential as the ledger names it, though a search may hide its row; null for none. */
   twin: { fileName: string; email: string; label: string } | null;
-  /** While it rests: when it is tried again and after how many failures; null otherwise. */
-  resting: { untilMs: number; moments: number } | null;
   /** Why its last quota read failed, with the HTTP status (0 for none); null once one worked. */
   readFailure: { why: string; status: number } | null;
 }
@@ -284,7 +282,7 @@ export const poolOf = (
     const limit = sharedWeek && row.absent.includes(kind) ? '7d' : kind;
     const window = row.windows.find((w) => w.kind === limit);
     if (!window && row.absent.includes(kind)) continue;
-    if (inUse(row) && !row.canReturn) {
+    if (inUse(row) && !canReturn(row.access)) {
       excluded.push(row);
       continue;
     }
@@ -439,7 +437,7 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
-          canReturn: canReturn(accessOf(cred)),
+          access: accessOf(cred, nowMs),
           returnsOn: returnsOn(cred),
           use: cred.use,
           useUntilMs: cred.useUntilMs,
@@ -466,7 +464,6 @@ export function buildLedger(
                 label: twinLabel(cred.sameAs),
               }
             : null,
-          resting: cred.rest && cred.rest.untilMs > nowMs ? cred.rest : null,
           readFailure: cred.readFailure ? { why: cred.readFailure, status: cred.readStatus } : null,
         }));
       if (policy && (provider === 'claude' || provider === 'codex')) {

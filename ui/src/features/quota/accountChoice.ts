@@ -101,12 +101,13 @@ const ofAccount = (window: QuotaPilotWindow, provider: Provider) =>
   window.kind === '7d' ||
   (provider === 'codex' && !window.kind.startsWith('7d_') && !window.kind.includes('@'));
 
-export function accessOf(cred: QuotaPilotCredential): AccountFacts['cannot'] {
+export function accessOf(cred: QuotaPilotCredential, now = 0): AccountFacts['cannot'] {
   if (cred.reason === 'disabled') return { why: 'disabled', until: null };
   if (cred.readFailure === 'refused' && cred.readStatus === 401)
     return { why: 'login', until: null };
-  if (cred.reason === COOLING) return { why: 'cooling', until: cred.heldUntilMs };
-  if (!cred.rest) return null;
+  if (cred.reason === COOLING && (cred.heldUntilMs === null || cred.heldUntilMs > now))
+    return { why: 'cooling', until: cred.heldUntilMs };
+  if (!cred.rest || cred.rest.untilMs <= now) return null;
   return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
 }
 

@@ -43,6 +43,14 @@ export function retryWhen(at: number, now: number, locale?: string) {
     : formatDayTime(minute, locale);
 }
 
+export function coolingParts(t: TFunction, until: number | null, now: number, locale?: string) {
+  const parts = [t('quota_ledger.reason_cooling')];
+  if (until !== null && until > now) {
+    parts.push(t('quota_ledger.pick_rank_back', { when: retryWhen(until, now, locale), about: '' }));
+  }
+  return parts;
+}
+
 /** What the choice of accounts says of one, '' while it is simply in use. */
 export function choiceText(
   t: TFunction,
@@ -207,11 +215,10 @@ export function rankParts(
       ];
     }
     case 'cooling':
-      return [t('quota_ledger.reason_cooling')];
+    case 'cooling_other_model':
+      return coolingParts(t, back, now, locale);
     case 'disabled':
       return [t('quota_ledger.reason_disabled')];
-    case 'cooling_other_model':
-      return [t('quota_ledger.reason_cooling')];
     case 'not_offered':
       return [t('quota_ledger.pick_rank_not_offered')];
     case 'not_in_use':

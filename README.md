@@ -99,8 +99,9 @@ quota check returns 401 for one sign-in, Ledger still counts the account once th
 another working sign-in. Signed-out
 accounts and accounts paused indefinitely keep their readings but are listed below the total
 as excluded. The total also excludes model quota that expires before you can use it.
-When a limit runs out, **Back** marks the reset
-that lets the account serve again. Press its status or name to open its choices. In **Settings**,
+During a proxy cooldown, Ledger shows the retry time when known. When a limit runs out,
+**Back** marks the reset that lets the account serve again. Press its status or name to open
+its choices. In **Settings**,
 choose a model below the account order to see which account a new session would get and why.
 
 By default a new session or review goes to the ready account whose weekly quota resets first, and

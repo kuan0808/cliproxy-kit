@@ -735,6 +735,19 @@ describe('the choice of accounts', () => {
   const on = { use: 'on' };
   const FRIDAY = '2026-10-09T08:00:00Z';
 
+  test('a proxy cooldown replaces Available until the hold ends', () => {
+    const cooling = { tier: 2, unavailable: false, reason: 'cooling down on some model' };
+    const timed = chosen(on, on, undefined, { ...cooling, held_until: '2026-10-04T00:04:12Z' });
+    const html = page(timed);
+    expect(routing(html)[1]).toBe('Proxy cooldown · back 00:05');
+    expect(poolRow(html)).toContain('63% / 200%');
+    expect(routing(page(timed, { now: NOW_MS + 5 * 60_000 }))[1]).toBe('Available');
+
+    const indefinite = page(chosen(on, on, undefined, cooling));
+    expect(routing(indefinite)[1]).toBe('Proxy cooldown');
+    expect(poolRow(indefinite)).toContain('Not counted: b•••');
+  });
+
   test('says it before the reason, with the time when it has one', () => {
     const says = (use: Use) => routing(page(chosen(use, on, [1, 2])))[0];
     expect(says({ use: 'off' })).toBe('Not used for now weekly quota used up');

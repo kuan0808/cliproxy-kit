@@ -439,7 +439,7 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		p.Unknown, p.UnknownAccounts = why, named
 		if why == "" {
 			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, show, drawn, flat, now, h)
-			if len(plans) > 1 && p.Unknown != unknownChanged {
+			if p.Unknown == "" && len(plans) > 1 {
 				p.Unknown = unknownPlans
 			}
 		}

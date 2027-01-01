@@ -544,6 +544,30 @@ func TestMixedPlansStillReportChangesWithinThePace(t *testing.T) {
 	unknownOf(t, paceOf(v, "3h"), "plans_differ")
 }
 
+func TestMixedPlansKeepFlatWeeklyAndModelPaces(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	state.SetPlan(a, "claude", "max")
+	state.SetPlan(b, "claude", "pro")
+	read := func(id string, hours float64) core.LogEntry {
+		e := weekRead(id, "claude", now, hours, 0.4)
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.3, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{
+		read(a, -2), read(b, -2),
+		{T: now.Add(-30 * time.Minute).UnixMilli(), Account: a, Provider: "claude", Session: "s",
+			Model: "claude-fable-5-2", Input: 2000, Output: 800},
+		read(a, -0.25), read(b, -0.25),
+	})
+	doc := buildTimeline(now.UnixMilli(), "7d")
+	for _, kind := range []string{"7d", "7d_fable"} {
+		unknownOf(t, paceOf(viewOf(t, doc, kind), "1h"), "flat")
+	}
+}
+
 // a's plan changed six hours ago and its week fell with it: a pace reaching back past the change
 // adds rises of two limits and has no forecast; the last three hours, all on the new limit, do.
 func TestALimitChangeWithinAPaceLeavesThatPaceOut(t *testing.T) {

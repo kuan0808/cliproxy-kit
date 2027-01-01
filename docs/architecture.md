@@ -1015,18 +1015,17 @@ asks no provider.
   model counts them. A reset at or before 1970, such as a year-one time an old line names, is no
   reset.
 - **No forecast without comparable readings.** A pace forecasts only what its readings measure.
-  Otherwise it has no points ahead and no outage, and `unknown` says why, in this order:
-  `other_window` when, in the week's view, an account the proxy holds has no week but is measured
-  on another window (the provider says it has no week, or it reads an account-wide limit of another
-  duration, such as Codex's 30 days); `unread` when an account the proxy holds and the view counts
-  has no reading of the window; `no_reading` when no account the proxy holds has one;
-  `plans_differ` when the accounts forecast are on different plans, whose percents are of unlike
-  sizes; `limit_changed` when a plan changed or the line has a `limit` mark
-  within the pace on an account forecast; and `flat` when no reading rose within the pace
-  while an account forecast served requests that draw on the window and a later reading within the
-  pace could show. A request Claude bills to extra usage (fast mode) draws on none, and the forecast
-  never reads extra usage. The first four hold for every pace of the view, the last two for the
-  paces they fall in. With nothing used and no request in it, a pace lasts as before.
+  Otherwise it has no points ahead and no outage, and `unknown` says why. Three reasons apply to
+  every pace of the view. The weekly view reports `other_window` when an account the proxy holds
+  has no week but is measured on another window, such as Codex's 30 days. Next comes `unread` when
+  a counted account has no reading of the window, or `no_reading` when no account held has one.
+  For each remaining pace, `limit_changed` takes priority when a plan changed or a reset in place
+  left more than 5 points used (`limit`) within the pace on an account forecast. Next comes `flat`
+  when an account served a request against the window and a later reading was taken within the
+  pace, yet no reading rose. A request Claude bills to extra usage (fast mode) draws on none, and the
+  forecast never reads extra usage. Only a pace with no other reason reports `plans_differ`
+  when the accounts forecast are on different plans, whose percentages represent different amounts.
+  With nothing used and no request in it, a same-plan pace lasts as before.
   `unknown_accounts` names the accounts each reason concerns.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
   point, so every rise and reset a chart can show stays; figures keep four places.
@@ -2183,7 +2182,8 @@ Absent limits leave the denominator. Unread accounts count toward coverage only.
 Accounts that are signed out, disabled or paused indefinitely keep their own readings.
 They contribute no balance, capacity, usage, segment or reset to the current provider totals
 in Ledger, Usage and Forecast. Ledger names excluded accounts below the total. A timed pause
-keeps the account in the pool. Historical usage still includes its original contributors.
+keeps the account in the pool. Ledger shows a proxy cooldown with its retry time when known.
+Historical usage still includes its original contributors.
 The Ledger adds the remaining percentages and Usage adds the spent percentages across plans.
 When a positive model balance resets at or before the end of a known block, it contributes zero
 points to the total left. Its actual reading still determines usage. The two numbers no longer

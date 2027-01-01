@@ -54,6 +54,7 @@ import {
 import type { QuotaPilotExtraUsage, QuotaPilotObserved, QuotaPilotSnapshot } from '@/types';
 import {
   choiceText,
+  coolingParts,
   rankParts,
   rankTone,
   retryWhen,
@@ -786,17 +787,19 @@ function LedgerRowItem({
     ? (row.windows[0]?.observedAtMs ?? null)
     : null;
   const commonTime = row.windows.length > 1 ? readAt : null;
+  const { access } = row;
   const blocked = row.unavailable;
   const state = choiceText(t, { use: row.use, untilMs: row.useUntilMs }, now, locale);
   const stateId = useId();
   const priority = row.next && !soleAccount && !pickOutcome;
-  const available = !pickOutcome && inUse(row) && !blocked && !row.resting && !row.readFailure &&
+  const available = !pickOutcome && inUse(row) && !blocked && !access && !row.readFailure &&
     row.windows.some((w) => !w.kind.startsWith('7d_') && !w.kind.includes('@')) &&
     row.windows.every((w) => w.kind.startsWith('7d_') || w.kind.includes('@') ||
       (!w.stale && w.remaining > 0 && (w.resetAtMs === null || w.resetAtMs > now)));
   const unread = !groupKinds.size && !row.credits && !row.readFailure && !row.sameAs &&
     row.reason === 'quota unknown';
-  const hasState = state || blocked || row.resting || available;
+  const hasState =
+    state || blocked || access?.why === 'cooling' || access?.why === 'rest' || available;
   const manage = (content: ReactNode) => (
     <button
       type="button"
@@ -838,13 +841,17 @@ function LedgerRowItem({
               </span>
             ))}
         </>
+      ) : access?.why === 'cooling' ? (
+        <span className={styles.blocked}>
+          {coolingParts(t, access.until, now, locale).join(' · ')}
+        </span>
       ) : blocked ? (
         <span className={styles.blocked}>{reason}</span>
-      ) : row.resting ? (
+      ) : access?.why === 'rest' && access.until !== null ? (
         <span className={styles.resting}>
           {t('quota_ledger.resting', {
-            count: row.resting.moments,
-            when: retryWhen(row.resting.untilMs, now, locale),
+            count: access.failures,
+            when: retryWhen(access.until, now, locale),
           })}
         </span>
       ) : available ? (
