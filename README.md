@@ -94,7 +94,9 @@ terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
   <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger shows the available Claude account, its remaining limits and when blocked accounts return">
 </picture>
 
-**Ledger** shows the active session count, available accounts and remaining quota. Signed-out
+**Ledger** shows the active session count, available accounts and remaining quota. If a
+quota check returns 401 for one sign-in, Ledger still counts the account once through
+another working sign-in. Signed-out
 accounts and accounts paused indefinitely keep their readings but are listed below the total
 as excluded. The total also excludes model quota that expires before you can use it.
 When a limit runs out, **Back** marks the reset

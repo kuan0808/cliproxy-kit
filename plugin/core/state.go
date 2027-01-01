@@ -767,8 +767,7 @@ func (s *State) setIdentityLocked(authID, account, codexUser string, valid bool)
 }
 
 // Canonical maps each credential that logs in to the same provider account as another to the one
-// the report counts that account under: the credential the host holds, enabled before disabled,
-// else the one read last. A credential with no other for its account is left out.
+// the report counts that account under. A credential with no other for its account is left out.
 func (s *State) Canonical() map[string]string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -776,6 +775,9 @@ func (s *State) Canonical() map[string]string {
 }
 
 func (s *State) canonicalLocked() map[string]string {
+	refused := func(c *Cred) bool {
+		return c != nil && c.readFailure == "refused" && c.readStatus == http.StatusUnauthorized
+	}
 	byAccount := map[string][]string{}
 	for id, ident := range s.identities {
 		byAccount[ident.Account] = append(byAccount[ident.Account], id)
@@ -787,11 +789,15 @@ func (s *State) canonicalLocked() map[string]string {
 		}
 		sort.Slice(ids, func(i, j int) bool {
 			a, b := ids[i], ids[j]
-			if ha, hb := s.creds[a] != nil, s.creds[b] != nil; ha != hb {
+			ca, cb := s.creds[a], s.creds[b]
+			if ha, hb := ca != nil, cb != nil; ha != hb {
 				return ha
 			}
-			if ea, eb := s.creds[a] != nil && !s.creds[a].Disabled, s.creds[b] != nil && !s.creds[b].Disabled; ea != eb {
+			if ea, eb := ca != nil && !ca.Disabled, cb != nil && !cb.Disabled; ea != eb {
 				return ea
+			}
+			if ra, rb := refused(ca), refused(cb); ra != rb {
+				return !ra
 			}
 			if sa, sb := s.identities[a].Seen, s.identities[b].Seen; !sa.Equal(sb) {
 				return sa.After(sb)

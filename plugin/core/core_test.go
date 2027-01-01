@@ -1817,6 +1817,63 @@ func TestCredentialsOfOneAccountCountAsOne(t *testing.T) {
 	}
 }
 
+func TestReportCountsWorkingSignInRegardlessOfLastSeen(t *testing.T) {
+	s, c := newTestState()
+	old := CredInfo{ID: "codex-old", Index: "1", Provider: "codex"}
+	working := CredInfo{ID: "codex-working", Index: "2", Provider: "codex"}
+	s.UpdateInventory([]CredInfo{old, working})
+	seen := func(info CredInfo) {
+		c.add(time.Minute)
+		s.SetLoginIdentity(info, "codex:workspace", "user", true)
+	}
+	seen(old)
+	s.NoteReadAt(old.ID, "refused", http.StatusUnauthorized, c.t)
+	seen(working)
+	codexWeek(s, c, working.ID, 25)
+	check := func() {
+		t.Helper()
+		snap, same := s.BuildWithCanonical()
+		if len(same) != 1 || same[old.ID] != working.ID {
+			t.Fatalf("report counts under %v, want %s under %s", same, old.ID, working.ID)
+		}
+		rows := snap.Providers["codex"].Credentials
+		if len(rows) != 2 {
+			t.Fatalf("got %d sign-ins, want both", len(rows))
+		}
+		for _, row := range rows {
+			if row.ID == old.ID {
+				if row.SameAs != working.ID || row.ReadStatus != http.StatusUnauthorized {
+					t.Fatalf("refused sign-in: %+v", row)
+				}
+			} else if row.ID != working.ID || row.SameAs != "" || len(row.Windows) != 1 ||
+				row.Windows[0].Kind != KindWeekly || row.Windows[0].Remaining != 0.75 {
+				t.Fatalf("working sign-in: %+v", row)
+			}
+		}
+	}
+	check()
+	seen(old)
+	check()
+	codexWeek(s, c, old.ID, 25)
+	if got := s.Canonical(); got[working.ID] != old.ID {
+		t.Fatalf("after a successful read the latest sign-in should count: %v", got)
+	}
+	s.NoteReadAt(old.ID, "refused", http.StatusForbidden, c.t)
+	if got := s.Canonical(); got[working.ID] != old.ID {
+		t.Fatalf("a 403 does not establish a lost sign-in: %v", got)
+	}
+	s.NoteReadAt(old.ID, "refused", http.StatusUnauthorized, c.t)
+	working.Disabled = true
+	s.UpdateInventory([]CredInfo{old, working})
+	if got := s.Canonical(); got[working.ID] != old.ID {
+		t.Fatalf("disabled sign-in took priority: %v", got)
+	}
+	s.UpdateInventory([]CredInfo{old})
+	if got := s.Canonical(); got[working.ID] != old.ID {
+		t.Fatalf("removed sign-in took priority: %v", got)
+	}
+}
+
 // Accounts are named apart: as many leading characters as it takes, up to four, then a number.
 func TestAccountsAreNamedApart(t *testing.T) {
 	got := UniqueLabels(map[string]string{"a": "kelly@x.com", "b": "kyle@x.com", "c": "dana@x.com", "d": "sam@x.com", "e": "sam@y.com"})

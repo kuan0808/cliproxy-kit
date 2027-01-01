@@ -895,7 +895,10 @@ The report keeps identities for 100 days so a new login can count with an old on
 groups Claude sign-ins by `account_uuid` within `organization_uuid`, keeping personal and
 Team seats apart. Both fields are required. It groups Codex sign-ins by workspace
 (`account_id`). While the proxy holds multiple sign-ins, the snapshot names the representative
-in `same_as`. The Ledger, band and schema 1 pool count the group once. The
+in `same_as`. Reports prefer a sign-in the proxy holds, then one that is enabled.
+Among otherwise equal sign-ins, a quota read refused with HTTP 401 puts that sign-in
+behind the others. The most recently seen identity breaks ties. The Ledger, band and
+schema 1 pool count the group once. The
 [serving view](#serving-accounts) and [quota reads](#reading-quota) distinguish Codex workspace
 members. When two masked labels would read alike, the report adds letters, then a number.
 
