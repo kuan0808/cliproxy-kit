@@ -422,6 +422,10 @@
     }
 
     &[aria-expanded='true']::after { color: var(--text-primary); }
+
+    // Nothing to explain yet: the mark leaves, its place stays.
+    &:disabled { cursor: default; }
+    &:disabled::after { visibility: hidden; }
   }
 
   details[data-note] > summary {

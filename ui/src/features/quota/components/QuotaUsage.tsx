@@ -275,9 +275,12 @@ export function QuotaUsageView({
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The last report supplies the picker only, never figures for a new filter.
-  const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
+  const drawn = state.status === 'ready' && usage
+    ? usage.kind || (usage.range === '5h' ? '5h' : '7d')
+    : lens;
   const views = onView && crossable && (tab === 'all' || crossing);
-  const standalone =
+  // What a period needs in place of rows: why it failed, or that it holds nothing.
+  const empty =
     state.status === 'unavailable' ||
     (state.status === 'ready' &&
       !state.usage.projects.length &&
@@ -285,6 +288,20 @@ export function QuotaUsageView({
       (!state.usage.providers.length ||
         (!state.usage.known && !observed && waitingForReading(snapshot, tab))));
   const failure = state.status === 'loading' ? null : state.failure;
+  // The line above the card keeps its place while a period loads or fails, without the old figures.
+  const place = state.status !== 'ready' ? ({ visibility: 'hidden' } as const) : undefined;
+  const asked = crossing || lens !== '5h' ? period : 'now';
+  const message = empty &&
+    (failure ? (
+      <ReadProblem failure={failure} title={t(`quota_usage.failed_${asked}`)} />
+    ) : (
+      <EmptyReport
+        snapshot={snapshot}
+        saving={saving}
+        tab={tab}
+        title={t('quota_usage.empty_scope')}
+      />
+    ));
   const periods = (crossing || lens !== '5h') && (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
       {USAGE_PERIODS.filter((p) => !activityOnly || p !== 'now').map((p) => (
@@ -389,8 +406,8 @@ export function QuotaUsageView({
           })}
         </div>
       )}
-      {usage?.mode === 'all' && !loading && crossing && (
-        <span className={styles.muted}>
+      {usage?.mode === 'all' && crossing && (
+        <span className={styles.muted} style={place}>
           {t('quota_usage.activity', {
             from: formatCalendarDay(usage.fromMs, locale),
             to: formatCalendarDay(usage.toMs, locale),
@@ -399,8 +416,8 @@ export function QuotaUsageView({
       )}
       {usage ? (
         <div className={styles.report} aria-busy={loading || undefined}>
-          {!standalone && failure && <ReadProblem failure={failure} retained />}
-          {!standalone && activityOnly && !loading && <div className={styles.observedSummary}>
+          {!empty && failure && <ReadProblem failure={failure} retained />}
+          {(!empty || state.status === 'unavailable') && activityOnly && <div className={styles.observedSummary} style={place}>
             {activityOnly && !observed && <strong>{t('quota_usage.no_history')}</strong>}
             <span>
               {t('quota_usage.activity', {
@@ -421,7 +438,7 @@ export function QuotaUsageView({
           <UsageTable
             loading={loading}
             controls={periods}
-            standalone={standalone}
+            message={message}
             crossing={crossing ? { period, tab, resolvedTheme } : undefined}
             explanation={(!activityOnly || usage.composition.requests > 0) && (
               <div className={styles.method}>
@@ -463,7 +480,7 @@ export function QuotaUsageView({
             chartTitle={
               activityOnly
                 ? undefined
-                : usage.mode === 'all'
+                : (state.status === 'ready' ? usage.mode === 'all' : scope === ALL_SCOPE)
                   ? t('quota_usage.chart_all')
                   : t('quota_usage.chart_title', { window: kindLabel(t, drawn, locale) })
             }
@@ -476,20 +493,9 @@ export function QuotaUsageView({
             onClearSearch={onClearSearch}
             tokensOnly={activityOnly}
           />
-          {standalone &&
-            (failure ? (
-              <ReadProblem failure={failure} />
-            ) : (
-              <EmptyReport
-                snapshot={snapshot}
-                saving={saving}
-                tab={tab}
-                title={t('quota_usage.empty_scope')}
-              />
-            ))}
         </div>
       ) : state.status === 'unavailable' ? (
-        <ReadProblem failure={state.failure} />
+        message
       ) : (
         loading && (
           <div className={styles.skeleton} aria-busy={report ? true : undefined}>

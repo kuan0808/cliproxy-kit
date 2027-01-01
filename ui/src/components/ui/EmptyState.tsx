@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react';
-import { IconInbox } from './icons';
+import type { ComponentType, ReactNode } from 'react';
+import { IconInbox, type IconProps } from './icons';
 
 interface EmptyStateProps {
+  icon?: ComponentType<IconProps>;
   title: string;
   description?: string;
   action?: ReactNode;
 }
 
-export function EmptyState({ title, description, action }: EmptyStateProps) {
+export function EmptyState({ icon: Icon = IconInbox, title, description, action }: EmptyStateProps) {
   return (
     <div className="empty-state">
       <div className="empty-content">
         <div className="empty-icon" aria-hidden="true">
-          <IconInbox size={20} />
+          <Icon size={20} />
         </div>
         <div>
           <div className="empty-title">{title}</div>

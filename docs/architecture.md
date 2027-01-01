@@ -2289,6 +2289,8 @@ logging and usage without a matching request from the same report. Sessions, tem
 subtotals and undated usage already belong to these amounts. The largest of the project shares,
 the folder subtotal and the other top-level rows sets the bar scale. Historical ranges and
 searches keep their own coverage.
+While a period loads, and after it failed, the card keeps its heading and the period buttons their
+place. The failure names the period, or the current window, and offers Retry.
 The first project opens by default. Only projects with named chart segments use distinct
 colours in the table. The account buttons, card segments and Forecast detail rows follow the
 Ledger order, with historical accounts after those still listed. The quota table prints a shared source once beside its

@@ -746,6 +746,11 @@ button.lensCard {
   gap: 8px;
 }
 
+// Why a period shows no rows, in their place.
+.tableMessage {
+  padding-bottom: 10px;
+}
+
 .tableTitle {
   margin: 0;
   font-size: 15px;

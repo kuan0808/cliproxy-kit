@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { IconAlert } from '@/components/ui/icons';
 import { leaveFor } from '@/host';
 import type { ReadFailure } from '@/services/api';
 import type { QuotaPilotSnapshot } from '@/types';
@@ -57,10 +58,13 @@ export function EmptyReport({
 
 export function ReadProblem({
   failure,
+  title,
   retained = false,
   onRetry = bumpUsageVersion,
 }: {
   failure: ReadFailure;
+  /** What could not be read, where the page around it does not say so. */
+  title?: string;
   retained?: boolean;
   onRetry?: () => void;
 }) {
@@ -77,6 +81,11 @@ export function ReadProblem({
       {retry}
     </div>
   ) : (
-    <EmptyState title={why} action={retry} />
+    <EmptyState
+      icon={IconAlert}
+      title={title ?? why}
+      description={title && why}
+      action={retry}
+    />
   );
 }

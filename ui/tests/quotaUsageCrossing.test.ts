@@ -245,6 +245,67 @@ describe('sessions across providers', () => {
     expect(crossings(usage, 'all', 'matcher')).toHaveLength(0);
   });
 
+  test('the line above the card keeps its place while a period loads or fails', () => {
+    const line = (host: Element) =>
+      [...host.querySelectorAll<HTMLElement>('.usage > .muted')].map((el) => el.style.visibility);
+    expect(line(render())).toEqual(['']);
+    expect(line(render({ state: { status: 'loading', latest: usage } }))).toEqual(['hidden']);
+    const failure = { kind: 'unavailable' } as const;
+    const failed = render({
+      period: '30d', state: { status: 'unavailable', failure, latest: usage },
+    });
+    expect(line(failed)).toEqual(['hidden']);
+    expect(text(failed.querySelector('.tableBar'))).toBe(
+      'Sessions across providersCurrent window7 days30 days'
+    );
+    expect(text(failed.querySelector('.tableMessage'))).toBe(
+      'Usage for 30 days could not be loadedService unavailableRetry'
+    );
+  });
+
+  test('a failed period keeps its heading and buttons, and names what could not be loaded', () => {
+    const failure = { kind: 'unavailable' } as const;
+    let host: HTMLElement;
+    const show = (props: Partial<QuotaUsageViewProps>) => {
+      host = render({ view: 'providers', scope: 'provider:claude', ...props });
+    };
+    const buttons = '.tableBlock > .tableBar [aria-label="Time range"] button';
+    const card = {
+      kind: '7d', used: 10, capacity: 100, segments: [{ label: 'a•••', used: 10 }],
+    };
+    for (const [period, name] of [
+      ['now', 'the current window'],
+      ['7d', '7 days'],
+      ['30d', '30 days'],
+    ] as const) {
+      for (const state of [
+        { status: 'loading', latest: usage },
+        { status: 'unavailable', failure, latest: usage },
+      ] as const) {
+        show({ cards: [card], period, state });
+        expect(host!.querySelectorAll(buttons)).toHaveLength(3);
+        expect(text(host!.querySelector('.tableBar h3'))).toBe('Quota used · Weekly');
+        // The rest of the bar stays too, or the period buttons move: the note is only out of reach.
+        expect(host!.querySelector<HTMLButtonElement>('.tableBar [data-explain]')?.disabled).toBe(
+          true
+        );
+        expect(host!.querySelectorAll('.tableControls [role=group]')).toHaveLength(2);
+        expect(host!.querySelector('[role=table]')).toBeNull();
+      }
+      expect(host!.querySelector('.tableMessage')?.textContent).toBe(
+        `Usage for ${name} could not be loadedService unavailableRetry`
+      );
+      expect(host!.querySelector('.lensCard')?.textContent).toContain('10%');
+    }
+    // The 5-hour limit is always read over its running window.
+    show({ lens: '5h', period: '30d', state: { status: 'unavailable', failure, latest: usage } });
+    expect(host!.textContent).toContain('Usage for the current window could not be loaded');
+    // Nothing was ever read, so there is no heading and no period to keep.
+    show({ state: { status: 'unavailable', failure, latest: null } });
+    expect(host!.querySelector('.tableBar')).toBeNull();
+    expect(host!.textContent).toContain('Service unavailableRetry');
+  });
+
   test('a title holding no-break spaces and word joiners is found by the words as typed', () => {
     const named = structuredClone(usage);
     for (const project of named.projects)

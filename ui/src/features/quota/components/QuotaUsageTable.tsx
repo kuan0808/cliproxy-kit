@@ -112,7 +112,7 @@ export function UsageTable({
   chartTitle,
   explanation,
   controls,
-  standalone = false,
+  message,
   crossing,
   lead,
   search,
@@ -122,7 +122,8 @@ export function UsageTable({
   explanation?: ReactNode;
   /** Shown in the table's bar, before its own switch: the view's period. */
   controls?: ReactNode;
-  standalone?: boolean;
+  /** Shown in place of the rows: the period failed or holds nothing. The controls keep their place. */
+  message?: ReactNode;
   crossing?: { period: UsagePeriod; tab: string; resolvedTheme: ResolvedTheme };
   /** Shown between the bar and the rows: when the quota went, above where it went. */
   lead?: ReactNode;
@@ -140,7 +141,9 @@ export function UsageTable({
   // Without projects there is no column switch. Keep any quota-only rows reachable.
   const columns: Columns = noQuota ? 'tokens' : usage.projects.length ? picked : 'quota';
   const query = searchText(search);
-  const showProjects = !standalone && !crossing;
+  const showProjects = !message && !crossing;
+  // While a period loads or after it failed, the bar keeps its size: the note is only out of reach.
+  const noteReady = !loading && !message;
   // A project the search finds by name shows whole; one it finds by some sessions shows those, and
   // its figures are theirs.
   const projects = useMemo(() => {
@@ -162,38 +165,37 @@ export function UsageTable({
 
   const folders = projects.filter(temporary);
   const regular = projects.filter((project) => !temporary(project));
-  const list = crossing && !standalone && !loading ? crossings(usage, crossing.tab, search) : [];
-  if (standalone && (!controls || !usage.providers.length)) return null;
+  const list = crossing && !message && !loading ? crossings(usage, crossing.tab, search) : [];
+  // Without a provider there is no period to choose.
+  if (message && !usage.providers.length) return message;
   return (
-    <div
-      className={standalone ? undefined : styles.tableBlock}
-      data-observed-usage={tokensOnly || undefined}
-    >
-      <div className={standalone ? undefined : styles.tableBar}>
-        <h3 className={styles.tableTitle} hidden={standalone || (loading && !crossing)}>
-          {standalone ? null : crossing ? (
+    <div className={styles.tableBlock} data-observed-usage={tokensOnly || undefined}>
+      <div className={styles.tableBar}>
+        <h3 className={styles.tableTitle}>
+          {crossing ? (
             <>
               {t('quota_usage.crossing_title')}
               {list.length > 0 && <span>{t('quota_usage.sessions', { count: list.length })}</span>}
             </>
-          ) : loading ? null : explanation ? (
+          ) : explanation ? (
             <button
               type="button"
               data-explain=""
               aria-controls={noteId}
-              aria-expanded={explained}
+              aria-expanded={explained && noteReady}
+              disabled={!noteReady}
               onClick={() => setExplained(!explained)}
             >
               {chartTitle || t('quota_usage.table_title')}
             </button>
           ) : chartTitle || t('quota_usage.table_title')}
-          {!loading && query && regular.length > 0 && (
+          {showProjects && !loading && query && regular.length > 0 && (
             <span>{t('quota_usage.projects_count', { count: regular.length })}</span>
           )}
         </h3>
-        <div className={standalone ? styles.report : styles.tableControls}>
+        <div className={styles.tableControls}>
           {controls}
-          {showProjects && usage.projects.length > 0 && !noQuota && (
+          {!crossing && usage.projects.length > 0 && !noQuota && (
             <div
               className={styles.segmented}
               role="group"
@@ -222,7 +224,9 @@ export function UsageTable({
       )}
       {showProjects && !loading && lead}
 
-      {standalone ? null : crossing ? (
+      {message ? (
+        <div className={styles.tableMessage}>{message}</div>
+      ) : crossing ? (
         <UsageCrossing {...crossing} list={list} loading={loading} now={now} />
       ) : (
         <ProjectRows
