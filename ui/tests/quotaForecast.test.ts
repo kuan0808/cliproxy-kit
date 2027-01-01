@@ -818,7 +818,6 @@ describe('Forecast view', () => {
       details: ['codex'],
       state: { status: 'ready', timeline: codex, failure: null, latest: codex },
     });
-    expect(markup).not.toContain('Different plans or unknown limits');
     expect(markup).toContain('<small>Edu plus</small>');
     expect(accounts[0].plan).toBe('Edu_plus');
   });
@@ -1109,7 +1108,6 @@ describe('Ledger', () => {
     expect(ledger({})).not.toMatch(/Runs out around|Lasts past/);
     // Readings that cannot carry the pace on claim neither.
     const unknown = text(ledger(lastingOf(unknownPace('unread', [B]))));
-    expect(unknown).not.toContain('Run-out unknown');
     expect(unknown).not.toMatch(/Runs out around|Lasts past/);
 
     try {

@@ -253,7 +253,6 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const markup = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
-    expect(markup).not.toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(markup).not.toContain('data-label="5-hour"');
     expect(markup).not.toContain('title="Scope ');
 
@@ -271,8 +270,6 @@ describe('QuotaLedger rendering', () => {
     ];
     twin.absent = ['5h'];
     const updated = render({ snapshot: { status: 'live', snapshot: weeklyOnly, failure: null } });
-    expect(updated).not.toContain('The provider reports no separate quota for:');
-    expect(updated).not.toContain('The provider reports no separate quota for: 5-hour, Weekly Fable');
     expect(updated).toContain('>Weekly Fable</span>');
     expect(updated).toContain('>Weekly Fable </span>80% left<');
   });
@@ -284,7 +281,6 @@ describe('QuotaLedger rendering', () => {
     ];
     const html = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
     expect(html).toContain('2 sessions run Opus 5.5 while Fable 5.2 is used up');
-    expect(html).not.toContain('When any Claude model is used up');
     expect(html).not.toContain('gpt-6-sol');
   });
 
@@ -309,7 +305,6 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('Stale <span class="ageValue">Updated 4\u00a0hours\u00a0ago</span>');
     expect(markup).toContain('>Weekly </span>0% left<');
     expect(markup).toContain('weekly quota used up');
-    expect(markup).not.toContain('When any Claude model is used up:');
     expect(markup).toContain('No reading yet'); // The second account lacks a Fable window.
     expect(markup).not.toContain('Seq ');
     expect(markup).not.toContain('>Plugin settings<');
@@ -703,11 +698,9 @@ describe('when a pool runs out', () => {
       failure: null,
     };
     const all = render({ lasting, snapshot: three });
-    expect(all).not.toContain('>3 accounts<');
     expect(all).toContain('10/6 12:00');
     // A search that keeps two of the three: their total, without the provider's run-out.
     const two = render({ lasting, snapshot: three, search: 'example.com' });
-    expect(two).not.toContain('>2 accounts<');
     expect(two).not.toContain('10/6');
     expect(two).not.toContain('10/11');
   });

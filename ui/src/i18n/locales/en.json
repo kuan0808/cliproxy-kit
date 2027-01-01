@@ -561,7 +561,6 @@
     "col_share_5h": "Share of one 5-hour quota",
     "col_share_7d": "Share of one weekly quota",
     "col_share_7d_fable": "Share of one weekly Fable quota",
-    "view_providers": "By provider",
     "view_crossing": "Across providers",
     "crossing_title": "Sessions across providers",
     "crossing_legs": "Who answered, in order",
