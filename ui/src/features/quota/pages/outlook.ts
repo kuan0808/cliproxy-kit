@@ -244,8 +244,12 @@ export function projectedTimeline(
           !view.ineligible?.includes(cred.id) &&
           (cred.absent.includes(view.kind) || cred.windows.some((w) => w.kind === view.kind));
       });
-      if (included.length && included.every((c) => c.access?.why === 'login'))
-        return past('login', included.map((c) => c.id));
+      if (included.length && included.every((c) => c.access?.until === null)) {
+        const signedOut = included.filter((c) => c.access?.why === 'login');
+        return signedOut.length
+          ? past('login', signedOut.map((c) => c.id))
+          : past('paused', included.map((c) => c.id));
+      }
       const reason = measured?.unknown === 'plans_differ' ? null : measured?.unknown;
       if (!included.length || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) {
         return reason ? past(reason, measured?.unknownAccounts) : past();

@@ -237,6 +237,22 @@ describe('the accounts in use', () => {
     ).groups[0];
   const off = { use: 'off' };
 
+  test('only accounts that can return decide the weekly reset, without changing totals', () => {
+    const spent = account('a', 100);
+    const signedOut = account('b', 40, { read_failure: 'refused', read_status: 401 });
+    const paused = account('c', null, { reason: 'cooling down on some model' });
+    const pool = group([spent, signedOut, paused]).pools['7d'];
+    expect(pool).toMatchObject({
+      stop: { kind: '7d', resetAtMs: Date.parse(RESET) },
+      left: 60,
+      capacity: 300,
+      known: 2,
+    });
+    expect(group([spent, account('c', null)]).pools['7d']?.stop).toBeUndefined();
+    expect(group([account('a', 100, { read_failure: 'refused', read_status: 401 }), paused])
+      .pools['7d']?.stop).toBeUndefined();
+  });
+
   test('the mean covers those alone, and one that is left out keeps an empty segment', () => {
     const all = [account('a', 60), account('b', 20), account('c', 90, off)];
     const left = group(all, choice(2, 3));

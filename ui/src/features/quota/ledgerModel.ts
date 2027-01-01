@@ -17,7 +17,7 @@ import type {
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
 import { planLabel } from './usageFormat';
-import { displayQueue, serving, worldOf, type Policy } from './accountChoice';
+import { accessOf, displayQueue, serving, worldOf, type Policy } from './accountChoice';
 import { orderOf } from './settingsDraft';
 
 export const LEDGER_WEEKLY_KIND = '7d';
@@ -77,6 +77,7 @@ export interface LedgerRow {
   serving: boolean;
   next: boolean;
   unavailable: boolean;
+  canReturn: boolean;
   /** The account-wide limit whose reset ends the block, if known. */
   returnsOn?: string;
   /** How the choice of accounts sees it, and when that ends by itself. */
@@ -276,12 +277,15 @@ export const poolOf = (
   // The opaque scope is reused across durations. Deduplicate within one provider and kind.
   const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
   const unread: LedgerRow[] = [];
+  const stops = new Map<LedgerRow, WindowStop | null>();
   for (const row of rows) {
     // Only Forecast knows which accounts can serve a model on their shared week.
     const limit = sharedWeek && row.absent.includes(kind) ? '7d' : kind;
     const window = row.windows.find((w) => w.kind === limit);
+    if (!window && row.absent.includes(kind)) continue;
+    if (inUse(row)) stops.set(row, window ? windowStop(row.windows, kind, now) : null);
     if (!window) {
-      if (!row.absent.includes(kind)) unread.push(row);
+      unread.push(row);
       continue;
     }
     const scope = window.reading?.scope ? 'scope:' + window.reading.scope : 'account:' + row.key;
@@ -296,15 +300,16 @@ export const poolOf = (
   const awaited = unread.filter(inUse);
   const byRow = new Map([...distinct.values()].map(({ row, window }) => [row, window]));
   const missing = new Set(unread);
-  const stops = readings.map(({ row }) => windowStop(row.windows, kind, now));
+  const eligible = [...stops].flatMap(([row, stop]) => row.canReturn ? [stop] : []);
   // A total is unavailable only if every applicable account is blocked. The first reset wins.
-  const stop = !awaited.length && stops.length && stops.every((s) => s !== null)
-    ? stops.reduce((a, b) => (a.resetAtMs ?? Infinity) <= (b.resetAtMs ?? Infinity) ? a : b)
+  const stop = eligible.length && eligible.every((s) => s !== null)
+    ? eligible.reduce((a, b) => (a.resetAtMs ?? Infinity) <= (b.resetAtMs ?? Infinity) ? a : b)
     : null;
   return {
     ...(stop && { stop }),
     left: readings.reduce(
-      (sum, { window }, i) => sum + (expiresDuringBlock(window, stops[i]) ? 0 : window.remaining),
+      (sum, { row, window }) =>
+        sum + (expiresDuringBlock(window, stops.get(row)) ? 0 : window.remaining),
       0
     ),
     segments: rows.flatMap<LedgerPool['segments'][number]>((row) => {
@@ -312,7 +317,7 @@ export const poolOf = (
       if (!entry && !missing.has(row)) return [];
       const label = row.label;
       if (!inUse(row)) return [{ label, used: null, off: true }];
-      const blocked = entry && entry.remaining > 0 && windowStop(row.windows, kind, now);
+      const blocked = entry && entry.remaining > 0 && stops.get(row);
       return [{ label, used: entry ? 100 - entry.remaining : null, ...(blocked && { blocked: true }) }];
     }),
     stale: readings.some(({ window }) => window.stale),
@@ -428,6 +433,7 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
+          canReturn: accessOf(cred)?.until !== null,
           returnsOn: returnsOn(cred),
           use: cred.use,
           useUntilMs: cred.useUntilMs,

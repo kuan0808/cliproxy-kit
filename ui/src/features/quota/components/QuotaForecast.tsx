@@ -362,7 +362,7 @@ function ProviderForecast({
   const sharedOnly = accountRows(eligible).filter((row) =>
     inUse(row) && row.absent.includes(view.kind) && measured.some((a) => a.id === row.key)
   );
-  const pool = group && (run?.projection || sharedOnly.length)
+  const pool = group && (run?.projection || model)
     ? poolOf(eligible, view.kind, !!group.choice?.limited, now, !!model)
     : group?.pools[view.kind];
   const off = group && !accountRows(group.rows).some(inUse);
@@ -376,7 +376,7 @@ function ProviderForecast({
     : null;
   const named = run?.unknownAccounts.length ? reason : null;
   const none = off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
-  const stop = run?.unknown === 'login' || run?.unknown === 'paused' ? undefined : pool?.stop;
+  const stop = pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
   const raw = !!pool && (!run || !!run.unknown || !!stop);

@@ -245,7 +245,7 @@ describe('projecting measured demand across plans', () => {
     }
   };
 
-  test('a spent dedicated model limit cannot hide a usable shared week', () => {
+  test('a spent dedicated model limit cannot hide a usable shared week', async () => {
     const trial = scenario();
     const [a, b] = trial.snapshot.providers.claude.credentials;
     a.windows.push({ ...a.windows[0], kind: '7d_fable', remaining: 0 });
@@ -278,9 +278,17 @@ describe('projecting measured demand across plans', () => {
     const headline = blocked.split('class="headline"')[1].split('</div>')[0];
     expect(headline).toContain('5-hour quota used up');
     expect(headline).toContain(formatTime(NOW_MS + 5 * HOUR, 'en'));
+    try {
+      await i18n.changeLanguage('zh-TW');
+      const card = render(trial, '7d_fable');
+      expect(card).toContain('class="bigValue">24%');
+      expect(card).toContain('已用完的額度重設後，才能使用這筆餘額。');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 
-  test('idle Fable shows the first reset unless access is blocked beyond it', () => {
+  const idleFable = () => {
     const trial = scenario();
     const rows = trial.snapshot.providers.claude.credentials;
     const { views } = trial.history.providers[0];
@@ -298,15 +306,39 @@ describe('projecting measured demand across plans', () => {
     }
     views.push(model);
     const headline = () => render(trial, model.kind).split('class="headline"')[1].split('</div>')[0];
+    return { rows, model, headline };
+  };
+
+  test('idle Fable shows the first reset unless access is blocked beyond it', () => {
+    const { rows, model, headline } = idleFable();
     const stopped = headline();
     expect(stopped).toContain('Used up · Resets');
     expect(stopped).toContain(formatTime(NOW_MS + 2 * HOUR, 'en'));
     expect(stopped).not.toContain('Not enough history');
 
+    model.paces[0].unknown = 'flat';
     for (const row of rows) row.reason = 'cooling down on some model';
     expect(headline()).toContain('Account paused · a•••, b•••');
     for (const row of rows) Object.assign(row, { readFailure: 'refused', readStatus: 401 });
     expect(headline()).toContain('Signed out · a•••, b•••');
+  });
+
+  test.each(['login', 'paused'])('idle Fable ignores the earlier reset during %s', (why) => {
+    const { rows, headline } = idleFable();
+    const excluded = rows[1];
+    if (why === 'login') Object.assign(excluded, { readFailure: 'refused', readStatus: 401 });
+    else excluded.reason = 'cooling down on some model';
+    for (const first of [false, true]) {
+      if (first) rows.reverse();
+      const stopped = headline();
+      expect(stopped).toContain('Used up · Resets');
+      expect(stopped).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
+      expect(stopped).not.toContain(formatTime(NOW_MS + 2 * HOUR, 'en'));
+    }
+    excluded.windows.find((w) => w.kind === '7d_fable')!.stale = true;
+    expect(headline()).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
+    excluded.windows = [];
+    expect(headline()).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
   });
 
   const scheduledReturn = () => {

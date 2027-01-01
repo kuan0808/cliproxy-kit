@@ -827,7 +827,7 @@
     "pauses": "5 小時額度暫停時段",
     "pause_times": "{{from}} 至 {{to}}",
     "history": "過去紀錄",
-    "blocked_chart": "圖上顯示可用額度，目前為 0%。",
+    "blocked_chart": "圖表顯示可用額度。已用完的額度重設後，才能使用這筆餘額。",
     "family_left": "每週 {{model}} 剩餘"
   },
   "quota_choice": {
