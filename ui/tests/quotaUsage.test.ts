@@ -644,7 +644,7 @@ describe('usage view', () => {
     // All of it came before the first reading, so that is the one thing to say.
     expect(markup).toContain('19% already used at the first quota reading');
     expect(markup).not.toContain('This Mac has no Codex use recorded');
-    expect(markup).toContain('No recent activity');
+    expect(markup).toContain('Used before the first reading');
     expect(markup).not.toContain('Cache hit rate');
   });
 
@@ -1937,11 +1937,11 @@ describe("a bar's card and the view's controls", () => {
   };
 
   test.each([
-    { lens: '7d_fable', total: 111, project: 0.1328, outside: 0.7683, gap: 21 },
-    { lens: '7d', total: 310, project: 3.036118, outside: 0.063882, gap: 0 },
-    { lens: '5h', total: 175, project: 1.098569, outside: 0.282231, gap: 37 },
-  ])('the $lens list accounts for the selected reading on one scale', async ({
-    lens, total, project, outside, gap,
+    { lens: '7d_fable', total: 111, project: 0.1328, outside: 0.7683, shares: ['13%', '77%'] },
+    { lens: '7d', total: 310, project: 3.036118, outside: 0.063882, shares: ['304%', '6.4%'] },
+    { lens: '5h', total: 175, project: 1.098569, outside: 0.282231, shares: ['110%', '28%'] },
+  ])('the $lens list shows local shares on one scale', async ({
+    lens, total, project, outside, shares,
   }) => {
     const usage = report({
       range: lens === '5h' ? '5h' : 'week',
@@ -1961,76 +1961,40 @@ describe("a bar's card and the view's controls", () => {
     try {
       const selected = host.querySelector('.lensCard[aria-pressed="true"] strong')!;
       const rows = [...host.querySelectorAll('.projectRow, .specialRow')];
-      const amounts = rows.map((row) => parseFloat(row.querySelector('.value')!.textContent!));
-      const sum = amounts.reduce((a, b) => a + b, 0);
-      expect(Math.abs(sum - parseFloat(selected.textContent!))).toBeLessThan(1);
-      expect(rows).toHaveLength(gap ? 3 : 2);
+      expect(selected.textContent).toBe(`${total}%`);
+      expect(rows.map((row) => row.querySelector('.value')?.textContent)).toEqual(shares);
       expect(rows[1].querySelector('.specialName')?.textContent).toBe('Not attributed');
-      if (gap) {
-        expect(amounts[2]).toBe(gap);
-        expect(rows[2].querySelector('.specialName')?.textContent).toBe(
-          'Not recorded on this computer'
-        );
-      }
       const widths = rows.map((row) =>
         parseFloat(row.querySelector<HTMLElement>('.fill')!.style.width)
       );
       expect(widths[0] / widths[1]).toBeCloseTo(project / outside);
-      if (gap) expect(widths[2] / widths[1]).toBeCloseTo((total / 100 - usage.used) / outside);
     } finally {
       unmount();
     }
   });
 
-  test('only a matching current reading reconciles the unfiltered log', () => {
-    const card = { kind: '7d', used: 25, capacity: 100, segments: [] };
-    const table = (raw = {}, props: Partial<QuotaUsageViewProps> = {}) => {
-      const usage = report({
-        projects: [],
-        before_log: 0.2,
-        outside: 0.1,
-        undated: 0.05,
-        used: 0.3,
-        known: true,
-        ...raw,
-      });
-      return render({
-        cards: [card],
-        state: { status: 'ready', usage, failure: null, latest: usage },
-        ...props,
-      });
-    };
-    const label = 'Local log exceeds reading';
-    expect(table()).toContain(label);
-    expect(table()).not.toContain('Not recorded on this computer');
-    expect(table()).toContain('−5.0%');
-    expect(table({ range: '7d' })).not.toContain(label);
-    expect(table({ range: '30d' })).not.toContain(label);
-    expect(table({ scope: 'other' })).not.toContain(label);
-    expect(table({ kind: '7d_fable' })).not.toContain(label);
-    expect(table({}, { cards: [{ ...card, known: 0 }] })).not.toContain(label);
-    expect(table({ projects }, { search: 'cliproxy' })).not.toContain(label);
-  });
-
-  test('a window without projects still shows quota after a Tokens selection', () => {
+  test('without projects only reported quota appears, even after a Tokens selection', () => {
     const visit = { choices: new Map([['columns', 'tokens']]) };
-    const usage = report({ projects: [], before_log: 0, outside: 0, used: 0 });
-    const markup = renderToStaticMarkup(
-      createElement(
-        Navigation.Provider,
-        { value: { visit, open: () => {} } },
-        createElement(UsageTable, {
-          usage, currentUsed: 0.25, windowLabel: 'Week', search: '', now: NOW_MS,
-        })
-      )
-    );
-    expect(markup).toContain('Not recorded on this computer');
-    expect(markup).toContain('25%');
-    expect(markup).not.toContain('No recent activity');
+    const table = (outside: number, tokensOnly = false) => {
+      const usage = report({ projects: [], before_log: 0, outside, used: outside });
+      return renderToStaticMarkup(
+        createElement(
+          Navigation.Provider,
+          { value: { visit, open: () => {} } },
+          createElement(UsageTable, {
+            usage, windowLabel: 'Week', search: '', now: NOW_MS, tokensOnly,
+          })
+        )
+      );
+    };
+    expect(table(0)).toContain('No recent activity');
+    expect(table(0.25)).toContain('Not attributed');
+    expect(table(0.25)).toContain('25%');
+    expect(table(0.25, true)).toContain('No recent activity');
     expect(visit.choices.get('columns')).toBe('tokens');
   });
 
-  test('the visible label names which side is short in Traditional Chinese', async () => {
+  test('the local breakdown is independent of the snapshot in Traditional Chinese', async () => {
     const language = i18n.language;
     try {
       await i18n.changeLanguage('zh-TW');
@@ -2043,9 +2007,9 @@ describe("a bar's card and the view's controls", () => {
         });
         return [...page.querySelectorAll('.specialName')].map((row) => row.textContent);
       };
-      expect(labels(98)).toEqual(['未歸屬', '本機未記錄的用量']);
+      expect(labels(98)).toEqual(['未歸屬']);
       expect(labels(77)).toEqual(['未歸屬']);
-      expect(labels(56)).toEqual(['未歸屬', '本機紀錄超出讀數']);
+      expect(labels(56)).toEqual(['未歸屬']);
     } finally {
       await i18n.changeLanguage(language);
     }

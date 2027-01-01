@@ -32,6 +32,7 @@ import {
   inUse,
   maskFileName,
   reasonKey,
+  sameReset,
   type LedgerGroup,
   type LedgerPool,
   type LedgerRow,
@@ -1135,7 +1136,7 @@ function LedgerMeter({
             {expires
               ? t('quota_ledger.expires_blocked')
               : windowStopText(t, blocker, quotaWindow.kind, now, locale)}
-            {reset && blocker.resetAtMs !== quotaWindow.resetAtMs && (
+            {reset && !sameReset(blocker.resetAtMs, quotaWindow.resetAtMs) && (
               <span>{label} · {reset.text} {t('quota_ledger.resets')}</span>
             )}
           </span>

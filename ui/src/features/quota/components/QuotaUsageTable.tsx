@@ -94,7 +94,6 @@ interface Row {
 
 export function UsageTable({
   usage,
-  currentUsed,
   windowLabel,
   chartTitle,
   explanation,
@@ -107,8 +106,6 @@ export function UsageTable({
   loading = false,
 }: {
   usage: QuotaPilotUsage;
-  /** The matching card's reading in units of one account, independent of the usage log. */
-  currentUsed?: number;
   /** The share column's head: the window the shares are parts of. */
   windowLabel: string;
   chartTitle?: string;
@@ -239,23 +236,12 @@ export function UsageTable({
   const covered = coveredFrom(scopeAccounts(usage).filter((a) => a.beforeLog > 0));
   const subtotal = sumRows(folders);
   const showTotals = !all && columns === 'quota' && !query;
-  // Count each project once, including temporary folders. Sessions and undated use are subsets.
-  // A discrepancy says nothing about which request or account caused it.
-  const logged = projects.reduce(
-    (sum, project) => sum + (project.metered ? project.used : 0),
-    usage.beforeLog + usage.outside
-  );
-  const difference = showTotals && currentUsed !== undefined ? currentUsed - logged : 0;
-  const hasDifference = Math.abs(difference) > 1e-9;
-  const hasTotals = showTotals && currentUsed !== undefined && (logged > 0 || hasDifference);
-  const largestTotal = showTotals
-    ? Math.max(usage.beforeLog, usage.outside, Math.abs(difference))
-    : 0;
+  const largestTotal = showTotals ? Math.max(usage.beforeLog, usage.outside) : 0;
   const peak = projects.reduce(
     (max, project) => Math.max(max, project.used),
     Math.max(subtotal.used, largestTotal)
   );
-  const width = (used: number) => `${peak > 0 ? (Math.abs(used) / peak) * 100 : 0}%`;
+  const width = (used: number) => `${peak > 0 ? (used / peak) * 100 : 0}%`;
   const layout = columns === 'tokens' ? 'tokens' : all ? 'quotaAll' : 'quota';
   const when = (ms: number | null) =>
     ms ? formatRelativeInstant(ms, now, locale).replace(/\u00a0/g, ' ') : '—';
@@ -348,7 +334,7 @@ export function UsageTable({
   };
 
   const special = (
-    key: 'before' | 'outside' | 'difference',
+    key: 'before' | 'outside',
     label: string,
     hint: string,
     used: number,
@@ -374,10 +360,7 @@ export function UsageTable({
             }}
           />
         </span>
-        <span className={styles.value}>
-          {used < 0 && '−'}
-          {formatShare(Math.abs(used), locale)}
-        </span>
+        <span className={styles.value}>{formatShare(used, locale)}</span>
       </span>
       <span role="cell" className={`${styles.num} ${styles.muted} ${styles.optional}`}>
         {note}
@@ -462,7 +445,7 @@ export function UsageTable({
 
       {loading ? (
         <Skeleton height={220} rounded={12} />
-      ) : usage.projects.length === 0 && !hasTotals ? (
+      ) : usage.projects.length === 0 && !largestTotal ? (
         <p className={styles.foot}>{t('quota_usage.empty_scope')}</p>
       ) : query && projects.length === 0 ? (
         <EmptyState
@@ -659,16 +642,6 @@ export function UsageTable({
                   t('quota_usage.outside'),
                   t('quota_usage.outside_hint'),
                   usage.outside,
-                  ''
-                )}
-              {hasDifference &&
-                special(
-                  'difference',
-                  difference > 0
-                    ? t('quota_usage.not_recorded_locally')
-                    : t('quota_usage.log_exceeds_reading'),
-                  t('quota_usage.reading_difference_hint'),
-                  difference,
                   ''
                 )}
             </>

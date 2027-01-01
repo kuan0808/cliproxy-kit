@@ -371,6 +371,12 @@ describe('the accounts in use', () => {
     // With nobody left out it counts as it did.
     const all = group([account('a', 60), account('b', 20, gone)]);
     expect(all.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2 });
+    const active = group([
+      account('a', 90, { disabled: true }),
+      account('a2', 60, { same_as: 'claude-a.json' }),
+    ]);
+    expect(active.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
+    expect(active.rows.filter((row) => row.next).map((row) => row.label)).toEqual(['a2•••']);
     // A disabled sign-in does not stand for its account.
     const twins = [account('a', 90, off), account('a2', 60, { ...gone, same_as: 'claude-a.json' })];
     const twice = group([...twins, account('b', 20)], choice(1, 2));
@@ -481,6 +487,9 @@ describe('balances that expire during an account block', () => {
 
   test('counts only spendable points without calling the lost balance usage', () => {
     expect(pool(24, 24)).toMatchObject({ left: 76, capacity: 300, used: 111 });
+    expect(pool(24 + 60 / 3_600_000, 24).left).toBe(76);
+    expect(pool(24 + 2 / 60, 24).left).toBe(76);
+    expect(pool(24 + 3 / 60, 24).left).toBe(189);
     expect(pool(20, 24).left).toBe(76);
     expect(pool(25, 24).left).toBe(189);
   });

@@ -128,8 +128,7 @@ at once, and **Undo** takes it back.
 </picture>
 
 **Usage** shows which projects, sessions and devices used your quota. Choose the weekly limit
-or a model such as Fable. A separate row shows whether the local log records less
-or more than the current reading. On phones, the last activity appears below each share.
+or a model such as Fable. On phones, the last activity appears below each share.
 
 See the current window, 7 days or 30 days. **Across providers** follows a session that moved between
 them.

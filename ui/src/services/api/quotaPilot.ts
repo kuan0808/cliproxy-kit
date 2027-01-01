@@ -169,9 +169,9 @@ const normalizeCredential = (value: unknown): QuotaPilotCredential | null => {
     plan: asString(value.plan),
     order: asNumber(value.order),
     tier: asNumber(value.tier),
-    reason: asString(value.reason),
+    reason: value.disabled === true ? 'disabled' : asString(value.reason),
     sessions: Math.max(0, asNumber(value.sessions)),
-    unavailable: value.unavailable === true,
+    unavailable: value.disabled === true || value.unavailable === true,
     heldUntilMs: asInstantMs(value.held_until),
     windows: Array.isArray(value.windows)
       ? value.windows

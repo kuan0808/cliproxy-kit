@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import type { QuotaPilotCredential, QuotaPilotSnapshot } from '@/types';
-import { windowStop } from '../../ledgerModel';
+import { sameReset, windowStop } from '../../ledgerModel';
 import { figure } from '../../pages/outlook';
 import { IconChevronDown } from '@/components/ui/icons';
 import { getAuthFileIcon, getTypeLabel } from '@/utils/providers';
@@ -81,8 +81,6 @@ const MANY = 6;
 /** A second press this soon and this near was meant for the row that was there before. */
 const DOUBLE_MS = 700;
 const DOUBLE_PX = 14;
-/** Readings of one reset differ by moments. */
-const SAME_TIME_MS = 60_000;
 const ORDERS: OrderMethod[] = ['reset_first', 'most_left', 'listed'];
 
 const refsOf = (accounts: AccountFacts[]) => accounts.map((a) => a.reference).filter(Boolean);
@@ -764,7 +762,7 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose, creden
     const chosen = (time: number | null) => {
       if (on) return undefined;
       if (time === null || back === null) return off && time === back;
-      return Math.abs(time - back) < SAME_TIME_MS;
+      return sameReset(time, back);
     };
     const turn = act((w, p) => turnOn(w, p, reference, now));
     return (

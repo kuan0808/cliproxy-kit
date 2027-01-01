@@ -101,7 +101,7 @@ const ofAccount = (window: QuotaPilotWindow, provider: Provider) =>
   window.kind === '7d' ||
   (provider === 'codex' && !window.kind.startsWith('7d_') && !window.kind.includes('@'));
 
-function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts['cannot'] {
+export function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts['cannot'] {
   if (cred.reason === 'disabled') return { why: 'disabled', until: null };
   if (cred.readFailure === 'refused' && cred.readStatus === 401)
     return { why: 'login', until: null };

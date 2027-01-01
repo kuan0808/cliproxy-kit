@@ -8,12 +8,14 @@
 
 import type {
   QuotaPilotSnapshot,
+  QuotaPilotWindow,
   QuotaPilotTimeline,
   QuotaPilotPace,
   QuotaPilotTimelinePace,
   QuotaPilotTimelineView,
 } from '@/types';
-import { worldOf, type AccountFacts } from '../accountChoice';
+import { cannotOf } from '../accountChoice';
+import { activeSignIns, sameReset } from '../ledgerModel';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -45,10 +47,10 @@ function paceOf(points: [number, number][], now: number, hours: number): number 
 }
 
 /** The part of the week its 5-hour quota is worth, from the 5-hour run going on now. */
-function fivePerWeek(a: AccountFacts, points: [number, number][]): number | null {
-  if (a.fiveLeft === null || a.fiveResetAt === null) return null;
-  const used = 1 - a.fiveLeft / 100;
-  const from = a.fiveResetAt - 5 * HOUR;
+function fivePerWeek(five: QuotaPilotWindow | undefined, points: [number, number][]): number | null {
+  if (!five?.resetAtMs) return null;
+  const used = 1 - five.remaining;
+  const from = five.resetAtMs - 5 * HOUR;
   const before = [...points].reverse().find(([at]) => at <= from);
   const last = points[points.length - 1];
   if (!before || !last || used < 0.2) return null;
@@ -150,12 +152,22 @@ export function projectedTimeline(
   if (!history) return null;
   const now = history.toMs;
   const hours = pace === '7d' ? 168 : Number.parseInt(pace, 10);
-  const world = snapshot && worldOf(snapshot, null);
   const providers = history.providers.map((group) => {
     const provider = group.provider;
     if (provider !== 'claude' && provider !== 'codex') return group;
     const weekly = new Map<string, WeekStep[]>();
-    const credentials = snapshot?.providers[provider]?.credentials ?? [];
+    const rows = snapshot?.providers[provider]?.credentials ?? [];
+    const selected = activeSignIns(rows);
+    const credentials = rows.filter((cred) => {
+      const id = cred.sameAs || cred.id;
+      const member = selected.get(id);
+      if (member) return member === cred;
+      const end = cred.useUntilMs;
+      if (cred.use !== 'off' || cred.reason === 'disabled' || !end || end <= now || end >= now + WEEK)
+        return false;
+      selected.set(id, cred);
+      return true;
+    });
     // Model and provider steps must coincide. End temporary access at the exact
     // instant, including when another account takes over between ten-minute ticks.
     const times = new Set(Array.from({ length: WEEK / STEP + 1 }, (_, i) => now + i * STEP));
@@ -188,27 +200,24 @@ export function projectedTimeline(
       if (measured?.unknown && measured.unknown !== 'plans_differ') {
         return past(measured.unknown, measured.unknownAccounts);
       }
-      if (!world || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) return past();
+      if (!snapshot || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) return past();
       const model = view.kind !== '7d';
       const members = new Map(view.accounts.filter((a) => !a.removed).map((a) => [a.id, a]));
-      const included = world.accounts.flatMap((a) => {
-        if (a.provider !== provider || (model && !members.has(a.id))) return [];
-        const cred = credentials.find((c) => c.id === a.id);
-        if (!cred || ['removed', 'login', 'disabled'].includes(a.cannot?.why ?? '')) return [];
-        const scheduled = cred.use === 'off' && cred.useUntilMs && cred.useUntilMs > now
-          ? cred.useUntilMs : null;
-        if (cred.use === 'new' || (cred.use === 'off' && !scheduled)) return [];
-        if (scheduled && scheduled >= now + WEEK) return [];
+      const included = credentials.flatMap((cred) => {
+        if (model && !members.has(cred.id)) return [];
+        const cannot = cannotOf(cred, provider);
+        if (cannot?.why === 'login') return [];
+        const scheduled = cred.use === 'off' ? cred.useUntilMs : null;
         const temporary = cred.use === 'lent' || cred.use === 'filling';
         const until = temporary ? cred.useUntilMs ?? Infinity : Infinity;
-        return until > now ? [{ a, cred, scheduled, until }] : [];
+        return until > now ? [{ cannot, cred, scheduled, until }] : [];
       });
       // The plugin omits switched-off accounts from history. There is no measured
       // pace for their return, even though their current limits may be known.
-      const missing = included.filter(({ a, scheduled }) => scheduled && !members.has(a.id));
-      if (missing.length) return past('no_pace', missing.map(({ a }) => a.id));
+      const missing = included.filter(({ cred, scheduled }) => scheduled && !members.has(cred.id));
+      if (missing.length) return past('no_pace', missing.map(({ cred }) => cred.id));
       const samePool = view.accounts.length === included.length &&
-        included.every(({ a }) => members.has(a.id));
+        included.every(({ cred }) => members.has(cred.id));
       const combined =
         provider === 'claude' && samePool && measured && measured.burn > 0 ? measured.burn : null;
       if (model && !samePool) return past('pool_changed');
@@ -216,22 +225,27 @@ export function projectedTimeline(
       const sims: Sim[] = [];
       const scopes = new Set<string>();
       const rates = new Map<string, number>();
-      for (const { a, cred, scheduled, until } of included) {
-        const { id, cannot } = a;
+      for (const { cannot, cred, scheduled, until } of included) {
+        const { id, absent, plan } = cred;
         const account = members.get(id);
         const windows = cred.windows.filter(
           (w) => w.kind === '5h' || w.kind === '7d' || w.kind === view.kind
         );
         const week = windows.find((w) => w.kind === '7d');
         const five = windows.find((w) => w.kind === '5h');
-        const limit = a.absent.includes(view.kind) ? week : windows.find((w) => w.kind === view.kind);
+        const limit = absent.includes(view.kind) ? week : windows.find((w) => w.kind === view.kind);
         const scope = week?.reading?.scope;
-        if (a.limits.some((l) => l.kind !== '5h' && l.kind !== '7d') ||
-          windows.some((w) => w.reading && w.reading.durationSeconds !==
-            (w.kind === '5h' ? 5 * HOUR : WEEK) / 1000)) return past('other_window', [id]);
+        if (
+          cred.windows.some(({ kind }) =>
+            kind !== '5h' && kind !== '7d' && !kind.startsWith('7d_') && !kind.includes('@')
+          ) ||
+          windows.some(
+            (w) => w.reading && w.reading.durationSeconds !== (w.kind === '5h' ? 5 * HOUR : WEEK) / 1000
+          )
+        ) return past('other_window', [id]);
         if (!account) return past('pool_changed');
         if (!account.counted || !account.points.length || !week || !limit || !scope ||
-          scopes.has(scope) || (!five && !a.absent.includes('5h')) || cred.readFailure ||
+          scopes.has(scope) || (!five && !absent.includes('5h')) || cred.readFailure ||
           windows.some((w) => w.stale || !w.observedAtMs || w.confirming ||
             w.reading?.coverage !== 'measured' || (w.resetAtMs !== null && w.resetAtMs <= now))) {
           return past('unread', [id]);
@@ -244,8 +258,8 @@ export function projectedTimeline(
         const left = Math.min(week.remaining, limit.remaining);
         const observedAtMs = Math.max(week.observedAtMs!, limit.observedAtMs!);
         const newer = observedAtMs > (account.observedAtMs ?? now);
-        if (limit.resetAtMs !== week.resetAtMs || (!newer &&
-          (account.plan !== a.plan || Math.abs(account.left - left) > 0.0001))) {
+        if (!sameReset(limit.resetAtMs, week.resetAtMs) || (!newer &&
+          (account.plan !== plan || Math.abs(account.left - left) > 0.0001))) {
           return past('limit_changed', [id]);
         }
         const sharedWeek = model ? weekly.get(id) : [];
@@ -262,7 +276,7 @@ export function projectedTimeline(
             points,
             left,
             observedAtMs,
-            plan: a.plan,
+            plan,
             resetAtMs: limit.resetAtMs,
           });
         }
@@ -275,7 +289,7 @@ export function projectedTimeline(
           pace: rate,
           week: sharedWeek,
           until,
-          ratio: fivePerWeek(a, points),
+          ratio: fivePerWeek(five, points),
           left,
           resetAt: week.resetAtMs ?? Infinity,
           five: five?.remaining ?? 1,

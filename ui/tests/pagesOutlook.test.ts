@@ -130,6 +130,62 @@ describe('projecting measured demand across plans', () => {
     expect(run.projection?.rates.get('claude-a.json')).toBeCloseTo(0.02);
   });
 
+  test.each(['off', 'new', 'disabled'])(
+    'the timeline counts the first active sign-in when the representative is %s',
+    (why) => {
+      const trial = scenario();
+      const rows = trial.snapshot.providers.claude.credentials;
+      const [a, b] = rows;
+      a.sameAs = 'primary';
+      rows.unshift({
+        ...a,
+        id: 'primary',
+        sameAs: '',
+        use: why === 'off' || why === 'new' ? why : 'on',
+        reason: why === 'disabled' ? 'disabled' : '',
+        windows: [],
+      });
+      rows.push({ ...a, id: 'other', windows: [] });
+      a.absent.push('7d_fable');
+      b.absent.push('7d_fable');
+      const { views } = trial.history.providers[0];
+      views.push({ ...views[0], kind: '7d_fable' });
+      for (const view of timeline(trial).providers[0].views) {
+        expect(view.forecast).toEqual([a.id, b.id]);
+        expect(view.paces[0].points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
+        expect(view.paces[0].projection?.rates.get(a.id)).toBeCloseTo(0.02);
+      }
+    }
+  );
+
+  test('an active representative takes precedence over an earlier duplicate', () => {
+    const trial = scenario();
+    const rows = trial.snapshot.providers.claude.credentials;
+    rows.unshift({ ...rows[0], id: 'other', sameAs: rows[0].id, windows: [] });
+    expect(project(trial).points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
+  });
+
+  test.each([-120_001, -120_000, -60, 60, 120_000, 120_001])(
+    'Fable follows the plugin window tolerance for a reset offset of %i ms',
+    (offset) => {
+      const trial = scenario();
+      const [a, b] = trial.snapshot.providers.claude.credentials;
+      const week = a.windows[0];
+      a.windows.push({ ...week, kind: '7d_fable', resetAtMs: week.resetAtMs! + offset });
+      b.absent.push('7d_fable');
+      const { views } = trial.history.providers[0];
+      views.unshift({ ...views[0], kind: '7d_fable' });
+      const result = timeline(trial);
+      const run = result.providers[0].views[0].paces[0];
+      if (Math.abs(offset) === 120_001) {
+        expect(run).toMatchObject({ points: [], unknown: 'limit_changed' });
+      } else {
+        expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
+        expect(lastingOf(result).claude['7d_fable'].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+      }
+    }
+  );
+
   test('a registered model uses the shared week on an account without its own model limit', () => {
     const trial = scenario();
     const [a, b] = trial.snapshot.providers.claude.credentials;

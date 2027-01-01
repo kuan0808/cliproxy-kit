@@ -63,9 +63,7 @@ The last successful figures stay visible with a warning when available.
   A device shared by all sessions appears once beside the project. Long project names on desktop
   can use space from the bars without changing their relative scale. On phones, last activity
   appears below the quota share. Project shares use one account's limit as their unit, so a sum
-  over accounts or weeks can exceed 100%. **Not recorded on this computer** is the amount
-  by which the current reading exceeds the local log. **Local log exceeds reading** shows the
-  reverse difference as a negative number. **Not attributed** counts increases in the log
+  over accounts or weeks can exceed 100%. **Not attributed** counts increases in the log
   with no matching request. All rows share one bar scale.
   The 5-hour breakdown covers the current run.
   Weekly and model-week breakdowns also offer the last 7 or 30 days in your time zone.

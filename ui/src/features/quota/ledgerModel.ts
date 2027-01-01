@@ -186,7 +186,19 @@ export const compareProviders = (a: string, b: string) =>
 /** Requests may go to it: switched on, or taking over for now. */
 export const inUse = ({ use }: { use: QuotaPilotUse }) => use !== 'off' && use !== 'new';
 
-const accountOf = (row: LedgerRow) => row.sameAs || row.key;
+type SignIn = LedgerRow | QuotaPilotCredential;
+const accountOf = (row: SignIn) => row.sameAs || ('key' in row ? row.key : row.id);
+const enabled = (row: SignIn) => row.reason !== 'disabled';
+
+export function activeSignIns<T extends SignIn>(rows: T[]) {
+  const selected = new Map<string, T>();
+  for (const row of rows) {
+    if (!enabled(row) || !inUse(row)) continue;
+    const id = accountOf(row);
+    if (!row.sameAs || !selected.has(id)) selected.set(id, row);
+  }
+  return selected;
+}
 
 /** A search can hide the representative row, leaving another sign-in to supply the reading. */
 const representatives = (rows: LedgerRow[]) => {
@@ -205,11 +217,9 @@ const representatives = (rows: LedgerRow[]) => {
  * the one in use stands for both.
  */
 export const accountRows = (rows: LedgerRow[]) => {
-  const used = new Map(representatives(rows.filter(inUse)).map((row) => [accountOf(row), row]));
+  const used = activeSignIns(rows);
   return representatives(rows).map((row) => used.get(accountOf(row)) ?? row);
 };
-
-const enabled = (row: LedgerRow) => row.reason !== 'disabled';
 
 /**
  * How many of the accounts shown are in use, null while the choice leaves none out or all shown are
@@ -227,6 +237,9 @@ export function usedOfShown({ choice, rows, accounts }: LedgerGroup) {
 type Reading = Pick<LedgerWindow, 'kind' | 'remaining' | 'resetAtMs' | 'stale'>;
 export type WindowStop = Pick<Reading, 'kind' | 'resetAtMs'>;
 
+export const sameReset = (a: number | null, b: number | null) =>
+  a === b || (a !== null && b !== null && Math.abs(a - b) <= 120_000);
+
 /** A family can have quota left while an account-wide limit prevents using it. */
 export function windowStop(windows: Reading[], kind: string, now: number): WindowStop | null {
   const family = kind.startsWith('7d_') || kind.includes('@');
@@ -243,7 +256,7 @@ export function windowStop(windows: Reading[], kind: string, now: number): Windo
 export function expiresDuringBlock(window: Reading, stop: WindowStop | null | undefined) {
   return !!stop && stop.kind !== window.kind && window.remaining > 0 &&
     !window.stale && window.resetAtMs !== null && stop.resetAtMs !== null &&
-    window.resetAtMs <= stop.resetAtMs;
+    (window.resetAtMs < stop.resetAtMs || sameReset(window.resetAtMs, stop.resetAtMs));
 }
 
 /**

@@ -18,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { openChrome, until, type Page, type Theme } from './chrome.ts';
+import { readmePage, readmeScene } from './readme-scene.ts';
 import { machineNames, privateWords } from './private-words.ts';
 import { codexModels, codexScreen, stopCodex } from './readme-codex.ts';
 import { bandPage, codexPage, frame, type Lang } from './readme-terminal.ts';
@@ -26,18 +27,11 @@ const ROOT = resolve(import.meta.dir, '../..');
 const TO = `${ROOT}/docs/images`;
 const LANGS: Lang[] = ['en', 'zh-TW'];
 const THEMES: Theme[] = ['dark', 'light'];
-/** The tab to open, the card heading to find and the height of its tile in CSS pixels. */
 const CARDS = [
-  { view: 'ledger', tab: 'all', heading: '^Claude$', high: 733, zhHigh: 591 },
-  {
-    view: 'usage',
-    tab: 'claude',
-    heading: '^(Quota used|已用額度)',
-    high: 468,
-    zhHigh: 450,
-  },
-  { view: 'forecast', tab: 'claude', heading: '^Claude$', high: 522 },
-  { view: 'settings', tab: 'claude', heading: '^Claude$', high: 570 },
+  { view: 'ledger', tab: 'all', heading: '^Claude$' },
+  { view: 'usage', tab: 'claude', heading: '^(Quota used|已用額度)' },
+  { view: 'forecast', tab: 'claude', heading: '^Claude$' },
+  { view: 'settings', tab: 'claude', heading: '^Claude$' },
 ];
 /** The stand-in's accounts and policy: a file of plugin/testdata/scenes. */
 const SCENE = 'readme';
@@ -134,7 +128,7 @@ async function terminals(chrome: Page) {
 }
 
 /** The offline stand-in behind the built page; returns the page's address. */
-async function standIn(): Promise<string> {
+async function standIn() {
   await run(['bun', 'run', 'build'], `${ROOT}/ui`);
   await run(['go', 'test', '-c', '-o', `${tmp}/stand-in`, '.'], `${ROOT}/plugin`);
   const free = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
@@ -159,11 +153,13 @@ async function standIn(): Promise<string> {
   for (const name of readdirSync(out))
     clean(`the stand-in's ${name}`, readFileSync(`${out}/${name}`, 'utf8'));
 
+  const boot = readmeScene(await Bun.file(`${out}/snapshot.json`).json());
   const page = Bun.spawn(['bun', `${ROOT}/scripts/dev/serve-lab.ts`], {
     env: {
       ...env,
       no_proxy: [env.no_proxy || env.NO_PROXY, at.hostname].filter(Boolean).join(','),
       LAB_OUT: out,
+      LAB_SERVER: boot,
       LAB_API: `http://${api}`,
       LAB_CONFIG: `${out}/config.yaml`,
       PORT: '0',
@@ -174,21 +170,23 @@ async function standIn(): Promise<string> {
   let said = '';
   for await (const chunk of page.stdout) {
     said += new TextDecoder().decode(chunk);
-    const url = said.match(/http:\S+/)?.[0];
-    if (url) return url;
+    const url = said.match(/^lab stand-in page at (\S+)\n/)?.[1];
+    if (url) return { url: readmePage(url), boot };
+    if (said.includes('\n')) throw new Error('Unexpected stand-in address');
   }
   throw new Error('serve-lab.ts stopped');
 }
 
 async function cards(chrome: Page) {
-  const url = await standIn();
+  const { url, boot } = await standIn();
   for (const lang of LANGS)
     for (const theme of THEMES)
       for (const card of CARDS) {
         await chrome.window(540, 1700, 2, theme);
         await chrome.open(url);
         await chrome.run(
-          (view, tab, language, theme) => {
+          (view, tab, language, theme, expected) => {
+            if (location.href !== expected) throw new Error('Unexpected stand-in page');
             localStorage.clear();
             localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view, tab }));
             localStorage.setItem('cli-proxy-language', JSON.stringify({ state: { language } }));
@@ -198,18 +196,32 @@ async function cards(chrome: Page) {
           card.view,
           card.tab,
           lang,
-          theme
+          theme,
+          url
         );
         await chrome.open(url);
         const what = `${lang} ${card.view} ${theme}`;
         const { box, under } = await settled(chrome, what, card.heading);
         for (const side of ['x', 'y', 'width', 'height'] as const)
           box[side] = Math.round(box[side] * 2) / 2;
-        clean(what, await chrome.run(() => document.body.innerText));
+        const source = await chrome.run(async (expected, server) => {
+          if (location.href !== expected) throw new Error('Unexpected stand-in page');
+          const response = await fetch('/v0/management/quota-pilot/snapshot?ledger=1', {
+            cache: 'no-store',
+            redirect: 'error',
+          });
+          if (!response.ok || response.headers.get('X-CPA-SERVER-ID') !== server)
+            throw new Error('Unexpected stand-in server');
+          const snapshot = await response.json();
+          if (location.href !== expected) throw new Error('Unexpected stand-in page');
+          return { snapshot, words: document.body.innerText };
+        }, url, boot);
+        readmeScene(source.snapshot, boot);
+        clean(what, source.words);
         const image = await chrome.picture(box);
         // One CSS px is one pixel of the picture here: Chrome sets an image on whole CSS px, and would
         // stretch a card that ends on half of one.
-        const high = lang === 'zh-TW' ? (card.zhHigh ?? card.high) : card.high;
+        const high = Math.ceil(box.height) + 40;
         const height = high * 2 + 40;
         await chrome.window(1080, height, 1, theme);
         const { png } = await shoot(chrome, tile(image, under, theme, high), height);
@@ -232,8 +244,10 @@ function find(heading: string) {
       let under = card.parentElement;
       while (under && /^rgba\(.*, 0\)$/.test(getComputedStyle(under).backgroundColor))
         under = under.parentElement;
+      const rows = card.querySelectorAll('[role="table"] [role="row"][data-layout="quota"]');
+      const bottom = rows[4]?.getBoundingClientRect().bottom;
       return {
-        box: { x, y, width, height },
+        box: { x, y, width, height: bottom ? bottom - y : height },
         under: under ? getComputedStyle(under).backgroundColor : '',
         words: card.innerText.replace(/\d+/g, '#'),
         loading: /Loading|Reading quotas|Reading settings|正在讀取|正在載入|讀取中/.test(

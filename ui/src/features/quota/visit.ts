@@ -9,11 +9,6 @@ export type Destination = {
   session?: string;
   /** An explicit Usage total can include accounts no longer in the current snapshot. */
   usageScope?: string;
-  /** For Settings: the model whose replacements were asked for, and whether it was who may pay. */
-  choice?: string;
-  permissions?: boolean;
-  /** The provider whose accounts were asked for. */
-  accounts?: string;
 };
 
 /** The place in Settings that a link of the Ledger leads to. */

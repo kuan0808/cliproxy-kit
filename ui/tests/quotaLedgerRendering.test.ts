@@ -547,7 +547,7 @@ describe('QuotaLedger rendering', () => {
     const family = windows.find((w) => w.kind === '7d_fable')!;
     const week = windows.find((w) => w.kind === '7d')!;
     family.stale = false;
-    family.resetAtMs = week.resetAtMs;
+    family.resetAtMs = week.resetAtMs! + 60;
     const account = () =>
       render({
         snapshot: { status: 'live', snapshot: live, failure: null },

@@ -281,11 +281,6 @@ export function QuotaUsageView({
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The last report supplies the picker only, never figures for a new filter.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
-  // The cards always show the current limits, including when the table covers 7 or 30 days.
-  const current =
-    !loading && !activityOnly && usage?.scope === scope && isWindowRange(usage.range) && drawn === lens
-      ? cards.find((card) => !card.provider && card.kind === drawn && card.known !== 0)
-      : undefined;
   const views = onView && crossable && (tab === 'all' || crossing);
   const periods = (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
@@ -442,7 +437,6 @@ export function QuotaUsageView({
                 {observed && <span>{t('quota_usage.observed_note')}</span>}
               </div>}
               <UsageTable
-                currentUsed={current && current.used / 100}
                 loading={loading}
                 controls={lens !== '5h' && periods}
                 explanation={(!activityOnly || usage.composition.requests > 0) && (
