@@ -502,6 +502,23 @@ describe('usage view', () => {
     expect(none).not.toMatch(/NaN|0 of 0/);
   });
 
+  test('provider totals omit signed-out quota while the account keeps its usage', () => {
+    const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    const [, bob] = live.providers.claude.credentials;
+    Object.assign(bob, { readFailure: 'refused', readStatus: 401 });
+    const ledger = buildLedger(live, 'all', '', SNAPSHOT_MS);
+    for (const scope of ['provider:claude', 'all']) {
+      const cards = lensCards(ledger, scope);
+      const week = cards.find((c) => c.kind === '7d' && (!c.provider || c.provider === 'claude'))!;
+      expect(week).toMatchObject({ used: 100, capacity: 100, known: 1 });
+      expect(week.segments).toEqual([{ label: 'a•••', used: 100 }]);
+      expect(render({ cards, scope, lens: '7d' })).toContain('Not counted: b•••');
+    }
+    const own = lensCards(ledger, bob.id).find((card) => card.kind === '7d')!;
+    expect(own.used).toBeCloseTo(37);
+    expect(own.capacity).toBe(100);
+  });
+
   test('a provider card stays, with a dash, for a window that only a disabled account reports', () => {
     const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
     const { claude } = live.providers;

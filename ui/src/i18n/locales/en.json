@@ -196,6 +196,7 @@
     "resting_other": "Resting until {{when}} · {{count}} failures",
     "view_usage": "Usage",
     "pool_unread": "Not read yet: {{list}}",
+    "pool_excluded": "Not counted: {{list}}",
     "no_window": "Not applicable",
     "observed_usage_only": "Usage only · remaining quota unavailable",
     "observed_period": "Google · Last 7\u00a0days",

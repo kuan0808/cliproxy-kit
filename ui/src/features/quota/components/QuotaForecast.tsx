@@ -360,7 +360,8 @@ function ProviderForecast({
     ? group.rows.filter((row) => active.some((a) => a.id === row.key))
     : [];
   const sharedOnly = accountRows(eligible).filter((row) =>
-    inUse(row) && row.absent.includes(view.kind) && measured.some((a) => a.id === row.key)
+    inUse(row) && row.canReturn && row.absent.includes(view.kind) &&
+    measured.some((a) => a.id === row.key)
   );
   const pool = group && (run?.projection || model)
     ? poolOf(eligible, view.kind, !!group.choice?.limited, now, !!model)
@@ -379,6 +380,9 @@ function ProviderForecast({
   const stop = pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
+  const excluded = pool?.excluded.filter((row) =>
+    stopped || !run?.unknownAccounts.includes(row.key)
+  );
   const raw = !!pool && (!run || !!run.unknown || !!stop);
   const balance = raw ? pool.left / 100 : view.left;
   const capacity = raw ? pool.capacity : view.capacity * 100;
@@ -503,6 +507,13 @@ function ProviderForecast({
             model,
             remaining: formatShare(pool.left / 100, locale),
             usable: formatShare(balance, locale),
+          })}
+        </p>
+      )}
+      {!!excluded?.length && (
+        <p className={styles.note}>
+          {t('quota_ledger.pool_excluded', {
+            list: excluded.map((row) => row.label).join(t('quota_usage.list_separator')),
           })}
         </p>
       )}

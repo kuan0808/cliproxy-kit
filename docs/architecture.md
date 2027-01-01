@@ -2177,6 +2177,10 @@ Browser history carries only an index. A return reads the current report again.
 The Ledger and Usage use one current reading per provider, account and limit. A duplicate
 sign-in counts once. A shared scope within that limit contributes its latest observation once.
 Absent limits leave the denominator. Unread accounts count toward coverage only.
+Accounts that are signed out, disabled or paused indefinitely keep their own readings.
+They contribute no balance, capacity, usage, segment or reset to the current provider totals
+in Ledger, Usage and Forecast. Ledger names excluded accounts below the total. A timed pause
+keeps the account in the pool. Historical usage still includes its original contributors.
 The Ledger adds the remaining percentages and Usage adds the spent percentages across plans.
 When a positive model balance resets at or before the end of a known block, it contributes zero
 points to the total left. Its actual reading still determines usage. The two numbers no longer

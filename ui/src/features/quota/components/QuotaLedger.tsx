@@ -469,6 +469,7 @@ function ProviderCard({
   const part = usedOfShown(group);
   const none = !accounts.some(inUse);
   const totals = !pick && accounts.length > 1 && !none && groupKinds.size > 0;
+  const excluded = new Set(Object.values(group.pools).flatMap((pool) => pool?.excluded ?? []));
   const noteId = useId();
   const [explained, setExplained] = useState(false);
 
@@ -544,6 +545,14 @@ function ProviderCard({
         </div>
       )}
 
+      {totals && excluded.size > 0 && (
+        <p className={styles.method}>
+          {t('quota_ledger.pool_excluded', {
+            list: Array.from(excluded, (row) => identityOf(row).name)
+              .join(t('quota_usage.list_separator')),
+          })}
+        </p>
+      )}
       {totals && (
         <p id={noteId} hidden={!explained} className={styles.method}>
           {t('quota_ledger.method_note')}

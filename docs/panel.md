@@ -17,7 +17,9 @@ can still be waiting for its first reading. If a read fails, **Retry** keeps the
 The last successful figures stay visible with a warning when available.
 
 - **Ledger** lists accounts in the same order as **Settings**. Each percentage is the quota left. Tap **Total left**
-  for the calculation. Every account in use with that limit contributes 100% regardless of plan.
+  for the calculation. Signed-out accounts and accounts paused indefinitely keep their readings
+  but are listed below the total as excluded. Each remaining account in use with that limit
+  contributes 100% regardless of plan.
   Two sign-ins for the same account and two readings of a shared limit count once. Unread accounts
   are named separately. An account you [switch off](configuration.md#accounts-in-use) keeps its
   figures and leaves the total. If all accounts are off, there is no total.

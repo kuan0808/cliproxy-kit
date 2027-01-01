@@ -17,7 +17,7 @@ import type {
 } from '@/types';
 import { providerRank, type QuotaTabId } from './constants';
 import { planLabel } from './usageFormat';
-import { accessOf, displayQueue, serving, worldOf, type Policy } from './accountChoice';
+import { accessOf, canReturn, displayQueue, serving, worldOf, type Policy } from './accountChoice';
 import { orderOf } from './settingsDraft';
 
 export const LEDGER_WEEKLY_KIND = '7d';
@@ -135,6 +135,7 @@ export interface LedgerPool {
   known: number;
   /** Accounts in use with the window not read yet: their use is not in `used`. */
   unread: LedgerRow[];
+  excluded: LedgerRow[];
 }
 
 export interface Ledger {
@@ -277,13 +278,16 @@ export const poolOf = (
   // The opaque scope is reused across durations. Deduplicate within one provider and kind.
   const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
   const unread: LedgerRow[] = [];
-  const stops = new Map<LedgerRow, WindowStop | null>();
+  const excluded: LedgerRow[] = [];
   for (const row of rows) {
     // Only Forecast knows which accounts can serve a model on their shared week.
     const limit = sharedWeek && row.absent.includes(kind) ? '7d' : kind;
     const window = row.windows.find((w) => w.kind === limit);
     if (!window && row.absent.includes(kind)) continue;
-    if (inUse(row)) stops.set(row, window ? windowStop(row.windows, kind, now) : null);
+    if (inUse(row) && !row.canReturn) {
+      excluded.push(row);
+      continue;
+    }
     if (!window) {
       unread.push(row);
       continue;
@@ -295,14 +299,15 @@ export const poolOf = (
     if (!previous || (inUse(row) === inUse(previous.row) ? newer : inUse(row)))
       distinct.set(scope, { row, window });
   }
-  if (!distinct.size && !limited) return null;
+  if (!distinct.size && !limited && !excluded.length) return null;
   const readings = [...distinct.values()].filter(({ row }) => inUse(row));
   const awaited = unread.filter(inUse);
   const byRow = new Map([...distinct.values()].map(({ row, window }) => [row, window]));
   const missing = new Set(unread);
-  const eligible = [...stops].flatMap(([row, stop]) => row.canReturn ? [stop] : []);
+  const stops = new Map(readings.map(({ row }) => [row, windowStop(row.windows, kind, now)]));
+  const eligible = [...stops.values()];
   // A total is unavailable only if every applicable account is blocked. The first reset wins.
-  const stop = eligible.length && eligible.every((s) => s !== null)
+  const stop = !awaited.length && eligible.length && eligible.every((s) => s !== null)
     ? eligible.reduce((a, b) => (a.resetAtMs ?? Infinity) <= (b.resetAtMs ?? Infinity) ? a : b)
     : null;
   return {
@@ -325,6 +330,7 @@ export const poolOf = (
     capacity: (readings.length + awaited.length) * 100,
     known: readings.length,
     unread: awaited,
+    excluded,
   };
 };
 
@@ -433,7 +439,7 @@ export function buildLedger(
           serving: cred.sessions > 0,
           next: cred.id === nextId,
           unavailable: cred.unavailable,
-          canReturn: accessOf(cred)?.until !== null,
+          canReturn: canReturn(accessOf(cred)),
           returnsOn: returnsOn(cred),
           use: cred.use,
           useUntilMs: cred.useUntilMs,

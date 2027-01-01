@@ -216,6 +216,7 @@
     "resting_other": "На паузе до {{when}} · {{count}} сбоя",
     "view_usage": "Расход",
     "pool_unread": "Ещё нет показаний: {{list}}",
+    "pool_excluded": "Не учтены: {{list}}",
     "no_window": "Не применяется",
     "observed_usage_only": "Только расход · остаток квоты недоступен",
     "observed_period": "Google · Последние 7\u00a0дней",

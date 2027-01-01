@@ -374,6 +374,13 @@ export function QuotaUsageView({
                     </i>
                   ))}
                 </span>
+                {!!card.excluded?.length && (
+                  <span className={styles.lensName}>
+                    {t('quota_ledger.pool_excluded', {
+                      list: card.excluded.join(t('quota_usage.list_separator')),
+                    })}
+                  </span>
+                )}
               </button>
             );
           })}

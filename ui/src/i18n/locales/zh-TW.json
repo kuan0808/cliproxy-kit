@@ -186,6 +186,7 @@
     "resting": "暫停至 {{when}}，已失敗 {{count}} 次",
     "view_usage": "用量",
     "pool_unread": "還沒讀到：{{list}}",
+    "pool_excluded": "未計入：{{list}}",
     "no_window": "不適用",
     "observed_usage_only": "僅顯示用量 · 無法取得剩餘額度",
     "observed_period": "Google · 最近 7 天",

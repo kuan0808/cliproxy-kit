@@ -776,6 +776,16 @@ describe('the choice of accounts', () => {
     expect(html).not.toContain('Not read yet');
   });
 
+  test('the total names the excluded account once and its row keeps its reading', () => {
+    const html = page(chosen(on, on, undefined, { read_failure: 'refused', read_status: 401 }));
+    const total = poolRow(html);
+    expect(total).toContain('0% / 100%');
+    expect(total).toContain('Used up · Resets');
+    expect(total).not.toContain('63%');
+    expect(total.match(/Not counted: b•••/g)).toHaveLength(1);
+    expect(html).toContain('>Weekly </span>63% left');
+  });
+
   test('nobody in use gives no pool or estimate', () => {
     const html = page(chosen({ use: 'off' }, { use: 'off' }, [0, 2]));
     expect(html).toContain('No accounts in use');

@@ -94,8 +94,10 @@ terminal to switch account. [Setup and limits](docs/clients.md#in-codexs-footer)
   <img align="right" width="400" src="docs/images/readme/ledger-light.png" alt="Ledger shows the available Claude account, its remaining limits and when blocked accounts return">
 </picture>
 
-**Ledger** shows the active session count, available accounts and remaining quota. The total excludes model
-quota that expires before you can use it. When a limit runs out, **Back** marks the reset
+**Ledger** shows the active session count, available accounts and remaining quota. Signed-out
+accounts and accounts paused indefinitely keep their readings but are listed below the total
+as excluded. The total also excludes model quota that expires before you can use it.
+When a limit runs out, **Back** marks the reset
 that lets the account serve again. Press its status or name to open its choices. In **Settings**,
 choose a model below the account order to see which account a new session would get and why.
 

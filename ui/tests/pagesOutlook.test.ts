@@ -305,12 +305,13 @@ describe('projecting measured demand across plans', () => {
       model.accounts[i].resetAtMs = resetAtMs;
     }
     views.push(model);
-    const headline = () => render(trial, model.kind).split('class="headline"')[1].split('</div>')[0];
-    return { rows, model, headline };
+    const card = () => render(trial, model.kind);
+    const headline = () => card().split('class="headline"')[1].split('</div>')[0];
+    return { rows, model, card, headline };
   };
 
   test('idle Fable shows the first reset unless access is blocked beyond it', () => {
-    const { rows, model, headline } = idleFable();
+    const { rows, model, card, headline } = idleFable();
     const stopped = headline();
     expect(stopped).toContain('Used up · Resets');
     expect(stopped).toContain(formatTime(NOW_MS + 2 * HOUR, 'en'));
@@ -318,27 +319,56 @@ describe('projecting measured demand across plans', () => {
 
     model.paces[0].unknown = 'flat';
     for (const row of rows) row.reason = 'cooling down on some model';
-    expect(headline()).toContain('Account paused · a•••, b•••');
+    expect(card()).toContain('Account paused · a•••, b•••');
+    expect(card()).not.toContain('class="bigValue"');
     for (const row of rows) Object.assign(row, { readFailure: 'refused', readStatus: 401 });
-    expect(headline()).toContain('Signed out · a•••, b•••');
+    expect(card()).toContain('Signed out · a•••, b•••');
+    expect(card()).not.toContain('class="bigValue"');
   });
 
   test.each(['login', 'paused'])('idle Fable ignores the earlier reset during %s', (why) => {
-    const { rows, headline } = idleFable();
+    const { rows, card, headline } = idleFable();
     const excluded = rows[1];
     if (why === 'login') Object.assign(excluded, { readFailure: 'refused', readStatus: 401 });
     else excluded.reason = 'cooling down on some model';
     for (const first of [false, true]) {
       if (first) rows.reverse();
       const stopped = headline();
+      expect(stopped).toContain('class="bigOf"> / 100%');
       expect(stopped).toContain('Used up · Resets');
       expect(stopped).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
       expect(stopped).not.toContain(formatTime(NOW_MS + 2 * HOUR, 'en'));
     }
-    excluded.windows.find((w) => w.kind === '7d_fable')!.stale = true;
+    const limit = excluded.windows.find((w) => w.kind === '7d_fable')!;
+    limit.remaining = 0.6;
+    expect(headline()).toContain('class="bigValue">0%');
+    expect(card()).toContain('Not counted: b•••');
+    limit.stale = true;
     expect(headline()).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
     excluded.windows = [];
     expect(headline()).toContain(formatTime(NOW_MS + 4 * HOUR, 'en'));
+  });
+
+  test('a spent week excludes signed-out quota with and without a projection', () => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    a.windows[0].remaining = 0;
+    b.windows[0].remaining = 0.6;
+    Object.assign(b, { readFailure: 'refused', readStatus: 401 });
+    const week = trial.history.providers[0].views[0];
+    week.accounts[0].left = 0;
+    week.accounts[1].left = 0.6;
+    week.pooled = [[NOW_MS, 0.6, 2]];
+    week.left = 0.6;
+    for (const unknown of [null, 'flat']) {
+      week.paces[0].unknown = unknown;
+      if (unknown) week.paces[0].burn = 0;
+      const html = render(trial, '7d');
+      expect(html).toContain('class="bigValue">0%');
+      expect(html).toContain('class="bigOf"> / 100%');
+      expect(html).toContain('Used up · Resets');
+      expect(html).toContain(unknown ? 'Not counted: b•••' : 'b••• · Not included in forecast');
+    }
   });
 
   const scheduledReturn = () => {

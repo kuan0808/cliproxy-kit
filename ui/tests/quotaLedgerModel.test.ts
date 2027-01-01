@@ -237,20 +237,45 @@ describe('the accounts in use', () => {
     ).groups[0];
   const off = { use: 'off' };
 
-  test('only accounts that can return decide the weekly reset, without changing totals', () => {
+  test('the weekly reset, total and segments count the same accounts', () => {
     const spent = account('a', 100);
     const signedOut = account('b', 40, { read_failure: 'refused', read_status: 401 });
     const paused = account('c', null, { reason: 'cooling down on some model' });
-    const pool = group([spent, signedOut, paused]).pools['7d'];
-    expect(pool).toMatchObject({
-      stop: { kind: '7d', resetAtMs: Date.parse(RESET) },
-      left: 60,
-      capacity: 300,
-      known: 2,
-    });
+    for (const rows of [[spent, signedOut, paused], [paused, signedOut, spent]]) {
+      const ledger = group(rows);
+      const pool = ledger.pools['7d']!;
+      expect(pool).toMatchObject({
+        stop: { kind: '7d', resetAtMs: Date.parse(RESET) },
+        left: 0,
+        used: 100,
+        capacity: 100,
+        known: 1,
+        unread: [],
+      });
+      expect(pool.segments).toEqual([{ label: 'a•••', used: 100 }]);
+      expect(pool.excluded.map((row) => row.label).sort()).toEqual(['b•••', 'c•••']);
+      expect(ledger.rows[1].windows[0].remaining).toBe(60);
+    }
     expect(group([spent, account('c', null)]).pools['7d']?.stop).toBeUndefined();
-    expect(group([account('a', 100, { read_failure: 'refused', read_status: 401 }), paused])
-      .pools['7d']?.stop).toBeUndefined();
+    const none = group([signedOut, paused]).pools['7d']!;
+    expect(none).toMatchObject({ left: 0, capacity: 0, known: 0, segments: [] });
+    expect(none.stop).toBeUndefined();
+  });
+
+  test('a timed pause counts, and an indefinite pause cannot replace a shared reading', () => {
+    const cooling = { reason: 'cooling down on some model' };
+    const held = account('a', 40, { ...cooling, held_until: RESET });
+    const paused = account('b', 10, cooling);
+    const shared = [held, paused].map((row, i) => ({
+      ...row,
+      windows: row.windows.map((w) => ({
+        ...w, scope: 'shared', observed_at: new Date(NOW_MS - (1 - i) * 60_000).toISOString(),
+      })),
+    }));
+    const pool = group(shared).pools['7d']!;
+    expect(pool).toMatchObject({ left: 60, used: 40, capacity: 100, known: 1 });
+    expect(pool.segments).toEqual([{ label: 'a•••', used: 40 }]);
+    expect(pool.excluded.map((row) => row.label)).toEqual(['b•••']);
   });
 
   test('the mean covers those alone, and one that is left out keeps an empty segment', () => {
@@ -384,9 +409,8 @@ describe('the accounts in use', () => {
     const rest = group([account('a', 60), account('b', 20, { ...gone, ...off })], choice(1, 1));
     expect(usedOfShown(rest)).toEqual({ used: 1, total: 1 });
     expect(rest.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
-    // With nobody left out it counts as it did.
     const all = group([account('a', 60), account('b', 20, gone)]);
-    expect(all.pools['7d']).toMatchObject({ used: 80, capacity: 200, known: 2 });
+    expect(all.pools['7d']).toMatchObject({ used: 60, capacity: 100, known: 1 });
     const active = group([
       account('a', 90, { disabled: true }),
       account('a2', 60, { same_as: 'claude-a.json' }),

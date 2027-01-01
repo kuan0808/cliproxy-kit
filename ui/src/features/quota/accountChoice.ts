@@ -110,6 +110,8 @@ export function accessOf(cred: QuotaPilotCredential): AccountFacts['cannot'] {
   return { why: 'rest', until: cred.rest.untilMs, failures: cred.rest.moments };
 }
 
+export const canReturn = (access: AccountFacts['cannot']) => access?.until !== null;
+
 function cannotOf(cred: QuotaPilotCredential, provider: Provider): AccountFacts['cannot'] {
   const access = accessOf(cred);
   if (access?.why === 'disabled' || access?.why === 'login') return access;

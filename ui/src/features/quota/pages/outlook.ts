@@ -14,7 +14,7 @@ import type {
   QuotaPilotTimelinePace,
   QuotaPilotTimelineView,
 } from '@/types';
-import { accessOf } from '../accountChoice';
+import { accessOf, canReturn } from '../accountChoice';
 import { activeSignIns, sameReset } from '../ledgerModel';
 
 const MIN = 60_000;
@@ -244,7 +244,7 @@ export function projectedTimeline(
           !view.ineligible?.includes(cred.id) &&
           (cred.absent.includes(view.kind) || cred.windows.some((w) => w.kind === view.kind));
       });
-      if (included.length && included.every((c) => c.access?.until === null)) {
+      if (included.length && !included.some((c) => canReturn(c.access))) {
         const signedOut = included.filter((c) => c.access?.why === 'login');
         return signedOut.length
           ? past('login', signedOut.map((c) => c.id))
@@ -291,8 +291,7 @@ export function projectedTimeline(
         const until = temporary ? cred.useUntilMs ?? Infinity : Infinity;
         const account = members.get(id);
         const shared = weekAccounts.get(id);
-        if (access?.why === 'login') return 'login';
-        if (access?.until === null) return 'paused';
+        if (!canReturn(access)) return access?.why === 'login' ? 'login' : 'paused';
         if (reason && measured?.unknownAccounts.includes(id)) return reason;
         const lastLimit = lastChange(id);
         if (lastLimit > since) return 'limit_changed';
