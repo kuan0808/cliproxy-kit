@@ -2479,8 +2479,8 @@ context size shows the built-in one in grey; emptying the field takes the model'
 `context_lengths`.
 
 **Extra usage** is described under [Payer rules](#payer-rules). **Help**, at the top of this view,
-explains how to read the page, what happens when quota runs out and
-how the tools on a computer are set up.
+explains how to read the page (the ring only while one is drawn), what happens when quota runs
+out and how the tools on a computer are set up.
 
 #### Local examples
 

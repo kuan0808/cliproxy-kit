@@ -86,7 +86,7 @@ export function Lane({ at, now, text }: { at: number | null; now: number; text: 
         {left && (
           <>
             <i className={styles.wait} style={styleOf({ width: `max(0px, ${left} - 11px)` })} />
-            <i className={styles.ring} style={styleOf({ left })} />
+            <i data-ring="" className={styles.ring} style={styleOf({ left })} />
           </>
         )}
       </span>

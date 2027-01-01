@@ -68,8 +68,10 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
   const typing = matchMedia('(hover: hover) and (pointer: fine)').matches;
   const withKeys = (key: string) =>
     sentences(i18n.resolvedLanguage, [say(key), typing ? keysHere(say(`${key}_keys`)) : '']);
-  /** The gray column, where the page has room to draw it. */
-  const zone = !!document.querySelector('[data-zone]')?.getClientRects().length;
+  /** The ring and the gray column, where the page has room to draw them. */
+  const drawn = (mark: string) => !!document.querySelector(`[${mark}]`)?.getClientRects().length;
+  const zone = drawn('data-zone');
+  const ring = drawn('data-ring');
   /** Its commands are for the computer that shows the page. */
   const windows = /^Win/.test(navigator.platform);
   const commands = windows ? POWERSHELL : SHELL;
@@ -101,12 +103,14 @@ export function Help({ anchor, onClose }: { anchor?: HTMLElement | null; onClose
               </dt>
               <dd>{say('how_bars')}</dd>
             </div>
-            <div>
-              <dt>
-                <span className={styles.ring} />
-              </dt>
-              <dd>{say('how_ring')}</dd>
-            </div>
+            {ring && (
+              <div>
+                <dt>
+                  <span className={styles.ring} />
+                </dt>
+                <dd>{say('how_ring')}</dd>
+              </div>
+            )}
             {zone && (
               <div>
                 <dt>

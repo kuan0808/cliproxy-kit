@@ -84,13 +84,13 @@ test('keys are told only to those with a mouse and a keyboard', async () => {
   expect(all()).toContain(i18n.t('quota_help.how_drag'));
 });
 
-test('the gray column is explained only where the page draws it', async () => {
-  const words = i18n.t('quota_help.how_zone');
+test.each(['zone', 'ring'])('the %s is explained only where the page draws it', async (mark) => {
+  const words = i18n.t(`quota_help.how_${mark}`);
   await open();
   expect(all()).not.toContain(words);
   page.unmount();
   const column = document.body.appendChild(document.createElement('i'));
-  column.dataset.zone = '';
+  column.dataset[mark] = '';
   column.getClientRects = () => [{}] as never;
   await open();
   expect(all()).toContain(words);
