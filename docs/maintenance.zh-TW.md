@@ -46,7 +46,7 @@
 | 從商店安裝失敗 | 面板只等 30 秒，從 GitHub 下載太慢就會失敗：改用[手動安裝](install.zh-TW.md#外掛)。 |
 | 桌面版的額度列還沒有額度 | 桌面版的對話在第一則回覆時才回報額度。 |
 | 插件底下沒有 Quota Pilot | 重新整理面板，並確認 `plugins.enabled: true`。 |
-| 你請供應商重設額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | 閒置後先按**重新整理**讀取目前額度。若用量查詢顯示用量下降，等一分鐘再按一次，讀數吻合且符合[重設時間條件](architecture.md#the-proxys-cooldown-after-a-reset-in-place)時就能提前確認。若是從回應標頭讀到用量下降，則等五分鐘讓帳本自動判定。檢查讀取是否失敗，以及方案或時段是否改變。同一時段較早的有效讀數仍可用來比對最高用量。 |
+| 額度提前恢復，proxy 仍拒絕那個帳號（`model_cooldown`、`All credentials for model … are cooling down`） | 閒置後先按**重新整理**讀取目前額度。若用量查詢顯示用量下降，想提前確認可等一分鐘再按一次。若是從回應標頭讀到用量下降，請等五分鐘。若帳號仍在冷卻，請檢查讀取是否失敗、方案是否改變，以及讀數是否符合[解除冷卻規則](architecture.md#the-proxys-cooldown-after-a-reset-in-place)。 |
 | proxy 的 log 寫著 `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 以前的版本不會載入這個 quota-pilot：把 CLIProxyAPI 更新到 8.0.66 以上，再重新啟動。 |
 | 額度列、Codex 狀態列或 `quota-session` 顯示 `先傳一則訊息，或檢查登入` | 這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。一週沒有請求的金鑰，proxy 會視為沒用過。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |

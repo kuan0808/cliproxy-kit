@@ -143,6 +143,10 @@ You pick the pace: from the last hour to the last week.
 
 ### Keep working when a model is used up
 
+When Quota Pilot confirms that weekly quota has refilled ahead of schedule, it automatically
+asks the proxy to [lift the account's cooldown](docs/architecture.md#the-proxys-cooldown-after-a-reset-in-place),
+even if the next reset moved later.
+
 List [replacement models](docs/configuration.md#replacement-models) in **Settings**. None are preset.
 A Claude session moves to the next Claude model by itself, once you also set
 `upstream.claude.model-level-cooling: true` in CLIProxyAPI's `config.yaml`. Before it goes to Codex,

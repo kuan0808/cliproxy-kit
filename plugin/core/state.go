@@ -151,8 +151,8 @@ type Cred struct {
 	// refusedAt is when the account last turned a request away while read as used up; a request
 	// it answers clears it. Kept in memory: after a restart one more refusal says it again.
 	refusedAt time.Time
-	// startedOver is when a window's use last fell back without a new period: what a plan change
-	// does, so the plan is read again. In memory only.
+	// A window starting over can signal a plan change, so recheck the profile.
+	// Only the time of the fall matters for that check. Kept in memory.
 	startedOver time.Time
 	// tracks apply the window rules (window.go) to each window kind's readings, and planAt is when
 	// the plan last changed. In memory only: after a restart they start from the windows kept.
@@ -1364,8 +1364,8 @@ func (s *State) mergeWindowsLocked(authID, provider string, windows []Window, co
 	return accepted
 }
 
-// StartedOver tells when a window of the account last started over without a new period, zero when
-// none did since the proxy started.
+// StartedOver reports the time of the last settled fall, including a confirmed
+// fall with a later reset. It returns zero until a fall settles in this process.
 func (s *State) StartedOver(authID string) time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()

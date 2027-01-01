@@ -34,7 +34,7 @@ you left it.
   Each meter shows when its limit resets and the reading's age, with a status only when the
   reading is stale, confirming or unconfirmed. A `~` marks stale figures and totals that
   include them. After an idle spell, **Confirming** can appear
-  beside a `~` while the Ledger checks a drop in usage. The countdown shows the longest
+  beside a `~` while the Ledger checks a drop within the same window. The countdown shows the longest
   the old figure can stay in force. A limit missing or invalid in a usage answer turns stale
   immediately, and the valid ones beside it stay current. A network or HTTP error leaves all
   to age.
@@ -191,13 +191,9 @@ because it identifies the same account across sign-ins.
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset in place** can clear the proxy's cooldown once if quota remains before the scheduled
-  reset. Usage polls or response headers must show both the high and a drop of more than
-  five percentage points for the same account, limit and plan. The Ledger shows the wait.
-  A matching reading by that method after a minute can confirm the drop early. Otherwise
-  a qualifying drop settles after five minutes.
-  [Cooldown rules](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
-  explain which reset times and readings count.
+- **If the reset moves later** and a new window begins, the Ledger shows the new quota
+  immediately. The proxy's [cooldown](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
+  can still be in effect while Quota Pilot confirms the reset.
 - **The forecast is the pace continued,** not a guess at your week: it spends first the account
   whose week resets soonest, refills only the 5-hour and weekly windows, and counts each
   account as 100%, so it makes none for accounts on different plans. A model's week counts the

@@ -691,10 +691,10 @@ A missing window is unknown unless `absent` names it. Each Ledger meter shows th
 model family, duration, coverage and age. Equal observation times appear once per row.
 The plugin checks freshness when it builds the snapshot, using the [pool's age limit](#the-pool).
 The Ledger updates window and credit ages between snapshots. It shows whole seconds, minutes,
-hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a drop awaits confirmation,
-`coverage` is `confirming` and `stale` still describes the figure in force. The Ledger keeps
-its age and stale marker alongside the countdown. Codex credits have a separate state,
-balance left when known, read time and freshness.
+hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a drop within a
+window awaits confirmation, `coverage` is `confirming` and `stale` still describes the figure
+in force. The Ledger keeps its age and stale marker alongside the countdown. Codex credits
+have a separate state, balance left when known, read time and freshness.
 
 The weekly view uses `5h`, `7d` and Claude model weeks such as `7d_fable`.
 The full window view keeps duration, slot and family so a 30-day limit or a Codex
@@ -711,10 +711,11 @@ The live state and the report follow one set of window rules (`core/window.go`):
   accepted for that window, including a pending fall, contributes no quota to live state or the
   log. A late request still contributes its tokens. Reports continue to read historical logs
   in timestamp order.
-- A fall of more than 5 percentage points waits up to 5 minutes. The window starts over if
-  no further reading comes or the last reading is at or below the midpoint between the high
-  and the fall. Otherwise the fall was a late reading. The same method can confirm the fall
-  early with a reading at or below that midpoint at least a minute later. If the fall reported
+- Within the same window, a fall of more than 5 percentage points waits up to 5 minutes.
+  The window starts over if no further reading comes or the last reading is at or below
+  the midpoint between the high and the fall. Otherwise the fall was a late reading.
+  The same method can confirm the fall early with a reading at or below that midpoint
+  at least a minute later. If the fall reported
   a reset, early confirmation must report one too. After a start-over, readings above the
   midpoint within 5 minutes are late.
 - For an hour after a plan change, a fall of any size can start the window over once it settles.
@@ -747,20 +748,25 @@ reset time. An agreeing count without one leaves the decision pending or keeps a
 clear intact. Without early confirmation a qualifying fall settles after the five-minute
 wait, even between the default ten-minute polls.
 
-If the reset moves later, the new period must have started between the high and the fall,
-allowing for `WindowJitter`. The Ledger takes the new window immediately. The same confirmation
-and wait apply to the cooldown, still bounded by the original reset. The new date can stay
-fixed or advance with the readings, as when an unused week always resets seven days from
-now. A restart keeps the pending comparison and the five-minute guard against late readings.
-The Ledger ignores readings from an earlier window. A contradictory reading in the new
-window cancels the comparison but can establish a high for the next fall.
+If the reset moves later, the new reset minus the window duration must fall between the
+high and the drop, allowing for `WindowJitter`. The Ledger takes the new window immediately.
+The same confirmation and wait apply to clearing the cooldown. At confirmation and again
+just before the clear, the new reset may stay fixed or advance by up to the time between
+the drop and the latest reading, allowing for `WindowJitter` in either direction.
+An unused week, for example, can report a reset seven days from each reading.
+
+A restart keeps the comparison for a moved reset and the five-minute guard against late readings.
+A reading rejected as belonging to an earlier window leaves the comparison intact. A
+contradictory reading in the new window cancels the comparison but can establish a high
+for the next fall.
 
 No extra poll is needed. A clear waits for the shared read to finish, including any
 Claude profile check, because a change of plan invalidates the comparison. If the drop is
-still fresh and quota remains before the original reset, quota-pilot calls
+still fresh and that window has quota left before the original reset, quota-pilot calls
 `host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
-own auth index. Missing or contradictory evidence, a credit change or elapsed time without
-a measured fall cannot trigger a clear.
+own auth index. A zero on another window or sign-in does not block that call.
+Missing or contradictory evidence, a credit change or elapsed time without a measured fall
+cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
 time needs no clear, nor does one read less used at or after it with no reset named: the cooldown
 the refusals set ends then, or holds for another window that has not reset. Why quota-pilot makes
@@ -968,8 +974,9 @@ asks no provider.
 
 - **An account's line** is its readings of one window, in time order: a reading is kept when it
   begins a window or rises, a fall once it settles as a reset in place, and a window whose reset
-  passed starts again with nothing used. A reset in place that leaves at most 5 points used is a
-  reset asked for (`reset`); one that leaves more is a changed limit (`limit`). Past 30 minutes
+  passed starts again with nothing used. A later reset marks a new window (`begin`).
+  Only a fall within the same window gets a mark for a requested reset (`reset`, at most
+  5 points used) or a changed limit (`limit`, more than 5 points used). Past 30 minutes
   without a reading the line is the last reading, not a known figure, and the stretch from just
   after that reading to the next is `unread`; polling pauses while the proxy is idle, so a quiet
   night is unread.
@@ -1011,8 +1018,8 @@ asks no provider.
   duration, such as Codex's 30 days); `unread` when an account the proxy holds and the view counts
   has no reading of the window; `no_reading` when no account the proxy holds has one;
   `plans_differ` when the accounts forecast are on different plans, whose percents are of unlike
-  sizes; `limit_changed` when a plan changed or a reset in place left more than 5 points used
-  (`limit`) within the pace on an account forecast; and `flat` when no reading rose within the pace
+  sizes; `limit_changed` when a plan changed or the line has a `limit` mark
+  within the pace on an account forecast; and `flat` when no reading rose within the pace
   while an account forecast served requests that draw on the window and a later reading within the
   pace could show. A request Claude bills to extra usage (fast mode) draws on none, and the forecast
   never reads extra usage. The first four hold for every pace of the view, the last two for the

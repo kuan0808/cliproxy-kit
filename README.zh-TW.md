@@ -137,6 +137,8 @@ Claude Code 的**額度列**主要有三個按鈕：
 
 ### 模型用完也能繼續工作
 
+即使下次重設時間延後，Quota Pilot 確認每週額度提前恢復後，也會自動請 proxy [解除帳號的冷卻](docs/architecture.md#the-proxys-cooldown-after-a-reset-in-place)。
+
 在**設定**列出[替代模型](docs/configuration.zh-TW.md#替代模型)，這份清單預設是空的。在 CLIProxyAPI 的 `config.yaml` 也設定 `upstream.claude.model-level-cooling: true`，Claude 對話就會自動換成下一個 Claude 模型。要送到 Codex 之前，額度列會先問你。
 
 ## 快速開始

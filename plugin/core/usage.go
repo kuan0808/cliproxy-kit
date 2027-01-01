@@ -592,8 +592,7 @@ type Piece struct {
 // Each reading belongs to a window, named by its reset time or else by the account's schedule.
 // Within a window the walk follows the highest reading, as polls and response headers can trail
 // each other (96, 97, 96, 97); a reading of an earlier window, read late, is passed over. A new
-// window shows as a later window, or as a fall that holds (see startsOver): a plan change or a reset
-// the user asked for starts a window over without moving its reset.
+// window can begin with a later reset or, if the reset stays put, a fall that holds (see startsOver).
 func Attribute(entries []LogEntry, account string, s Span) Attribution {
 	out := newAttribution()
 	var last *float64

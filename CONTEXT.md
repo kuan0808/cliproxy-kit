@@ -166,8 +166,8 @@ cooldown can be cleared.
 _Avoid_: early reset, manual reset (in prose)
 
 **Limit change**:
-A reset in place that leaves more than 5 points of the window used, as a changed plan or limit does;
-the Forecast view tells it apart from a reset in place to nothing used.
+A drop within the same window that the [Forecast view](docs/architecture.md#quota-left-over-time)
+attributes to a change in the limit, as when the account changes plans.
 _Avoid_: plan change (one cause of it)
 
 **Left**:
