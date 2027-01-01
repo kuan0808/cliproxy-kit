@@ -246,10 +246,10 @@ export function projectedTimeline(
       });
       if (included.length && included.every((c) => c.access?.why === 'login'))
         return past('login', included.map((c) => c.id));
-      if (!included.length || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) {
-        return past(measured?.unknown ?? undefined, measured?.unknownAccounts);
-      }
       const reason = measured?.unknown === 'plans_differ' ? null : measured?.unknown;
+      if (!included.length || !view.pooled.length || Math.abs(Date.now() - now) > 15 * MIN) {
+        return reason ? past(reason, measured?.unknownAccounts) : past();
+      }
       if (reason && !measured?.unknownAccounts.length) return past(reason);
       const lastChange = (id: string) => {
         const marks = members.get(id)?.marks ?? [];

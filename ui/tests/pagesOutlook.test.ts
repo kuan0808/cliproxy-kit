@@ -280,6 +280,35 @@ describe('projecting measured demand across plans', () => {
     expect(headline).toContain(formatTime(NOW_MS + 5 * HOUR, 'en'));
   });
 
+  test('idle Fable shows the first reset unless access is blocked beyond it', () => {
+    const trial = scenario();
+    const rows = trial.snapshot.providers.claude.credentials;
+    const { views } = trial.history.providers[0];
+    const model = structuredClone(views[0]);
+    model.kind = '7d_fable';
+    model.left = 0;
+    model.pooled = [[NOW_MS, 0, 2]];
+    model.paces[0].burn = 0;
+    for (const [i, row] of rows.entries()) {
+      const resetAtMs = NOW_MS + (i === 0 ? 4 : 2) * HOUR;
+      row.windows.push({ ...row.windows[0], kind: model.kind, remaining: 0, resetAtMs });
+      model.accounts[i].left = 0;
+      model.accounts[i].points = [[NOW_MS, 0]];
+      model.accounts[i].resetAtMs = resetAtMs;
+    }
+    views.push(model);
+    const headline = () => render(trial, model.kind).split('class="headline"')[1].split('</div>')[0];
+    const stopped = headline();
+    expect(stopped).toContain('Used up · Resets');
+    expect(stopped).toContain(formatTime(NOW_MS + 2 * HOUR, 'en'));
+    expect(stopped).not.toContain('Not enough history');
+
+    for (const row of rows) row.reason = 'cooling down on some model';
+    expect(headline()).toContain('Account paused · a•••, b•••');
+    for (const row of rows) Object.assign(row, { readFailure: 'refused', readStatus: 401 });
+    expect(headline()).toContain('Signed out · a•••, b•••');
+  });
+
   const scheduledReturn = () => {
     const trial = scenario();
     const [a, b] = trial.snapshot.providers.claude.credentials;
@@ -779,13 +808,24 @@ describe('projecting measured demand across plans', () => {
     expect(html).not.toContain(a.id);
   });
 
-  test('a named reason survives a missing snapshot or an expired timeline', () => {
+  test.each([
+    { code: 'unread', expected: 'unread', accounts: ['claude-b.json'] },
+    { code: 'plans_differ', expected: 'no_reading', accounts: [] },
+  ])('missing or expired data reports $expected for $code', ({ code, expected, accounts }) => {
     const trial = scenario();
     const [view] = trial.history.providers[0].views;
-    const reason = { unknown: 'unread', unknownAccounts: [view.accounts[1].id] };
-    Object.assign(view.paces[0], reason);
-    expect(projectedTimeline(null, trial.history, '24h')!.providers[0].views[0].paces[0])
-      .toMatchObject(reason);
+    Object.assign(view.paces[0], { unknown: code, unknownAccounts: accounts });
+    const reason = { unknown: expected, unknownAccounts: accounts, points: [] };
+    setSystemTime(NOW_MS);
+    try {
+      expect(projectedTimeline(null, trial.history, '24h')!.providers[0].views[0].paces[0])
+        .toMatchObject(reason);
+    } finally {
+      setSystemTime();
+    }
+    view.pooled = [];
+    expect(project(trial)).toMatchObject(reason);
+    view.pooled = [[NOW_MS, 0.72, 2]];
     trial.history.toMs -= 16 * 60_000;
     expect(project(trial)).toMatchObject(reason);
   });

@@ -376,7 +376,7 @@ function ProviderForecast({
     : null;
   const named = run?.unknownAccounts.length ? reason : null;
   const none = off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
-  const stop = pool?.stop;
+  const stop = run?.unknown === 'login' || run?.unknown === 'paused' ? undefined : pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
   const raw = !!pool && (!run || !!run.unknown || !!stop);
@@ -478,7 +478,7 @@ function ProviderForecast({
               <span className={styles.bigOf}> / {capacity}%</span>
             </span>
           </button>
-          {stopped && !named ? (
+          {stopped ? (
             <p className={styles.pace}>
               {stop ? windowStopText(t, stop, view.kind, now, locale) : t('quota_ledger.health_exhausted')}
             </p>
