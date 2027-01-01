@@ -1,8 +1,8 @@
 // Session-only readings, then each independent window and the policy that applies to it.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { duration, wrapped } from './copy'
+import { wrapped } from './copy'
 import { cacheMinutes, modelLine, resetCaption } from './glance'
-import { bandErrorText, fmtDuration, fmtTokens, fmtUsd, type Palette } from './logic'
+import { bandErrorText, fmtTokens, fmtUsd, type Palette } from './logic'
 import { leftFigure, phrases, resetTime, usedFigure } from './phrases'
 import { accountsPart, quotaPane as pane, type BarOf } from './pane'
 import { settingsRows, type BandInput, type Facts } from './view'
@@ -45,8 +45,6 @@ export function quotaPane(els: Els, P: Palette, i: BandInput, f: Facts, bodyColu
     return pane(els, P, rows, settings, bodyColumns, meter)
   }
   const accounts = accountsPart(els, P, snap, f.acct, now, bodyColumns, meter, locale, !!i.bandError)
-  const at = Math.max(0, ...Object.values(snap.providers).flatMap(p => p.credentials.flatMap(c => c.windows.map(w => Date.parse(w.observed_at) || 0))))
-  if (at) add('age', [t('Quota last read'), now - at < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(now - at), locale))].join(' · '))
   rows.push(<Text key="gap"> </Text>, ...accounts.rows)
   return pane(els, P, rows, [...accounts.items, ...settings], bodyColumns, meter)
 }

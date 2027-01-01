@@ -62,14 +62,12 @@ describe('zh-TW words', () => {
   });
 });
 
-// The band labels the control that ends a route in each language (mod/hooks/offer.ts, `back`).
-// The Ledger must name it with the same words.
 describe('the Ledger names the band control that ends a route', () => {
   for (const [locale, document, word] of [
-    ['en', en, '“Back to requested model”'],
-    ['ru', ru, '«Вернуть модель»'],
-    ['zh-CN', zhCN, '「换回原模型」'],
-    ['zh-TW', zhTW, '「換回原模型」'],
+    ['en', en, 'the Back button'],
+    ['ru', ru, 'кнопку возврата к исходной модели'],
+    ['zh-CN', zhCN, '切回原模型的按钮'],
+    ['zh-TW', zhTW, '換回模型的按鈕'],
   ] as const) {
     test(`${locale} uses ${word}`, () => {
       const text = document.quota_ledger.pick_route_leave_back;

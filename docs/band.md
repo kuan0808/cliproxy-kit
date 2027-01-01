@@ -11,7 +11,7 @@ the first line and the remaining quota below. Reset times appear when both fit. 
 session identifies an account that can take over, its name stays on the first line.
 
 Choose **more** (**Expand** on desktop) for context, cache lifetime and the weekly total.
-**Quota** lists each account’s limits and reset times.
+**Quota** lists each account’s limits, reset times and the age of its oldest reading.
 
 | On the band | Means |
 | --- | --- |

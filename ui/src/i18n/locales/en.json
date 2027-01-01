@@ -275,7 +275,7 @@
     "pick_route_too_long": "Stopped: this session is routed to {{model}} but is too long for it. Raise or clear its context size, or {{leave}}.",
     "pick_route_context_unknown": "Stopped: this session is routed to {{model}}, whose context size is unknown. Set it, or {{leave}}.",
     "pick_route_leave_new_session": "start a new session to leave the route",
-    "pick_route_leave_back": "choose “Back to requested model” in the band",
+    "pick_route_leave_back": "press the Back button in the band",
     "pick_why_only": "{{account}}: {{rank}}. The only account offered for this model.",
     "pick_why_sooner": "{{quota}} resets {{when}}, before {{runner}}’s, {{runnerWhen}}.",
     "pick_why_runner": "{{account}}: {{rank}}. Next: {{runner}}: {{runnerRank}}.",

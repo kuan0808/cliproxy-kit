@@ -221,8 +221,8 @@ func TestTransferOffStopsCrossingsAndKeepsBack(t *testing.T) {
 		t.Fatalf("band config transfer %q", got)
 	}
 	// Neither there nor, unasked, back on Opus: main and side requests alike stop with the band's control named.
-	manualRequest(t, "s1", transferSource, transferMain, "", "Press “Back to requested model” in the band to leave the route.")
-	manualRequest(t, "s1", "claude-haiku-4-5", transferSide, "", "Press “Back to requested model” in the band to leave the route.")
+	manualRequest(t, "s1", transferSource, transferMain, "", "Press the Back button in the band to leave the route.")
+	manualRequest(t, "s1", "claude-haiku-4-5", transferSide, "", "Press the Back button in the band to leave the route.")
 	if ack := f.route(transferMenu); ack.Status != "rejected" || ack.Reason != "routes to another provider are off in the policy" {
 		t.Fatalf("off accepted a route: %+v", ack)
 	}

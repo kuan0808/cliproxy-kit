@@ -400,7 +400,7 @@ func TestAHeldRoutesNoteFitsItsClient(t *testing.T) {
 		{"codex:over", Route{Provider: "codex", Model: "gpt-6-sol"}, "conversation too long for gpt-6-sol"},
 		{"claude:s1", Route{Provider: "claude", Model: "unsized"}, "context size of unsized unknown; hand off first"},
 		{"codex:fits", Route{Provider: "codex", Model: "unsized"}, "context size of unsized unknown"},
-		{"claude:s1", Route{Provider: "codex", Model: "gpt-6-sol"}, "Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route."},
+		{"claude:s1", Route{Provider: "codex", Model: "gpt-6-sol"}, "Routes to another provider are off in the policy. Press the Back button in the band to leave the route."},
 		{"codex:t1", Route{Provider: "claude", Model: opus}, "Routes to another provider are off in the policy. Start a new session to leave the route."},
 	} {
 		if _, note := s.heldRouteLocked(tc.root, tc.route, true, 2000000); note != tc.note {

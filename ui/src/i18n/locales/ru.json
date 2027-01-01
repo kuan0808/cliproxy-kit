@@ -303,7 +303,7 @@
     "pick_route_too_long": "Остановлено: диалог направлен на {{model}}, но слишком длинный для этой модели. Увеличьте или очистите размер её контекста либо {{leave}}.",
     "pick_route_context_unknown": "Остановлено: диалог направлен на {{model}}, размер контекста этой модели неизвестен. Задайте его или {{leave}}.",
     "pick_route_leave_new_session": "начните новый диалог, чтобы выйти из маршрута",
-    "pick_route_leave_back": "нажмите «Вернуть модель» в строке квоты Claude Code",
+    "pick_route_leave_back": "нажмите кнопку возврата к исходной модели в строке квоты Claude Code",
     "pick_why_only": "{{account}}: {{rank}}. Единственный аккаунт для этой модели.",
     "pick_why_sooner": "{{quota}}: сброс {{when}}, раньше, чем у {{runner}} ({{runnerWhen}}).",
     "pick_why_runner": "{{account}}: {{rank}}. Далее {{runner}}: {{runnerRank}}.",

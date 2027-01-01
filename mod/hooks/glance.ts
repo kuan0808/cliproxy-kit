@@ -29,8 +29,14 @@ export function quotaTone(left: number, uncertain = false): Tone {
   return uncertain || left <= 0 ? 'dim' : left < 30 ? 'red' : left < 70 ? 'yellow' : 'green'
 }
 
+export function readingAge(ms: number, { t, locale }: Pick<Facts, 't' | 'locale'>) {
+  if (!Number.isFinite(ms)) return t('unknown')
+  return ms < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(ms), locale))
+}
+
 export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale'>) {
   const { t, locale } = f
+  const age = m.ageMs !== undefined && (m.stale || m.incomplete) ? readingAge(m.ageMs, f) : ''
   const at = Date.parse(m.resetAt ?? '')
   const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
   const reset = at > now ? phrases(locale)('resets', resetTime(at, now, locale))
@@ -40,8 +46,8 @@ export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale
     ? phrases(locale)('resets', resetTime(shared, now, locale)) : t('reset unknown')].join(' · ')
   const own = !blocked ? reset : reset && shared !== at ? m.label + ' ' + reset : ''
   return [
-    blocked, m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '',
-    m.incomplete ? [t('incomplete'), !m.stale && m.age].filter(Boolean).join(' ') : '', pending, own,
+    blocked, m.stale ? [t('stale'), age].filter(Boolean).join(' ') : '',
+    m.incomplete ? [t('incomplete'), !m.stale && age].filter(Boolean).join(' ') : '', pending, own,
   ].filter(Boolean).join(' · ')
 }
 

@@ -39,6 +39,7 @@ function pieces(els: Els, parts: Part[], width: number) {
 }
 
 const sizeOf = (actions: Act[]) => actions.reduce((width, a) => width + 1 + cells(a.label), -1)
+const compactValue = (tile: Tile) => tile.value.replace(' / ', '/')
 
 function flowRows(labels: string[], room: number, gap = 1) {
   let rows = 0
@@ -156,7 +157,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     // On a narrow host the final blank cell can hold the last character of a reset.
     const inner = w - 2
     const edge = cells(x.caption) === inner + 1 && !x.compact
-    const compact = x.value.replace(' / ', '/')
+    const compact = compactValue(x)
     const label = x.short && cells(x.label + ' ' + compact) > inner ? x.short : x.label
     const value = cells(label + ' ' + x.value) > inner ? x.key === 'cache' ? compact.replace(/ (?=\d)/, '') : compact : x.value
     const shorter = x.compact ?? x.caption
@@ -204,6 +205,13 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       full[0] = Math.min(19, Math.max(17, width - 40))
       full[2] = Math.min(21, Math.max(20, width - 38))
       full[1] = width - 2 - full[0] - full[2]
+    }
+    const total = items[5]
+    if (f.locale === 'ru' && total?.key === 'all') {
+      full[2] = Math.max(full[2]!, cells(compactValue(total)) + 2)
+      const rest = width - 2 - full[2]
+      full[1] = Math.max(15, rest - full[0]!)
+      full[0] = rest - full[1]
     }
   }
   if (one && columns === 6 && floor < 21) {

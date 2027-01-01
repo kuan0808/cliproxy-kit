@@ -1193,10 +1193,32 @@ test('quota pane lists every window kind for every account and says what the set
   }
 })
 
-for (const [lang, five, weekly, extra, stale, incomplete, reset, left] of [
-  ['en', '5-hour', 'Weekly', '30-day · Secondary', 'stale 1m ago', 'incomplete 1m ago', 'resets', '100% left'],
-  ['zh-TW', '5 小時', '每週', '30 天 · 次要時段', `資料過時 1${NB}分鐘前`, `讀數不完整 1${NB}分鐘前`, '重設', '剩 100%'],
-  ['ru', '5 часов', 'Неделя', '30 дней · Второй лимит', `устарело 1${NB}мин назад`, `неполные данные 1${NB}мин назад`, 'сброс', 'Осталось 100%'],
+test('each pane account shows its oldest reading once, independent of other accounts and providers', async ($, on) => {
+  const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+  const [d, k] = snap.providers.claude!.credentials
+  d!.windows[0]!.observed_at = iso(-22_000)
+  d!.windows[1]!.observed_at = iso(-25 * 60_000)
+  k!.windows[0]!.observed_at = iso(-7 * 60_000)
+  snap.providers.codex = { health: 'healthy', credentials: [
+    { ...k!, id: 'codex-x', label: 'x•••', windows: [{ ...k!.windows[0]!, observed_at: iso(-22_000) }] },
+    { ...k!, id: 'codex-y', label: 'y•••', windows: [] },
+  ] }
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
+    expect((await pane.find({ key: 'c-claude-d' }))?.text).toContain('25m ago')
+    expect((await pane.find({ key: 'c-claude-k' }))?.text).toContain('7m ago')
+    expect((await pane.find({ key: 'c-codex-x' }))?.text).toContain('just now')
+    expect(linesIn(await pane.drawn() as never).filter(line => /just now|\dm ago/.test(line))).toHaveLength(3)
+    await pane.unmount()
+  }
+})
+
+for (const [lang, five, weekly, extra, stale, incomplete, age, reset, left] of [
+  ['en', '5-hour', 'Weekly', '30-day · Secondary', 'stale', 'incomplete', '1m ago', 'resets', '100% left'],
+  ['zh-TW', '5 小時', '每週', '30 天 · 次要時段', '資料過時', '讀數不完整', `1${NB}分鐘前`, '重設', '剩 100%'],
+  ['ru', '5 часов', 'Неделя', '30 дней · Второй лимит', 'устарело', 'неполные данные', `1${NB}мин назад`, 'сброс', 'Осталось 100%'],
 ] as const) {
   const at = (hours: number, minutes = 0) => new Date(NOW + hours * H + minutes * 60000)
   const clock = (d: Date) => d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
@@ -1223,6 +1245,7 @@ for (const [lang, five, weekly, extra, stale, incomplete, reset, left] of [
       const at = `${surface} at ${bodyColumns} columns`
       const cols = Math.max(36, (surface === 'desktop' ? Math.floor(bodyColumns * .89) : bodyColumns) - 1)
       const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT, props: { ...PANE_MOUNT.props, bodyColumns } } as never)
+      expect((await pane.find({ key: 'c-claude-d' }))?.text).toContain(age)
       const below: { caption: string; bar: number; indents: number[] }[] = []
       for (const [k, kind] of ['5h', '7d', '30d#secondary'].entries()) {
         const [label, caption] = captions[k]!
@@ -1401,7 +1424,7 @@ test('switch walks from the provider to its newest models and routes the session
 
 test('under transfer off the menu offers no provider, and a suspended route keeps back', async ($, on) => {
   const codex = { health: 'healthy', credentials: [{ id: 'codex-k', auth_index: '3', label: 'k•••', order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] }] }
-  const note = 'Routes to another provider are off in the policy. Press “Back to requested model” in the band to leave the route.'
+  const note = 'Routes to another provider are off in the policy. Press the Back button in the band to leave the route.'
   const off: Snap = {
     ...SNAP,
     config: { ...SNAP.config, fallback_map: {}, transfer: 'off' },
@@ -4824,6 +4847,38 @@ for (const surface of ['terminal', 'desktop'] as const) for (const routed of [fa
     await ui.press({ key })
     expect(commands.map(c => c.action)).toEqual([routed ? 'unroute' : 'cancel_preference'])
     await ui.unmount()
+  })
+}
+
+for (const total of ['90%/400%', '151%/200%']) {
+  test(`Russian cards keep ${total} and all readings inside a 60 or 61 column terminal`, async ($, on) => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    if (total === '90%/400%') {
+      const [d, k] = snap.providers.claude!.credentials
+      snap.providers.claude!.credentials = [0.64, 0.26, 0, 0].map((remaining, n) => ({
+        ...(n ? k! : d!), id: n ? 'other-' + n : 'claude-d', order: n + 1, auth_index: String(n + 1),
+        windows: d!.windows.map(w => w.kind === '7d' ? { ...w, remaining } : w),
+      }))
+    }
+    stubSession(on, snap, { ...LOCAL_ENV, LANG: 'ru' })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    for (const width of [55, 56]) {
+      const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(width, false) })
+      for (const row of [['account', 'five', 'week'], ['ctx', 'cache', 'all']]) {
+        let span = 2
+        for (const key of row) {
+          const tile = await ui.find({ key })
+          expect(tile, key).toBeDefined()
+          const cols = Number(tile!.props.width)
+          span += cols
+          const lines = linesIn(tile as never)
+          if (key === 'all') expect(lines).toContain('осталось ' + total)
+          for (const line of lines.slice(0, 2)) expect(columnsOf(line), key).toBeLessThanOrEqual(cols - 2)
+        }
+        expect(span).toBe(width)
+      }
+      await ui.unmount()
+    }
   })
 }
 

@@ -409,14 +409,14 @@ const (
 )
 
 // How a session leaves its route, by its client (a route stop's params.leave): the band's
-// “Back to requested model” for Claude Code, a new session for Codex, which has no band.
+// Back button for Claude Code, a new session for Codex, which has no band.
 const (
 	LeaveBack       = "back"
 	LeaveNewSession = "new_session"
 )
 
 const (
-	leaveBackNote       = "Press “Back to requested model” in the band to leave the route."
+	leaveBackNote       = "Press the Back button in the band to leave the route."
 	leaveNewSessionNote = "Start a new session to leave the route."
 )
 

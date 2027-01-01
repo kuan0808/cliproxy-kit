@@ -393,12 +393,12 @@ codes above it is `false`: no client path qualifies for a stop while every accou
 ([ADR-0014](adr/0014-picks-without-a-resting-last-resort.md)), so the request still goes where the
 original order sends it, and no surface says that nothing was sent. This advisory leaves binding and
 manual recovery rules intact.
-The two route codes are the exception. Intercept stops
+The four route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
-`route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
-session leaves the route, as the stopped turn tells it: `back`, **Back to `<model>`** in the band, for a Claude Code
-session, `new_session` for a Codex session, which has no band. The named model and draft previews carry
+`route_context_unknown`. The `provider` and `model` name the route's target. For Claude Code,
+`leave: back` points to the band's Back button, labelled **Back to `<model>`**. For Codex,
+`leave: new_session` calls for a new session. The named model and draft previews carry
 these route stops in the decision. The separate `/band` and `/session` stop fields report
 account availability and do not predict interception of a held route.
 
@@ -2601,7 +2601,9 @@ does not promise a new account selection.
 
 The switch menu lists each eligible account’s balances with known reset times. A change to the
 transfer policy can close a submenu. Pending cancellation and route removal stay accessible.
-The quota pane marks the expected account for new sessions as an estimate. It lists the [windows in the band snapshot](#reading-quota), one row per kind
+The quota pane marks the expected account for new sessions as an estimate. Each account shows
+the age of its oldest displayed reading. Stale and incomplete windows keep their own marks.
+The pane lists the [windows in the band snapshot](#reading-quota), one row per kind
 any account of the provider reports or says it lacks. Each row keeps its meter space and
 says `no such limit` for a limit its plan lacks, or `not reported yet` for a window it has
 not reported. The labels share one width, and the bars another (6 to 24 columns) that leaves the

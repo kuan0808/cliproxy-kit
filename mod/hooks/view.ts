@@ -52,7 +52,7 @@ import {
 } from './logic'
 
 /** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
-export type Meter = { blocker?: SnapWindow; resetAt?: string; age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
+export type Meter = { blocker?: SnapWindow; resetAt?: string; ageMs?: number; incomplete?: boolean; confirming?: boolean; remaining: number; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
@@ -209,9 +209,7 @@ const resetOf = (iso: string | undefined, stale: boolean, now: number) => {
   return { resetAt: iso, resetUnknown: iso ? !(Date.parse(iso) > now) : stale }
 }
 
-export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
-  const t = translate(locale)
-  const elapsed = now - Date.parse(w.observed_at)
+export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter & { ageMs: number } {
   // A family allowance can outlast the account limits. Like the ledger, show the later
   // restriction and never promise a time when either blocking window has no reset.
   const family = w.kind.startsWith('7d_') || w.kind.includes('@')
@@ -224,7 +222,7 @@ export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: Sess
   const stale = failed || w.stale || w.coverage === 'stale' || limiting && !!cred.stale_coverage
   return {
     blocker,
-    age: !Number.isFinite(elapsed) ? t('unknown') : elapsed < 60_000 ? t('just now') : t('{0} ago', duration(fmtDuration(elapsed), locale)),
+    ageMs: now - Date.parse(w.observed_at),
     remaining: w.remaining * 100, ...resetOf(w.reset_at, stale, now), stale,
     incomplete: limiting && cred.incomplete,
     label: windowName(w.kind, locale), countedIn: countedIn(w, now), confirming: !!w.confirming || w.coverage === 'confirming',

@@ -5,7 +5,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import type { Snap } from '../types'
 import { translate, duration, cells, linesOf, wrapped, windowName, type Locale } from './copy'
 import { choiceText, fmtDuration, fmtPercent, inUse, missingText, planLabel, restingNow, standingText, type Palette, type SessionAccount } from './logic'
-import { quotaTone, resetCaption } from './glance'
+import { quotaTone, readingAge, resetCaption } from './glance'
 import { leftFigure, phrases } from './phrases'
 import { meterOf, type SettingRow } from './view'
 
@@ -57,14 +57,18 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     // row by row.
     const kinds = [...new Set(view.credentials.flatMap(c => [...c.windows.map(w => w.kind), ...(c.absent ?? [])]))]
       .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
-    const accounts = view.credentials.map(c => ({
-      c,
-      meters: kinds.map(kind => {
+    const accounts = view.credentials.map(c => {
+      let oldestMs: number | undefined
+      const meters = kinds.map(kind => {
         const w = c.windows.find(x => x.kind === kind)
-        const m = w && meterOf(w, c, now, locale, failed)
-        return { kind, w, m, label: windowName(kind, locale), caption: m ? resetCaption(m, now, { locale, t }) : t(missingText(c, kind)) }
-      }),
-    }))
+        const label = windowName(kind, locale)
+        if (!w) return { kind, w, m: undefined, label, caption: t(missingText(c, kind)) }
+        const { ageMs, ...m } = meterOf(w, c, now, locale, failed)
+        oldestMs = Math.max(oldestMs ?? 0, ageMs)
+        return { kind, w, m, label, caption: resetCaption(m, now, { locale, t }) }
+      })
+      return { c, meters, age: oldestMs === undefined ? '' : readingAge(oldestMs, { t, locale }) }
+    })
     return { provider, view, accounts }
   })
   // Label, percent, bar, caption. Every bar is as wide as the longest caption that fits beside one
@@ -104,7 +108,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       </Box>,
     )
     if (chosen && !beside) rows.push(<Box key={`n-${provider}`} width={cols}><Text color={P.dim}>{chosen}</Text></Box>)
-    for (const { c, meters } of accounts) {
+    for (const { c, meters, age } of accounts) {
       const mine = acct?.session.auth_id === c.id
       const first = snap.expected?.[provider] === c.id && view.credentials.length > 1
       const blocked = c.disabled || c.unavailable || acct?.session.blocked?.includes(c.id)
@@ -118,8 +122,11 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
       ].filter(Boolean)
       rows.push(
-        <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
-          <Text bold color={P.fg}>{c.label}</Text>
+        <Box key={`c-${c.id}`} marginTop={1} width={cols} columnGap={1} flexWrap="wrap" justifyContent="space-between">
+          <Box columnGap={1}>
+            <Text bold color={P.fg}>{c.label}</Text>
+            {age ? <Text key={`age-${c.id}`} color={P.dim}>{age}</Text> : null}
+          </Box>
           {mine || first ? <Text color={first ? P.green : P.fg}>{[mine && t('this session'), first && phrases(locale)('startsHere')].filter(Boolean).join(' · ')}</Text> : null}
         </Box>,
         <Box key={`s-${c.id}`} flexDirection="column">

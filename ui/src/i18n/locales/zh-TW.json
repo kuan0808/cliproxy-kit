@@ -261,7 +261,7 @@
     "pick_route_too_long": "已停止：這段對話轉到 {{model}}，但對話對它來說太長。請調高或清除它的上下文大小，或{{leave}}。",
     "pick_route_context_unknown": "已停止：這段對話轉到 {{model}}，但它的上下文大小不明。請設定大小，或{{leave}}。",
     "pick_route_leave_new_session": "開新對話，離開這條路線",
-    "pick_route_leave_back": "在額度列按「換回原模型」",
+    "pick_route_leave_back": "在額度列按換回模型的按鈕",
     "pick_why_only": "{{account}}：{{rank}}。只有它能用這個模型。",
     "pick_why_sooner": "{{quota}}在 {{when}} 重設，比 {{runner}} 的 {{runnerWhen}} 早。",
     "pick_why_runner": "{{account}}：{{rank}}。下一個是 {{runner}}：{{runnerRank}}。",
