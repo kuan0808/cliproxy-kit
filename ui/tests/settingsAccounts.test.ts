@@ -106,7 +106,7 @@ const handles = (name: string) =>
 const strip = () => part().querySelector<HTMLElement>('.trouble');
 
 describe('what a row says', () => {
-  const BOTH = ['5-hour 80% left resets Today 22:30', '*Weekly 50% left resets 12/28 10:37'];
+  const BOTH = ['5-hour 80% left resets today 22:30', '*Weekly 50% left resets 12/28 10:37'];
   const lent = (until: number | null) =>
     lend(worldWith([a, b, c]), without('a'), ['acc_a'], until, NOW);
   const filled = setWhenUsedUp(worldWith([a, b, c]), without('a'), 'claude', 'others', NOW);
@@ -136,7 +136,7 @@ describe('what a row says', () => {
         small: '5-hour used up',
         stop: true,
         handles: 'menu, grip, switch on',
-        lines: ['*5-hour 0% left resets Today 22:30', 'Weekly 50% left resets 12/28 10:37'],
+        lines: ['*5-hour 0% left resets today 22:30', 'Weekly 50% left resets 12/28 10:37'],
       },
     ],
     [
@@ -156,7 +156,7 @@ describe('what a row says', () => {
         small: 'Weekly used up',
         stop: true,
         handles: 'menu, grip, switch on',
-        lines: ['5-hour 80% left resets Today 22:30', '*Weekly 0% left resets 12/28 09:00'],
+        lines: ['5-hour 80% left resets today 22:30', '*Weekly 0% left resets 12/28 09:00'],
       },
     ],
     [
@@ -269,7 +269,7 @@ describe('what a row says', () => {
     const said = () => named(cover('a•••'));
     await draw([account('a', { sessions: 2, fiveResetAt: TONIGHT }), b]);
     expect(said()).toBe(
-      'a•••, new sessions start here, 5-hour left 80%, Resets Today 22:30, ' +
+      'a•••, new sessions start here, 5-hour left 80%, Resets today 22:30, ' +
         'Weekly left 50%, Resets 12/28 10:37, In use by 2 sessions'
     );
     await draw([a, b], without('b', 'stop', 'ab'));
@@ -304,7 +304,7 @@ describe('the figures of a row', () => {
     expect(levels()).toEqual(['medium', 'high']);
     await one(limit('7d', 29.4, FRIDAY), limit('5h', 0.2, TONIGHT));
     expect(lines('a•••')).toEqual([
-      '5-hour <1% left resets Today 22:30',
+      '5-hour <1% left resets today 22:30',
       '*Weekly 29% left resets 12/25 16:00',
     ]);
     expect(levels()).toEqual(['low', 'low']);
@@ -375,7 +375,7 @@ describe('when a provider has stopped', () => {
     [
       '5 hours',
       SPENT,
-      'a••• has used up its 5-hour quota, resets Today 22:30.',
+      'a••• has used up its 5-hour quota, resets today 22:30.',
       'Use b•••, c••• until 22:30',
     ],
     [
@@ -414,7 +414,7 @@ describe('when a provider has stopped', () => {
     const later = { ...SPENT, cannot: { why: '5h', until: at('23T23:50') } } as const;
     await draw([account('a', later), account('b', SPENT)]);
     expect(plain(strip()!)).toBe(
-      'Claude has stoppedb••• has used up its 5-hour quota, resets Today 22:30.'
+      'Claude has stoppedb••• has used up its 5-hour quota, resets today 22:30.'
     );
   });
 
@@ -444,7 +444,7 @@ describe('when a provider has stopped', () => {
     expect(strip()!.dataset.tone).toBe('pay');
     expect(plain(strip()!.querySelector('p')!)).toBe(
       'a••• pays for Fable 5.2 nowOther Claude models have stopped: ' +
-        'a••• has used up its 5-hour quota, resets Today 22:30.'
+        'a••• has used up its 5-hour quota, resets today 22:30.'
     );
   });
 

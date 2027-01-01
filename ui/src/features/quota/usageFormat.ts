@@ -87,20 +87,30 @@ export function formatDay(ms: number, locale?: string): string {
   return formatCalendarDay(nearestMinute(ms), locale);
 }
 
-/** A reset has a clock today and a date later. The tooltip gives the time until it resets. */
+/**
+ * A reset has a clock today and a date later: `text` standing alone, `inline` inside a sentence.
+ * The tooltip gives the time until it resets.
+ */
 export const ledgerReset = (t: TFunction, atMs: number | null, now: number, locale?: string) => {
   if (atMs === null || atMs <= now) return null;
   const sameDay = new Date(nearestMinute(atMs)).toDateString() === new Date(now).toDateString();
-  const text = sameDay
-    ? t('quota_ledger.time_today', { time: formatTime(atMs, locale) })
-    : locale?.startsWith('zh')
-      ? formatQuotaDeadline(atMs, locale)
-      : `${formatDay(atMs, locale)} ${formatTime(atMs, locale)}`;
-  return { text, title: formatRelativeInstant(atMs, now, locale) };
+  const time = formatTime(atMs, locale);
+  const title = formatRelativeInstant(atMs, now, locale);
+  if (sameDay) {
+    return {
+      text: t('quota_ledger.time_today', { time }),
+      inline: t('quota_ledger.time_today_inline', { time }),
+      title,
+    };
+  }
+  const text = locale?.startsWith('zh')
+    ? formatQuotaDeadline(atMs, locale)
+    : `${formatDay(atMs, locale)} ${time}`;
+  return { text, inline: text, title };
 };
 
 export function resetText(t: TFunction, atMs: number, now: number, locale?: string) {
-  const when = ledgerReset(t, atMs, now, locale)?.text;
+  const when = ledgerReset(t, atMs, now, locale)?.inline;
   return when ? t('quota_usage.resets_at', { when }) : t('quota_ledger.reset_unknown');
 }
 
@@ -111,7 +121,7 @@ export function windowStopText(
   now: number,
   locale?: string
 ) {
-  const when = ledgerReset(t, stop.resetAtMs, now, locale)?.text;
+  const when = ledgerReset(t, stop.resetAtMs, now, locale)?.inline;
   const why = stop.kind === kind
     ? t('quota_ledger.health_exhausted')
     : t('quota_ledger.blocked_by', { window: kindLabel(t, stop.kind, locale) });

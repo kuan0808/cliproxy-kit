@@ -605,7 +605,7 @@ describe('the pick in words', () => {
     const words = text(panel(buildLedgerPick(view)));
     expect(words).toContain('Likely next · b•••');
     expect(words).toContain('b•••: Weekly quota resets');
-    expect(words).toContain('Next: a•••: Weekly quota used up · back Today 12:00');
+    expect(words).toContain('Next: a•••: Weekly quota used up · back today 12:00');
     expect(words).toContain('Something else it depends on is not known yet.');
   });
 
@@ -615,7 +615,7 @@ describe('the pick in words', () => {
       rankText(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
     expect(
       words('five_hour_low', { window: '5h', floor_percent: '30', back_at: '2026-10-04T02:00:00Z' })
-    ).toBe('5-hour quota below the 30% floor · back Today 02:00');
+    ).toBe('5-hour quota below the 30% floor · back today 02:00');
     expect(words('resting', { until: '2026-10-04T00:20:00Z' })).toBe(
       'Resting until 00:20'
     );
@@ -626,7 +626,7 @@ describe('the pick in words', () => {
       rankParts(i18n.t, { ...row, reasonCode, params, backAtMs: null }, NOW_MS, 'en');
     expect(parts('used_up', { window: '7d', back_at: '2026-10-04T02:00:00Z' })).toEqual([
       'Weekly quota used up',
-      'back Today 02:00',
+      'back today 02:00',
     ]);
     expect(parts('used_up', { window: '7d' })).toEqual(['Weekly quota used up']);
     expect(words('not_offered', {})).toBe('Not offered now');
@@ -823,7 +823,7 @@ describe('the account order in words', () => {
       } as never;
     });
     const said = why(v);
-    expect(said).toContain('b••• and a••• both have 50% left; b••• resets sooner, Today 06:00.');
+    expect(said).toContain('b••• and a••• both have 50% left; b••• resets sooner, today 06:00.');
     expect(said).not.toContain('more than');
     expect(said).not.toContain('rank alike');
   });

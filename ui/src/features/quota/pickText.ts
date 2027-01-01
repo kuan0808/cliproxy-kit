@@ -158,7 +158,7 @@ export function rankParts(
   const { params } = row;
   const quota = quotaOf(t, params.window ?? '', locale);
   const back = row.backAtMs ?? instant(params.back_at);
-  const backText = ledgerReset(t, back, now, locale)?.text;
+  const backText = ledgerReset(t, back, now, locale)?.inline;
   const withBack = (first: string) =>
     backText ? [first, t('quota_ledger.pick_rank_back', { when: backText, about: '' })] : [first];
   switch (row.reasonCode) {
@@ -177,7 +177,7 @@ export function rankParts(
       if (!params.window) break;
       const ready =
         reset !== null && reset > now
-          ? t('quota_ledger.pick_rank_ready', { quota, when: ledgerReset(t, reset, now, locale)?.text })
+          ? t('quota_ledger.pick_rank_ready', { quota, when: ledgerReset(t, reset, now, locale)?.inline })
           : params.reset === 'unknown'
             ? t('quota_ledger.pick_rank_reset_unknown', { quota })
             : t('quota_ledger.pick_rank_ready_plain', { quota });
@@ -404,7 +404,7 @@ function orderWhy(
       account: name(chosen),
       runner: name(runnerUp),
       left: formatPercent(mine.left_percent, locale),
-      when: ledgerReset(t, reset, now, locale)?.text,
+      when: ledgerReset(t, reset, now, locale)?.inline,
     });
   if (mine.listed_position && mine.listed_position !== theirs.listed_position)
     return t('quota_ledger.pick_why_listed', { account: name(chosen), runner: name(runnerUp) });
@@ -458,9 +458,9 @@ function resetWhy(
   ) {
     return t('quota_ledger.pick_why_sooner', {
       quota: quotaOf(t, chosen.params.window ?? '', locale),
-      when: ledgerReset(t, mine, now, locale)?.text,
+      when: ledgerReset(t, mine, now, locale)?.inline,
       runner: name(runnerUp),
-      runnerWhen: ledgerReset(t, theirs, now, locale)?.text,
+      runnerWhen: ledgerReset(t, theirs, now, locale)?.inline,
     });
   }
   return t('quota_ledger.pick_why_runner', {

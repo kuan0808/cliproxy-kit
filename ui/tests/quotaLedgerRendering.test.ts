@@ -556,12 +556,12 @@ describe('QuotaLedger rendering', () => {
 
     const shared = account();
     expect(shared).toContain('Unavailable this week');
-    expect(shared.match(/Today 12:00/g)).toHaveLength(1);
+    expect(shared.match(/today 12:00/g)).toHaveLength(1);
 
     family.resetAtMs = NOW_MS + 15 * 3_600_000;
     const separate = account();
     expect(separate).toContain('Weekly quota used up');
-    expect(separate).toContain('Today 15:00');
+    expect(separate).toContain('today 15:00');
     expect(separate).not.toContain('Unavailable this week');
     family.resetAtMs = NOW_MS + 3_600_000;
     expect(account()).toContain('Unavailable this week');
@@ -604,24 +604,24 @@ describe('QuotaLedger rendering', () => {
         search: 'alice@',
       });
 
-    expect(read()).toContain('Back Today 12:00');
-    expect(read()).not.toContain('Back Today 01:00');
+    expect(read()).toContain('Back today 12:00');
+    expect(read()).not.toContain('Back today 01:00');
     week.remaining = 0.26;
     account.reason = '5-hour quota used up';
-    expect(read()).toContain('Back Today 01:00');
+    expect(read()).toContain('Back today 01:00');
     week.stale = true;
-    expect(read()).not.toContain('Back Today');
+    expect(read()).not.toContain('Back today');
     week.stale = false;
     account.use = 'off';
-    expect(read()).not.toContain('Back Today');
+    expect(read()).not.toContain('Back today');
     account.use = 'on';
     five.resetAtMs = null;
-    expect(read()).not.toContain('Back Today');
+    expect(read()).not.toContain('Back today');
   });
 
   test('reset clocks have relative times on hover', () => {
     const markup = render();
-    expect(markup).toContain(`title="${day('in 11 hours')}">Back Today 12:00`);
+    expect(markup).toContain(`title="${day('in 11 hours')}">Back today 12:00`);
     expect(markup).toContain(`title="${day('in 6 days')}">resets 10/10 00:00`);
   });
 
@@ -633,8 +633,8 @@ describe('QuotaLedger rendering', () => {
     family.resetAtMs = NOW_MS + 15 * 3_600_000;
     try {
       for (const [locale, ordinary, blocked] of [
-        ['en', 'resets Today 01:10', 'resets Today 15:00'],
-        ['ru', 'сброс Сегодня в 01:10', 'сброс Сегодня в 15:00'],
+        ['en', 'resets today 01:10', 'resets today 15:00'],
+        ['ru', 'сброс сегодня в 01:10', 'сброс сегодня в 15:00'],
         ['zh-CN', '今天 01:10 重置', '今天 15:00 重置'],
         ['zh-TW', '今天 01:10 重設', '今天 15:00 重設'],
       ]) {

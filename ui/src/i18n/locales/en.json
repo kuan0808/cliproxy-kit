@@ -346,6 +346,7 @@
     "expires_blocked": "Unavailable this week",
     "method_note": "Each independent limit counts as 100% regardless of plan. A balance that expires before the account can serve again is excluded.",
     "time_today": "Today {{time}}",
+    "time_today_inline": "today {{time}}",
     "manage": "Manage {{account}}",
     "none_on": "No accounts in use",
     "blocked_by": "{{window}} quota used up"

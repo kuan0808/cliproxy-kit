@@ -70,7 +70,10 @@ export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
     const text = new Intl.DateTimeFormat(locale, { ...day, ...clock }).format(minute(at));
     return unbroken(text.replace(',', ''));
   };
+  /** A reset inside a sentence, and one that stands alone. */
   const rowTime = (at: number) =>
+    ledgerReset(t, at, now, locale)?.inline ?? t('quota_ledger.reset_unknown');
+  const loneTime = (at: number) =>
     ledgerReset(t, at, now, locale)?.text ?? t('quota_ledger.reset_unknown');
   const list = (names: string[]) => names.join(t('quota_usage.list_separator'));
   /** As the Ledger writes it. */
@@ -80,7 +83,7 @@ export function voiceOf(t: TFunction, locale: string | undefined, now: number) {
     return currency ? `${currency}\u00a0${figure}` : figure;
   };
   const label = (a: AccountFacts) => a.label || t('quota_settings.unknown_account');
-  return { t, locale, words, say, when, short, rowTime, list, money, label };
+  return { t, locale, words, say, when, short, rowTime, loneTime, list, money, label };
 }
 export type Voice = ReturnType<typeof voiceOf>;
 

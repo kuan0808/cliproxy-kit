@@ -1107,7 +1107,7 @@ function LedgerMeter({
 }) {
   const { t } = useTranslation();
   const reset = ledgerReset(t, quotaWindow.resetAtMs, now, locale);
-  const resetLabel = reset && t('quota_accounts.row_reset', { when: reset.text });
+  const resetLabel = reset && t('quota_accounts.row_reset', { when: reset.inline });
   // A fall held until a reading confirms it: when it counts at the latest.
   const { confirming, reading, stale } = quotaWindow;
   const counted = confirming &&
@@ -1155,7 +1155,7 @@ function LedgerMeter({
           </span>
         ) : returns && reset ? (
           <span className={styles.back} title={reset.title}>
-            {t('quota_accounts.back', { when: reset.text })}
+            {t('quota_accounts.back', { when: reset.inline })}
           </span>
         ) : counted ? (
           <span

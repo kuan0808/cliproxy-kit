@@ -830,7 +830,7 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose, creden
         </Group>
         <Group title={say(on ? 'm_off' : 'm_until')}>
           {times.map(({ kind, time }) => (
-            <Item key={kind} on={chosen(time)} detail={v.rowTime(time)} onPress={act(outUntil(time))}>
+            <Item key={kind} on={chosen(time)} detail={v.loneTime(time)} onPress={act(outUntil(time))}>
               {say(`${on ? 'until' : 'at'}_${kind}`)}
             </Item>
           ))}
