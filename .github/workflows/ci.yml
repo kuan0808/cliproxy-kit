@@ -30,8 +30,8 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
-  # The library the release builds against go.mod's proxy, run in the newest proxy it is checked
-  # with: the contract tests against that proxy's module, the host contract with that library.
+  # Keep the release library built against go.mod's proxy while the contract tests use a newer
+  # proxy module. The released-proxy job below checks packaged binaries separately.
   plugin-newest-proxy:
     runs-on: ubuntu-latest
     defaults:

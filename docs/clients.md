@@ -87,7 +87,6 @@ See the [skill](../skills/quota-pool/SKILL.md) for how to interpret each answer.
 
 ```sh
 mkdir -p ~/.local/bin && curl -fsSL https://github.com/kuan0808/cliproxy-kit/releases/latest/download/quota-pool -o ~/.local/bin/quota-pool && chmod +x ~/.local/bin/quota-pool
-npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
 On Windows, in PowerShell, with [Git for Windows](https://git-scm.com/downloads/win) installed. The
@@ -107,6 +106,13 @@ second file starts the first in its Git Bash:
   foreach ($file in $files) { Move-Item -Force "$bin\$file.new" "$bin\$file" }
   $env:Path = "$bin;$env:Path"
 }
+```
+
+That changes `PATH` only in this PowerShell session. For other terminals, see
+[the `command not found` fix](#in-a-terminal). On any system, install the skill with
+
+```sh
+npx skills add kuan0808/cliproxy-kit --skill quota-pool -g
 ```
 
 It needs quota-pilot 0.2.1 or newer, `bash` and `curl`, with `~/.local/bin` on your `PATH`. It
@@ -176,7 +182,9 @@ cmd tab in Windows Terminal. Git Bash's default MinTTY cannot confirm these comm
 <details>
 <summary>Install the command</summary>
 
-Use an empty folder. Use the archive for your system from the [latest release](https://github.com/kuan0808/cliproxy-kit/releases/latest). Set `p` to your platform: `darwin_arm64`, `darwin_amd64`, `linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
+Use the archive for your system from the [latest release](https://github.com/kuan0808/cliproxy-kit/releases/latest).
+On macOS or Linux, start in an empty folder and set `p` to `darwin_arm64`, `darwin_amd64`,
+`linux_amd64` or `linux_arm64`. On Linux use `sha256sum -c` in place of `shasum -a 256 -c`.
 
 ```sh
 p=darwin_arm64
@@ -219,15 +227,17 @@ $p = 'windows_amd64'
 }
 ```
 
-It needs Python 3.9 or newer as `python3` (on Windows also `python` or `py`). `setup` checks each file against the archive's manifest,
-puts the version in `~/.local/share/cliproxy-kit/quota-session/` (under `$XDG_DATA_HOME` when absolute)
-and links `~/.local/bin/quota-session` to it. Without `--link` nothing goes on your `PATH`: run the
-command by the path `setup` prints. `setup` never replaces a `quota-session` it did not add, says
-when `~/.local/bin` is not on your `PATH` or another `quota-session` comes first, asks the proxy
-nothing and writes no key.
+You need Python 3.9 or newer on `PATH` as `python3` (on Windows also `python` or `py`).
+`setup` checks each file against the manifest. Use the installed path for `setup` in the table below.
 
-Afterwards `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`, and on Windows
-`~\.local\share\cliproxy-kit\quota-session\setup.cmd`:
+- On macOS and Linux, `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`.
+  An absolute `$XDG_DATA_HOME` replaces `~/.local/share`. The link is `~/.local/bin/quota-session`.
+- On Windows, use `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd"` in PowerShell.
+  The link is `~\.local\bin\quota-session.cmd`.
+
+Without `--link`, use the command path that `setup` prints. With `--link`, `setup` preserves
+existing files and links and tells you if `~/.local/bin` is missing from `PATH` or another
+`quota-session` comes first. It never contacts the proxy or writes a key.
 
 | To | Run |
 | --- | --- |

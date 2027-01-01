@@ -37,16 +37,18 @@ each step changes.
 3. Set `plugins.configs.quota-pilot.enabled: true`.
 4. Restart CLIProxyAPI. A restart interrupts all requests in flight.
 
-**From source:** this needs Go as specified in [`plugin/go.mod`](../plugin/go.mod), Bun and a C
-compiler.
+**From source:** this needs Go as specified in [`plugin/go.mod`](../plugin/go.mod), Bun, Python 3
+and a C compiler. On Windows, run the script in Git Bash with
+[llvm-mingw](https://github.com/mstorsjo/llvm-mingw) or another Go-compatible C compiler on `PATH`.
 
 ```sh
 scripts/install-plugin.sh
 ```
 
-It builds, tests and installs the plugin, then checks the proxy runs this build. It asks before
-restarting the proxy when launchd (Homebrew) or systemd runs it; `--yes` restarts without asking. For
-another setup, say where and how:
+The script builds, tests and installs the plugin. It can restart a Homebrew or systemd user service
+or run your `CPA_RESTART_CMD`. It asks first unless you pass `--yes`, then checks the running build.
+Without a restart command on Windows, restart the proxy yourself and check the version on **Plugins**.
+A restart interrupts all requests in flight. This example specifies the folder and restart command.
 
 ```sh
 CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" scripts/install-plugin.sh
@@ -69,19 +71,17 @@ The band works without the proxy too, in the desktop app or with a plain claude.
 
 The page, the band and the commands do the same as on macOS and Linux. What differs:
 
-- **`~`** in these guides is your user folder, `C:\Users\you`. The plugin keeps its files in a
-  folder closed to other users.
+- **`~`** in these guides is your user folder, `C:\Users\you`. Check the
+  [data folder permissions](maintenance.md#privacy-and-security) for the user running the proxy.
 - **[Git for Windows](https://git-scm.com/downloads/win)** brings Git Bash, which the script of
   [step 3](../README.md#quick-start) and `quota-pool` run in. The script also needs `jq`
   (`winget install jqlang.jq`). Open a new Git Bash after you install either. The script uses Windows
   PowerShell to create private settings and backup files. Use a drive that supports Windows permissions.
-- **The terminal commands** install [in PowerShell](clients.md) and run there and in cmd. In Git Bash
-  use `quota-session.cmd show`. To confirm `switch`, `prefer` or `cancel-preference`, paste the
-  command into a PowerShell or cmd tab in Windows Terminal. Git Bash's MinTTY cannot confirm it.
-- **The band's language** follows `LANG`, which Windows does not set. For another language than English,
-  add one such as `"LANG": "zh_TW.UTF-8"` under `env` in `~/.claude/settings.json`.
-- **From source**, run `scripts/install-plugin.sh` in Git Bash, with
-  [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) or another C compiler for Go on `PATH`.
+- **The terminal commands** install in PowerShell and run there and in cmd. See
+  [which terminal to use for confirmations](clients.md#in-a-terminal).
+- **The band** checks `LC_ALL`, `LC_MESSAGES` and `LANG` in that order. If none is set it uses
+  English. For Traditional Chinese, add `"LANG": "zh_TW.UTF-8"` under `env` in `~/.claude/settings.json`.
+- **Building from source** is covered in [the plugin installation steps](#the-plugin).
 
 > [!NOTE]
 > The first Windows builds passed store installation, routing, live update and rollback checks on

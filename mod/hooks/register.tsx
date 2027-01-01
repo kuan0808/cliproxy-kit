@@ -437,7 +437,7 @@ async function heardAbout($: $T, id: string | undefined, transcript: string | un
 const TITLE_EVERY_MS = 60_000
 
 // The titles in a transcript's last 8 MiB, then, when $3 asks, the user records in its first
-// 64 MiB, passing over one of 4 MiB or more as the proxy's own reader does.
+// 64 MiB, skipping records of 4 MiB or more.
 const TRANSCRIPT_READ = [
   'tail -c 8388608 "$1" | grep -oE "$2"',
   '[ "$3" = head ] || exit 0',
@@ -445,9 +445,8 @@ const TRANSCRIPT_READ = [
 ].join('\n')
 
 /**
- * A session's title as its transcript names it, read the way the proxy reads its own machine's:
- * the user's rename, else Claude Code's latest title; and, when asked, its first request. "" for
- * what is not there yet.
+ * The band alone reads the transcript (ADR-0009). A user's rename takes precedence over
+ * Claude Code's latest title. An empty field can be retried on the next read.
  */
 async function readTranscript($: $T, path: string, request: boolean): Promise<{ title: string, request: string }> {
   try {
@@ -518,10 +517,8 @@ async function transcriptParts($: $T, path: string, request: boolean): Promise<s
 }
 
 /**
- * A session's first request, which names it on the proxy's Mac while Claude Code has given it no
- * title (`userPrompt` in the plugin's usage.go, the same rule): the opening line of the first text
- * a user record holds that Claude Code did not add, so no "Caveat:" note and no tagged block but
- * a <task>.
+ * Until Claude Code supplies a title, use the opening line of the user's first request.
+ * Skip "Caveat:" notes and tagged blocks Claude Code inserts. A <task> wraps the request itself.
  */
 function firstRequest(records: readonly string[]): string {
   for (const record of records) {
@@ -550,7 +547,7 @@ function firstRequest(records: readonly string[]): string {
   return ''
 }
 
-/** One line of a title as the plugin's `cleanTitle` makes it: no invisible characters, at most 90. */
+/** Bound the title sent in X-Band-Title before the plugin applies its own length limit. */
 function titleLine(text: string): string {
   const line = (text.trim().split('\n')[0] ?? '').replace(/\p{Cf}/gu, '').split(/\s+/).filter(Boolean).join(' ')
   const chars = [...line]

@@ -9,7 +9,7 @@
 | Where | What | To undo |
 | --- | --- | --- |
 | CLIProxyAPI's `config.yaml` | `plugins:` turned on, the store, and quota-pilot's settings | Remove them. |
-| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last (mode 0600 on macOS and Linux). On Windows, files inherit access for the proxy user and SYSTEM only. Client keys are stored as hashes only. | Delete the folder. |
+| `~/.cache/cliproxy-kit/` of the proxy's user | `state.json`, `usage/YYYY-MM.jsonl` and `usage/sessions.json`, with a `.changes` file beside the first and the last. See [file permissions and key storage](#privacy-and-security). | Delete the folder. |
 | `~/.claude/settings.json`, on each machine with Claude Code | The `env` keys of [step 3](../README.md#quick-start), and `cliproxy-kit` under `extraKnownMarketplaces` | Take `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_TOOL_SEARCH` and `ENABLE_CLAUDEAI_MCP_SERVERS` out of `env`, and `cliproxy-kit` out of `extraKnownMarketplaces`. A `settings.json.bak-<time>` copy is the file before one run of the script: putting it back also undoes every later change. |
 | Claude Code's plugins | The `cliproxy-kit` marketplace and `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`, then `claude plugin marketplace remove cliproxy-kit` |
 | `~/.cache/cliproxy-kit/handoff/`, beside the band | The notes handoffs wrote | Delete the folder. |
@@ -31,8 +31,8 @@
   `claude plugin update quota-band@cliproxy-kit`. Without the first, the second can say the old
   version is the latest. The band updates by itself once auto-update is on for the
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
-  `quota-pool` and its skill update when you run their two install lines again, and
-  `quota-session` when you run [its install lines](clients.md#in-a-terminal) again.
+  To update the optional tools, repeat the installation steps for
+  [`quota-pool` and its skill](clients.md#for-agents) or [`quota-session`](clients.md#in-a-terminal).
 - **Going back to 0.4.1 or older:** the Plugin Store of a current panel offers no older release of an
   installed plugin, so you ask the proxy for it. On CLIProxyAPI 8.1.5 or older, restart the proxy before
   installing a version that this same proxy process has already run, whether going back or updating
@@ -137,9 +137,11 @@
   and its own bearer to the provider's quota endpoint. The result is in memory only.
   Client keys cannot trigger or read it. See [Google products](architecture.md#google-products).
 - **Local.** State and usage files stay in the proxy user's `~/.cache/cliproxy-kit/` with client keys
-  stored only as hashes. On Windows the folder grants access only to the proxy user and SYSTEM.
-  Existing and new files inherit that rule. Separate permissions you set on individual files remain
-  in effect. On macOS and Linux the files use mode 0600.
+  stored only as hashes. On macOS and Linux the files use mode 0600. On Windows the plugin restricts
+  the folder to the proxy user and SYSTEM. If it cannot change an existing folder's permissions,
+  it reports `data folder not closed to other users` and keeps using the folder. Check who has
+  access to the folder and its files. Explicit file permissions still apply. The plugin refuses
+  to use a junction as its data folder. See [how it checks the folder](architecture.md#files).
   Besides the requests it routes, the plugin calls only the providers'
   own usage and profile endpoints, with the accounts' existing tokens, and DNS for device names.
 - **Client files.** It reads no file of Claude Code's or Codex's. Titles and projects come from the

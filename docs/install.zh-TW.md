@@ -28,13 +28,13 @@
 3. 設定 `plugins.configs.quota-pilot.enabled: true`。
 4. 重新啟動 CLIProxyAPI。重新啟動會中斷所有正在處理的請求。
 
-**從原始碼安裝：**需要 [`plugin/go.mod`](../plugin/go.mod) 指定的 Go 版本、Bun 和 C 編譯器。
+**從原始碼安裝：**需要 [`plugin/go.mod`](../plugin/go.mod) 指定的 Go 版本、Bun、Python 3 和 C 編譯器。Windows 上請用 Git Bash，`PATH` 裡要有 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 或 Go 能用的其他 C 編譯器。
 
 ```sh
 scripts/install-plugin.sh
 ```
 
-它會建置、測試並安裝外掛，最後確認 proxy 跑的就是這個版本。proxy 由 launchd（Homebrew）或 systemd 執行時，重新啟動前會先問；加上 `--yes` 就不問。其他執行方式請指定位置和重啟方式：
+腳本會建置、測試並安裝外掛。它可以重新啟動 Homebrew 或 systemd 的使用者服務，也可以執行你指定的 `CPA_RESTART_CMD`。除非加上 `--yes`，否則重新啟動前會先問，啟動後會確認版本。在 Windows 上若未指定重啟指令，請自行重新啟動 proxy，再到面板的**插件**頁面確認版本。重新啟動會中斷所有正在處理的請求。以下範例指定外掛資料夾和重啟指令。
 
 ```sh
 CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" scripts/install-plugin.sh
@@ -54,11 +54,11 @@ CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" sc
 
 頁面、額度列和指令的功能都和 macOS、Linux 相同。不同的地方：
 
-- **`~`** 在這些指南裡是你的使用者資料夾 `C:\Users\you`。外掛把檔案放在其他使用者讀不到的資料夾。
+- **`~`** 在這些指南裡是你的使用者資料夾 `C:\Users\you`。請檢查 [proxy 資料夾的存取權限](maintenance.zh-TW.md#隱私與安全)。
 - **[Git for Windows](https://git-scm.com/downloads/win)** 附有 Git Bash，[步驟 3](../README.zh-TW.md#快速開始) 的指令和 `quota-pool` 都在裡面執行。步驟 3 還需要 `jq`（`winget install jqlang.jq`）。裝好後請開一個新的 Git Bash。指令會用 Windows PowerShell 建立只有你能讀寫的設定檔和備份，請選用支援 Windows 權限的磁碟。
-- **終端機指令** [在 PowerShell 安裝](clients.zh-TW.md)，在 PowerShell 和 cmd 都能執行。在 Git Bash 請用 `quota-session.cmd show` 查看對話。預設的 MinTTY 無法確認操作，請把 `switch`、`prefer` 或 `cancel-preference` 指令貼到 Windows Terminal 的 PowerShell 或 cmd 分頁執行。
-- **額度列的語言**依 `LANG` 決定，而 Windows 不會設定它。要顯示繁體中文，請在 `~/.claude/settings.json` 的 `env` 底下加入 `"LANG": "zh_TW.UTF-8"`。
-- **從原始碼安裝**時，在 Git Bash 執行 `scripts/install-plugin.sh`，`PATH` 裡要有 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 或 Go 能用的其他 C 編譯器。
+- **終端機指令**在 PowerShell 安裝，在 PowerShell 和 cmd 都能執行。詳見[哪些終端機可以確認操作](clients.zh-TW.md#在終端機裡)。
+- **額度列**依序檢查 `LC_ALL`、`LC_MESSAGES` 和 `LANG`。都沒設定時顯示英文。要顯示繁體中文，請在 `~/.claude/settings.json` 的 `env` 底下加入 `"LANG": "zh_TW.UTF-8"`。
+- **從原始碼安裝**的方式請看[外掛安裝步驟](#外掛)。
 
 > [!NOTE]
 > 初版在 GitHub 的 Windows Intel/AMD 和 ARM 電腦上，用 CLIProxyAPI 8.1.40 和虛構帳號通過商店安裝、路由、執行中更新和還原測試。Intel/AMD 也通過 8.0.66 的測試，還原時需要重新啟動。尚未測試真實帳號登入或以 Windows 服務執行。

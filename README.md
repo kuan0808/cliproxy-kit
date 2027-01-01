@@ -257,7 +257,7 @@ delete any history.
 
 - **Use a proxy you trust.** Sharing a client key shares control. A removed key can read masked account usage and Codex credits for up to a week.
 - **Before you choose another provider**, check who will receive the conversation and tool data. The choice covers the whole session, including titles and subagents.
-- The plugin reads no client files. On Windows, it grants only the proxy user and SYSTEM access to its data folder and refuses to use a junction there. [What gets sent and stored](docs/maintenance.md#privacy-and-security).
+- The plugin reads no client files. See [what gets sent and stored, including Windows folder permissions](docs/maintenance.md#privacy-and-security).
 
 ## License
 

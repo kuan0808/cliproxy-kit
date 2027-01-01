@@ -60,10 +60,9 @@ ENV_VARS = ('QUOTA_POOL_URL', 'QUOTA_POOL_KEY', 'ALLOW_HTTP')
 VERSION = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$')
 FILE = re.compile(r'^[A-Za-z0-9_-]+(/[A-Za-z0-9_.-]+)*$')
 EXECUTABLES = ('setup', 'bin/quota-session')
-# Windows runs no file by its #! line and gives symlinks to administrators alone. There a starter
-# finds Python and the version in use: this file of the archive, installed under the name of each
-# program it starts. The first line of current names the active folder, the second the way back. The link
-# is a file that runs the installed starter.
+# The Windows starters work without shell support for #! lines or permission to create symlinks.
+# Both read the first line of current for the active folder. Setup keeps the rollback folder
+# on the second line so one replacement switches both versions together.
 STARTER = 'setup.cmd'
 LINK = ('@rem Added by quota-session setup, which takes it out: setup remove --link\n'
         '@"%~dp0..\\share\\cliproxy-kit\\quota-session\\quota-session.cmd" %*\n')

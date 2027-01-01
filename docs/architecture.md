@@ -936,9 +936,11 @@ named in one of that device's folders, as a Codex session, joins it. Otherwise a
 on the proxy's machine (its requests came from here and no band placed it) is placed by the nearest
 `.git`, `.jj` or `.hg`, with worktrees (relative ones, and those of a bare repository) under their
 main repository, remembered once the folder is gone. A folder outside any repository is its own
-project. A session its band placed, and a folder on another device, of another system or on a share,
-is never looked up: its project is the repository root its device named, else its folder. Nor is a
-worktree's repository on a share, which the path in the worktree's `.git` places. A project
+project. Windows paths use forward slashes and uppercase drive letters, including paths loaded
+from saved sessions. The proxy skips local lookup for sessions the band placed, paths from another
+system or device, and network shares, including mapped drives. It uses the reported repository
+root or, failing that, the folder. If a worktree's `.git` points to a share, the proxy infers the
+repository from that path without reading the share. A project
 is shown by its folder's name, and a repository known by its remote by the remote's own name
 (`github.com/owner/name` as `name`), whichever of its folders the report keeps, so a copy a tool
 keeps in a folder named by a hash shows as the repository. A repository known by no remote on
@@ -1421,9 +1423,10 @@ the integer 2, the models, window and floor of the call, rows that point at list
 counts and a verdict that follow from the rows' own readings. It takes any `why_not`. It does not
 work a row's reading out again from the account's windows: a group of sign-ins combines several.
 An answer of another schema or a 404 exits 3 with `POOL_SCHEMA_UNSUPPORTED`,
-one that does not match the call with `POOL_RESPONSE_INVALID`, and no `python3` with
-`POOL_V2_UNAVAILABLE`, before anything is sent. A typed error is a usage error, exit 2. None of
-them prints a verdict or asks `/pool`. The weekly call needs only `bash` and `curl`, as before.
+and one that does not match the call with `POOL_RESPONSE_INVALID`. If the command cannot find
+Python 3, it exits 3 with `POOL_V2_UNAVAILABLE` before sending the request. A typed error is a
+usage error, exit 2. None of them prints a verdict or asks `/pool`. The weekly call needs only
+`bash` and `curl`, as before.
 
 On Windows the one script runs in [Git Bash](https://code.claude.com/docs/en/setup#set-up-on-windows),
 which Claude Code uses when Git for Windows is installed.
@@ -1433,11 +1436,12 @@ never one in the folder it runs in nor WSL's in System32. Without one it exits 3
 
 ### Files
 
-All under `~/.cache/cliproxy-kit/` of the user the proxy runs as, mode 0600, so one proxy per user.
+Each proxy uses its user's `~/.cache/cliproxy-kit/`, so run one proxy per user.
+On macOS and Linux the files use mode 0600.
 On Windows the plugin creates the data folder with a protected access list for the proxy user and
 SYSTEM only. If the folder already exists, the plugin checks that it is a directory and not a
-reparse point before setting the same list on it. Existing and new files and subfolders inherit
-these permissions. Explicit grants and protected lists on individual files stay in place.
+reparse point before setting the same list on it. The permissions propagate to existing and new
+children with inheritance enabled. Explicit grants and protected access lists stay in place.
 The plugin leaves `~/.cache` unchanged. If it cannot secure an existing directory, it keeps using
 it and reports the failure as its last error. Each lookup checks the data folder itself, even
 after startup. A junction there blocks reads, writes and log pruning.
@@ -2057,29 +2061,29 @@ The command and its status line ship apart from the proxy library, in the same r
 `checksums.txt`. The plugin store takes only the zip of its own name and reads `checksums.txt` as a
 map, so the extra lines change nothing for it (`SelectReleaseAssets` and `ParseChecksums` in
 CLIProxyAPI's `internal/pluginstore`, 8.0.68 to 8.1.23). Each archive is a folder `quota-session/`
-with `bin/quota-session`, `setup` (from
-[`scripts/quota-session-setup.py`](../scripts/quota-session-setup.py)) and `manifest.json`: the
+with `bin/quota-session`, [`setup`](../scripts/quota-session-setup.py) and `manifest.json`.
+Windows archives also include `setup.cmd`. The manifest lists the
 version, the platform, the commands (`show`, `watch`, `switch`, `identify`, `prefer`,
 `cancel-preference`, `statusline`) and each file's SHA-256. [`scripts/build-client.py`](../scripts/build-client.py) builds them, byte for byte the same
 from the same input. No transfer, advisory dismissal or provider change is in it. `quota-session
 --version` reads the manifest beside the running copy and asks the proxy nothing.
 
 `setup install`, run from the unpacked archive, checks the platform and every file against the
-manifest, copies them into `versions/.<version>.partial-<pid>` under
-`$XDG_DATA_HOME/cliproxy-kit/quota-session/` (else `~/.local/share/...`), checks the copy again,
-renames it to `versions/<version>`, runs its `--version` by its own `#!` line, then points
-`previous` at the version in use and `current` at the new one, each by renaming a new symlink over
-the old. A run stopped at any point leaves `current` on a whole version, and the next run, under a
-lock, removes what it left with every version but `current` and `previous`. `setup rollback` swaps
-the two; an older archive's `setup install` is a downgrade. `setup doctor` checks the trees against
-their manifests, runs the copy, and checks the link and the entry, offline.
+manifest. Under the [installation folder](clients.md#in-a-terminal), it stages a new copy in
+`versions/.<version>.partial-<pid>`, checks it again and renames it to `versions/<version>`.
+It runs `--version` before activating the copy, using the script's `#!` line on macOS and Linux or
+setup's own Python on Windows. Under a lock, it keeps the active and rollback versions and cleans
+up older copies. `setup rollback` swaps the two. Installing an older archive is a downgrade.
+`setup doctor` checks the trees against their manifests, runs the copy, and checks the link and
+the entry offline.
 
-The link and the Codex entry name `current/bin/quota-session`, so a switch of version never
-touches them, and each is added only when asked. `--link` makes `~/.local/bin/quota-session` a
-symlink, never over an existing file or link, and says when `~/.local/bin` is not on `PATH` or
-another `quota-session` comes first. `--codex` appends to Codex's `config.toml` (`$CODEX_HOME`, else
+On macOS and Linux, setup replaces the `previous` and `current` symlinks by renaming new ones over
+them. The optional link and Codex entry both name `current/bin/quota-session`. On every platform,
+switching versions leaves the link and entry in place. `--link` never overwrites an existing file
+or link and warns when `~/.local/bin` is missing from `PATH` or another `quota-session` comes first.
+`--codex` appends to Codex's `config.toml` (`$CODEX_HOME`, else
 `~/.codex`; the real file when it is a link) one table under a comment of its own:
-`[mcp_servers.quota-pilot]` with that path, `args = ["statusline"]` and `env_vars` naming
+`[mcp_servers.quota-pilot]` with the installed command's path, `args = ["statusline"]` and `env_vars` naming
 `QUOTA_POOL_URL`, `QUOTA_POOL_KEY` and `ALLOW_HTTP`. Codex 0.177.3 passes a stdio server its
 default variables (with `HOME` and `PATH`) and the set ones `env_vars` names, by name
 ([`rmcp-client/src/utils.rs`](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/rmcp-client/src/utils.rs#L16-L60),
@@ -2103,9 +2107,10 @@ that file, installation stops before replacing either version. If a folder move 
 interrupted during repair, setup moves the old copy back and reports its location if that fails.
 `setup.cmd` and `quota-session.cmd` in the installation folder are one small file,
 [`quota-session.cmd`](../scripts/quota-session.cmd), which starts the Python program it is named
-after in the version `current` names, with the first Python 3.9 or newer of `py`, `python` and
-`python3` on `PATH`. The Codex entry names that `quota-session.cmd`, and the link is a file of that
-name in `~\.local\bin` that calls it. An edited Codex command stays in place. If it uses that link,
+after in the version `current` names, with the first Python 3.9 or newer of `py -3`, `python` and
+`python3` on `PATH`. The launcher gets `-3` for both the check and the script so the script's
+`#!` line cannot select a different Python. The Codex entry names the installed `quota-session.cmd`.
+The link in `~\.local\bin` calls it. An edited Codex command stays in place. If it uses that link,
 setup keeps both the link and the installation. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
 the folder `setup remove` deletes, and one `setup` holds it for all it does, the link and the Codex entry
 included. A new `config.toml` is made for the user, the administrators and the system alone, and gets the
@@ -2347,7 +2352,8 @@ how the tools on a computer are set up.
 and lines from [`localExamples.ts`](../ui/src/features/quota/localExamples.ts), each with a button
 that copies it. Nothing is sent and no key, address or file is asked for or read: where a command
 needs an address or a client key it holds a placeholder. Where the browser refuses the clipboard, the
-text is selected instead.
+text is selected instead. For quota-pool and Codex, Help shows PowerShell commands when the
+browser reports a Windows platform, regardless of where the proxy runs.
 
 - **Claude Code.** The band's two settings, given as steps in `/config` under the manifest's own
   titles and defaults (`mod/.claude-plugin/plugin.json`, which the tests compare). The prompt cache
@@ -2356,10 +2362,9 @@ text is selected instead.
   (`quota-band/handoff-prompt.md`).
 - **quota-pool.** The install command, the two variables it reads, and a query for one model with a
   floor. The tests run it through the public parser in an isolated environment.
-- **Codex.** The commands of [clients.md](clients.md#in-codexs-footer), which the tests compare: the
-  checked download with `./setup install --link`, then the [footer](#the-codex-status-line) with
-  `setup install --codex`, **Custom status line** under `/experimental`, a restart and **Quota
-  Pilot** under `/statusline`. `setup remove --codex` removes the footer alone.
+- **Codex.** The [terminal installation](clients.md#in-a-terminal) and [footer setup and
+  removal](clients.md#in-codexs-footer). [The tests](../ui/tests/localExamples.test.ts) compare
+  the shell and PowerShell installation commands with both language versions of the guide.
 - **Gemini.** The `GOOGLE_GEMINI_BASE_URL` and `GEMINI_API_KEY` lines for Gemini CLI's `.env`, then
   **Use Gemini API key** in `/auth`. **Sign in with Google** bypasses the proxy. Vertex AI through
   this client is unverified. No extension is offered.
@@ -2724,11 +2729,13 @@ about `#9c9a92`.
 ## What this release runs where
 
 The [client checks](../scripts/test_client_gate.py) exercise CLIProxyAPI 8.0.66, 8.0.69 and 8.1.23
-with synthetic accounts. The plugin tests build against the pinned SDK and run the same library with
-the newest tested host. The CI job `released-proxy` starts a released 8.1.40 on Linux, macOS and
-Windows (amd64 and arm64), and 8.0.66 on Linux and Windows, with made-up accounts: its store
-installs the library, the page opens, requests are routed, and an update and the way back happen
-during a request ([`test_released_proxy.py`](../scripts/test_released_proxy.py)). [Manual
+with synthetic accounts. The [host contract](#upstream-behaviour-it-relies-on) also runs the
+library built against the pinned SDK with a newer proxy module. The CI job
+[`released-proxy`](../.github/workflows/ci.yml) runs CLIProxyAPI 8.1.40 on Linux, macOS and
+Windows (amd64 and arm64), and 8.0.66 on Linux and Windows amd64. With made-up accounts,
+[`test_released_proxy.py`](../scripts/test_released_proxy.py) checks store installation, the page,
+routing, and updates and rollbacks during a request. On 8.0.66 it restarts the proxy before
+reinstalling a version the process has already run. [Manual
 routes](../scripts/test_manual_routes.py) exercise the band alert, dynamic menu and **Back to
 requested model**.
 

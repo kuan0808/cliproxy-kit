@@ -9,7 +9,7 @@
 | 位置 | 內容 | 還原方式 |
 | --- | --- | --- |
 | CLIProxyAPI 的 `config.yaml` | 開啟 `plugins:`、加入商店，以及 quota-pilot 的設定 | 刪掉這些設定。 |
-| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔。macOS 和 Linux 的檔案權限為 0600。Windows 檔案繼承資料夾的權限，只有執行 proxy 的使用者和 SYSTEM 可以存取。用戶端金鑰只存雜湊。 | 刪掉這個資料夾。 |
+| proxy 使用者的 `~/.cache/cliproxy-kit/` | `state.json`、`usage/YYYY-MM.jsonl` 和 `usage/sessions.json`，第一個和最後一個旁邊各有一個 `.changes` 檔。詳見[檔案權限與金鑰儲存方式](#隱私與安全)。 | 刪掉這個資料夾。 |
 | 每台跑 Claude Code 的 `~/.claude/settings.json` | [步驟 3](../README.zh-TW.md#快速開始) 的 `env` 設定，以及 `extraKnownMarketplaces` 底下的 `cliproxy-kit` | 從 `env` 拿掉 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`CLAUDE_CODE_PROMPT_CACHE_TTL`、`ENABLE_TOOL_SEARCH` 和 `ENABLE_CLAUDEAI_MCP_SERVERS`，再從 `extraKnownMarketplaces` 拿掉 `cliproxy-kit`。`settings.json.bak-<時間>` 是某一次執行腳本前的檔案：放回去也會撤銷之後的所有變更。 |
 | Claude Code 的外掛 | `cliproxy-kit` marketplace 和 `quota-band` | `claude plugin uninstall quota-band@cliproxy-kit`，再執行 `claude plugin marketplace remove cliproxy-kit` |
 | 額度列那台的 `~/.cache/cliproxy-kit/handoff/` | 交接寫的筆記 | 刪掉這個資料夾。 |
@@ -23,7 +23,7 @@
 
 ## 更新與移除
 
-- **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy（退回舊版後再次更新，請看下一項）。更新額度列要依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。少了第一個指令，第二個可能會說舊版已經是最新版。選用工具可再跑一次[安裝指令](clients.zh-TW.md#在終端機裡)。
+- **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy（退回舊版後再次更新，請看下一項）。更新額度列要依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。少了第一個指令，第二個可能會說舊版已經是最新版。要更新選用工具，請重新執行 [`quota-pool` 和 skill](clients.zh-TW.md#給-agent-用) 或 [`quota-session`](clients.zh-TW.md#在終端機裡) 的安裝步驟。
 - **退回 0.4.1 以前（含）的版本：** 目前的面板裡，已安裝的外掛在插件商店不能改選舊版，要直接請 proxy 安裝。在 CLIProxyAPI 8.1.5 以下的版本，不論是退回還是再次更新，只要目前這個 proxy 程序執行過要安裝的版本，就請先重新啟動 proxy：進行中的請求都會中斷，但沒有重新啟動的話，那個版本會從它被換掉的那一刻接著執行，忘掉之後各對話換過的帳號和標題，還可能覆寫這些紀錄。接著把管理金鑰放進 `KEY`，執行：
 
   ```sh
@@ -90,7 +90,7 @@
 
 - **單一擁有者。** proxy 的每一把用戶端金鑰都視為可信。proxy 接受過某把金鑰的請求後，這把金鑰就能讀到 Claude 和 Codex 帳號的額度（遮罩過的名稱，不含 email 或路徑）、哪些帳號開著，以及每個 Codex 帳號的點數餘額。對話的第一筆成功請求決定哪把金鑰能用[額度列](architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他金鑰送出同一個對話 ID 時，會用它自己指定的模型，不會套用擁有者的路線。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](route-identity.md#route-ownership)。同一個對話 ID 一旦服務過另一把金鑰，兩把金鑰的額度列都不會再顯示這段對話，所以請勿讓不同的金鑰共用同一個 Claude 對話 ID。只把金鑰給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的金鑰最多還能讀這些內容一週。不要求金鑰的 proxy，只要最近一週服務過不帶金鑰的請求，任何連得到它的人都能讀到同樣的內容；開啟金鑰之後，直到它第一次收到帶金鑰的請求為止也是如此。透過 [`quota-pool`](clients.zh-TW.md#給-agent-用)，金鑰還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新對話最可能分到哪個帳號和原因。金鑰也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，金鑰只能讀一段對話，而且必須是它自己有一輪主要對話成功、沒有其他金鑰被服務過的對話。
 - **Antigravity Business。** 在管理面板按「重新整理」時，外掛可將已驗證的專案 ID 和該登入的 token 送到供應商的額度端點。讀數只保留在記憶體中。用戶端金鑰無法要求查詢或讀取結果。詳見 [Google 產品](architecture.md#google-products)。
-- **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`，用戶端金鑰只存雜湊。Windows 上的資料夾只允許執行 proxy 的使用者和 SYSTEM 存取。現有和新增的檔案都會繼承這項權限。個別檔案另設的權限仍然有效。macOS 和 Linux 的檔案權限為 0600。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
+- **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`，用戶端金鑰只存雜湊。macOS 和 Linux 的檔案權限為 0600。Windows 上，外掛會把資料夾設為只有執行 proxy 的使用者和 SYSTEM 能存取。若無法變更現有資料夾的權限，外掛會回報 `data folder not closed to other users`，並繼續使用該資料夾。請檢查誰能存取資料夾和檔案，個別檔案另設的權限仍然有效。外掛拒絕使用目錄接合點當作資料夾。詳見[資料夾檢查方式](architecture.md#files)。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **用戶端的檔案。** 它不讀 Claude Code 或 Codex 的檔案。標題和專案來自請求、額度列，以及你要求時的 `quota-session`，存在 `usage/sessions.json` 和它的 `.changes` 檔，和 token 記錄分開。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的用戶端金鑰、對話 ID 和模型。要等這個網址回過 quota-pilot 的快照，它才會再附上對話的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](architecture.md#quota-band)會限制沒有回應時的等待時間。
 - **都在金鑰後面。** 頁面本身不含任何資料，一切都經過 management 路由讀取，需要管理金鑰。額度列和 `quota-pool` 的路由需要 proxy 接受過的用戶端金鑰。腳本和本文件裡的指令把金鑰送往 `127.0.0.1` 或 `localhost` 的 proxy 時一律直連，不經過 `http_proxy` 或 `ALL_PROXY`，也不讀 `.curlrc`。
