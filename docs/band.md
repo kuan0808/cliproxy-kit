@@ -6,7 +6,7 @@
 
 ## In Claude Code
 
-The cards stay open during a turn. Choose **less** for the account, model and controls on
+The band keeps its layout while Claude works. Choose **less** for the account, model and controls on
 the first line and the remaining quota below. Reset times appear when both fit. If the
 session identifies an account that can take over, its name stays on the first line.
 
@@ -34,7 +34,7 @@ Choose **more** (**Expand** on desktop) for context, cache lifetime and the week
 | `Back to <model>` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
-| `more` / `less` | Show or fold the cards until the next turn (**Expand** / **Collapse** in the desktop app). |
+| `more` / `less` | Show or fold the cards until the next turn. Desktop starts folded below 54 columns and remembers **Expand** or **Collapse** across turns. |
 
 **Identify this client.** After a successful Claude turn, open **Switch** or **Change
 model** and choose **Identify this client**. It shows the reference that a rule for
@@ -71,7 +71,7 @@ nothing itself: that place is **Quota Pilot**, **Settings**.
 | --- | --- |
 | **Weekly total** | `2 of 3 accounts in use`, or `Only a••• is used` |
 | The row above, while this conversation is on an account you left out | `c••• · not used for now · Likely next a•••` |
-| **Account**, and the switch menu, where it has no button unless it serves this model for the others | `not used for now, back Dec 25, 16:00`. A new account waits as `new, not used yet`. |
+| **Account**, and the switch menu, where it has no button unless it serves this model for the others | `not used for now, back 12/25 16:00`. A new account waits as `new, not used yet`. |
 | `quota` | How many are in use beside the provider's name, and the same words first at each account left out. One that takes over for them says `taking over for now` and counts as in use; one that serves a single model for them still counts as left out. |
 | The row above, when nothing is sent | [`Stopped: ...`](#when-an-account-fails) with the cause and the time |
 
@@ -170,7 +170,7 @@ something may still start. `Change it in Quota Pilot, Settings` stands behind it
 | The accounts in use are used up | `Stopped: a••• · Quota used up · Earliest retry 14:30` |
 | Their sign-in no longer works | `Stopped: a••• · Signed out · Sign in again on the proxy` |
 | They are on proxy cooldown, rate limited or disabled | `Stopped: a•••` with the words above, or `Check account settings` |
-| Every account is off | `Stopped: All accounts are off · c••• back Dec 25, 16:00` |
+| Every account is off | `Stopped: All accounts are off · c••• back 12/25 16:00` |
 
 A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
 before starting a session to check availability without sending a model request.

@@ -6,11 +6,9 @@ type Locale = NonNullable<SessionInfo['clientLocale']>
 
 const words = {
   en: {
-    ask: 'Quota used up. Switch to Codex?',
-    risk: 'Future turns send the full history and tool data to Codex, including side requests. The cache may rebuild. Press “Back to requested model” to end it.',
-    use: 'Use', keep: 'Keep current model', back: 'Back to requested model', ok: 'OK',
+    ok: 'OK',
     accepted: 'Future turns go to Codex', refused: 'Kept current model', expired: 'Choice expired',
-    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Press “Back to requested model” to end this route.',
+    ended: 'Route ended', suspended: 'Route paused', off: 'Provider changes are off. Press “{0}” to end this route.',
     restarted: 'Restarted. Check the current choice.', changed: 'Choice changed. Check again.',
     model: 'Model changed.', rule: 'Replacement order changed.',
     mode: 'Asking is off. Check Settings.', owner: 'Can’t verify this session.',
@@ -20,11 +18,9 @@ const words = {
     returned: 'Quota came back.', quotaNote: 'Quota changed.', targetNote: 'Codex model unavailable.', changedNote: 'Choice changed.',
   },
   'zh-TW': {
-    ask: '額度已用完。要改用 Codex 嗎？',
-    risk: '之後每一輪都會將完整對話紀錄和工具資料送到 Codex，包含其他請求。快取可能要重建。按「換回原模型」即可結束。',
-    use: '使用', keep: '沿用目前模型', back: '換回原模型', ok: '知道了',
+    ok: '知道了',
     accepted: '之後的請求將送到 Codex', refused: '已沿用目前模型', expired: '選項已過期',
-    ended: '已結束替代模型', suspended: '已暫停跨供應商請求', off: '已關閉跨供應商切換。按「換回原模型」即可結束。',
+    ended: '已結束替代模型', suspended: '已暫停跨供應商請求', off: '已關閉跨供應商切換。按「{0}」即可結束。',
     restarted: '服務已重新啟動，請重新確認。', changed: '選項已變更，請重新確認。',
     model: '模型已變更。', rule: '替代順序已變更。',
     mode: '已關閉詢問，請檢查設定。', owner: '無法驗證這段對話。',
@@ -34,11 +30,9 @@ const words = {
     returned: '額度已恢復。', quotaNote: '額度已變更。', targetNote: 'Codex 模型無法使用。', changedNote: '選項已變更。',
   },
   'zh-CN': {
-    ask: '额度已用完。要切换到 Codex 吗？',
-    risk: '之后每轮都会将完整对话记录和工具数据发送到 Codex，包括附带请求。可能重建缓存。按「换回原模型」即可结束。',
-    use: '使用', keep: '沿用当前模型', back: '换回原模型', ok: '知道了',
+    ok: '知道了',
     accepted: '之后的请求将发送到 Codex', refused: '已沿用当前模型', expired: '选择已过期',
-    ended: '已结束替代模型', suspended: '已暂停跨供应商请求', off: '已关闭跨供应商切换。按「换回原模型」即可结束。',
+    ended: '已结束替代模型', suspended: '已暂停跨供应商请求', off: '已关闭跨供应商切换。按「{0}」即可结束。',
     restarted: '服务已重启，请重新确认。', changed: '选择已更改，请重新确认。',
     model: '模型已更改。', rule: '替代顺序已更改。',
     mode: '已关闭询问，请检查设置。', owner: '无法验证这段对话。',
@@ -48,11 +42,9 @@ const words = {
     returned: '额度已恢复。', quotaNote: '额度已更改。', targetNote: 'Codex 模型不可用。', changedNote: '选择已更改。',
   },
   ru: {
-    ask: 'Квота исчерпана. Перейти на Codex?',
-    risk: 'Codex будет получать всю историю диалога и данные инструментов, включая фоновые запросы. Кэш может обновиться. Нажмите «Вернуть модель» для отмены.',
-    use: 'Выбрать', keep: 'Оставить модель', back: 'Вернуть модель', ok: 'ОК',
+    ok: 'ОК',
     accepted: 'Следующие запросы получит Codex', refused: 'Модель сохранена', expired: 'Срок выбора истёк',
-    ended: 'Замена завершена', suspended: 'Замена приостановлена', off: 'Смена провайдера отключена. Нажмите «Вернуть модель».',
+    ended: 'Замена завершена', suspended: 'Замена приостановлена', off: 'Смена провайдера отключена. Нажмите «{0}».',
     restarted: 'После перезапуска проверьте выбор.', changed: 'Выбор изменился. Проверьте ещё раз.',
     model: 'Модель изменилась.', rule: 'Порядок замены изменился.',
     mode: 'Подтверждение отключено. Проверьте настройки.', owner: 'Не удалось проверить диалог.',
@@ -108,7 +100,7 @@ export function offerRow(i: BandInput, act: Do, session: SnapSession, model: str
   const key = episode + ':' + q.status
   if (ui.dismissedSwitch.includes(key)) return null
   const close = { key: 'alert-ok', label: w.ok, run: () => act.ui({ dismissedSwitch: [...ui.dismissedSwitch.slice(-7), key] }) }
-  if (q.status === 'suspended') return { ...base, tone: 'warn', title: w.suspended + ' · Codex ' + q.model, detail: w.off.replace(w.back, phrases(locale)('back', modelTitle(source))) }
+  if (q.status === 'suspended') return { ...base, tone: 'warn', title: w.suspended + ' · Codex ' + q.model, detail: w.off.replace('{0}', phrases(locale)('back', modelTitle(source))) }
   if (q.status === 'accepted') {
     if (session.route_note) return null
     return { ...base, title: w.accepted, close }

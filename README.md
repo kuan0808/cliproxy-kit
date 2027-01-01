@@ -61,6 +61,7 @@ The **quota band** sits above the Claude Code prompt. It shows your account, quo
 
 Open **Switch** in Claude Code to compare accounts or change models. Choose **less** to keep
 the account, model and controls on one line and the remaining quota below.
+Narrow desktop windows start folded and remember your choice across turns.
 
 <p align="center">
   <picture>

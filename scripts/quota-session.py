@@ -141,8 +141,10 @@ def counted_causes(stop):
 def stopped_line(stop, now, listed, compact=False):
     """A stop before anything is sent, as the band says it (stoppedWords in mod/hooks/wording.ts): the
     account, the cause and the time, each while it is known. Nothing here says that it may still start."""
-    code, at = stop.get('code'), clock(stop.get('retry_at'), now)
+    code = stop.get('code')
     label = next((c['label'] for c in listed if c['id'] == stop.get('account')), '')
+    returning = code == 'accounts_off' and label
+    at = (ledger_time if returning else clock)(stop.get('retry_at'), now)
     retry = at and (at if compact else words('retry_at').format(at))
     causes = {'used_up': ['used_up'], 'cooling': ['cooling'], 'rate_limited': ['rate_limited'],
               'retry_unknown': ['used_up', 'reset_unknown'], 'disabled': ['disabled'], 'unserved': ['unserved'],
@@ -690,21 +692,26 @@ def left_label(left):
 
 
 def reset_label(value, now, stale=False):
+    when = ledger_time(value, now)
+    return words('resets').format(when) if when else words('reset_unknown') if value or stale else ''
+
+
+def ledger_time(value, now):
     """Match the Ledger's local date and minute, including a date across midnight."""
     at = instant(value)
     if not at or at <= now:
-        return words('reset_unknown') if value or stale else ''
+        return ''
     try:
         d = datetime.datetime.fromtimestamp(math.floor(at / 60 + .5) * 60)
     except (ValueError, OverflowError, OSError):
-        return words('reset_unknown')
+        return ''
     hour = d.strftime('%H:%M')
     if d.date() == datetime.datetime.fromtimestamp(now).date():
         when = words('today').format(hour)
     else:
         date = words('date').format(d.month, d.day, words('days').split()[d.weekday()])
         when = f'{date} {hour}'
-    return words('resets').format(when)
+    return when
 
 
 def ago(seconds):
@@ -825,7 +832,7 @@ def not_used(c, now, compact=False):
         return words('disabled_account')
     if c['use'] == 'new':
         return words('new_account')
-    back = '' if compact else clock(c.get('use_until'), now)
+    back = '' if compact else ledger_time(c.get('use_until'), now)
     return words('not_used_until').format(back) if back else words('not_used')
 
 

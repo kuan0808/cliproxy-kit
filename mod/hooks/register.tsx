@@ -46,7 +46,7 @@ const EMPTY_CACHE: CacheInfo = { lastAt: 0, prompt: 0, read: 0, creation: 0, inp
 const EMPTY_UI: UiState = {
   switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
   pending: [], notice: '', noticeIsError: false, busy: false,
-  viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [], noticeLife: null,
+  viewOverride: '', viewTurn: 0, turns: 0, dismissedSwitch: [], noticeLife: null,
 }
 
 const snapA = atom({ plugin: 'quota-band', key: 'snap' } as const, null)

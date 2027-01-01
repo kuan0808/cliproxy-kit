@@ -11,23 +11,17 @@ ROOT = Path(__file__).resolve().parents[1]
 LAB = ROOT / 'scripts/dev/band-lab'
 
 
-def draw(source, jobs):
+def draw(jobs):
     """Use just the drawing harness, with no user settings, service or keys."""
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp) / 'home'
         config = home / '.claude'
         config.mkdir(parents=True)
         mod = Path(tmp) / 'mod'
-        shutil.copytree(source, mod, ignore=shutil.ignore_patterns('tests', 'node_modules'))
+        shutil.copytree(ROOT / 'mod', mod, ignore=shutil.ignore_patterns('tests', 'node_modules'))
         tests = mod / 'tests'
         tests.mkdir()
-        scenes = (LAB / 'scenes.ts').read_text()
-        if json.loads((mod / '.claude-plugin/plugin.json').read_text())['version'] == '0.4.1':
-            scenes = '\n'.join(
-                "    fallback_map: { claude: 'codex:gpt-6.3-astra' }," if 'fallback_map:' in line else line
-                for line in scenes.splitlines() if 'fallback: {' not in line
-            )
-        (tests / 'scenes.ts').write_text(scenes)
+        shutil.copyfile(LAB / 'scenes.ts', tests / 'scenes.ts')
         (tests / 'jobs.ts').write_text('export const jobs: any[] = ' + json.dumps(jobs))
         shutil.copyfile(LAB / 'draw.ts', tests / 'draw.test.ts')
         env = dict(PATH=os.environ['PATH'], HOME=str(home), TMPDIR=tmp, TZ='Asia/Taipei',
@@ -101,7 +95,7 @@ if __name__ == '__main__':
                  press=['view-line'] if scene.startswith('fold-') else [],
                  cols=48 if scene in ('pane', 'blocked-five') and surface == 'terminal' else width)
             for scene in checks for surface, width in views]
-    trees = draw(ROOT / 'mod', jobs)
+    trees = draw(jobs)
     for job in jobs:
         name = job['id']
         scene = ('fold-' if job['press'] else '') + job['scene']

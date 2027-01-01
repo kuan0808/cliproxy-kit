@@ -4,10 +4,9 @@ import { describe, expect, mock, test as kitTest } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine, FoundElement, TestBody } from 'claude-code/testing'
 
-import { cells, clausesOf, type Locale } from '../hooks/copy'
+import { cells, type Locale } from '../hooks/copy'
 import { parseSnap, settingsOf } from '../hooks/logic'
 import { bandFacts, type BandInput } from '../hooks/view'
-import { localDeadline } from '../hooks/wording'
 import type { SessionInfo, Snap, SnapCred, SnapStop, UiState } from '../types'
 
 const test = (name: string, body: TestBody) => kitTest(name, { timeoutMs: 120_000 }, body)
@@ -16,8 +15,7 @@ const H = 60 * MIN
 const NOW = new Date(2026, 11, 23, 12, 0).getTime()
 /** Friday at 16:00, when c••• comes back. */
 const FRIDAY = new Date(2026, 11, 25, 16, 0).toISOString()
-/** The band's own words for it: how a day and a time are joined is the runtime's. */
-const BACK = localDeadline(Date.parse(FRIDAY), NOW, 'en')
+const BACK = '12/25 16:00'
 const TODAY = new Date(2026, 11, 23, 14, 30).toISOString()
 const iso = (ms: number) => new Date(NOW + ms).toISOString()
 const LANGS = ['en', 'zh-TW', 'zh-CN', 'ru'] as const
@@ -181,7 +179,7 @@ describe('each state, on both surfaces', () => {
     })
 
     test(`${surface}: the pane counts them in the head and puts the state first, in grey`, async ($, on) => {
-      const { pane, live, clock } = await start($, on, snapOf({ ...until, creds: { ...until.creds, b: { use: 'new' }, c: { ...OFF, tier: 3, unavailable: true, back_at: iso(3 * H) } }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }), surface)
+      const { pane, live, clock } = await start($, on, snapOf({ ...until, creds: { ...until.creds, b: { use: 'new' }, c: { ...OFF, tier: 3, unavailable: true, back_at: iso(3 * H + 20_000) } }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }), surface)
       const read = async (key: string, cols = 72) => {
         const ui = await pane(cols)
         const found = await ui.find({ key })
@@ -247,8 +245,6 @@ describe('each state, on both surfaces', () => {
   }
 })
 
-// The Ledger says the same count and mean of these accounts (ui/tests/quotaLedgerModel.test.ts), and
-// quota-session the same count (scripts/test_quota_session.py).
 describe('an account that is off and serves one model is in neither the count nor the total', () => {
   for (const [lang, count, off] of [
     ['en', 'Only a••• is used', 'not used for now'],
@@ -295,16 +291,16 @@ describe('two users of one account hold one line in the switch menu', () => {
     expect(menu({ use: 'off' }, { use: 'off' }, [1, 2], ['claude-b', 'claude-c'])).toEqual([['not-claude-b', false]])
   })
   test('the one in use says when its quota is back', () => {
-    const spent = { use: 'on', tier: 3, unavailable: true, back_at: iso(3 * H) }
+    const spent = { use: 'on', tier: 3, unavailable: true, back_at: iso(3 * H + 20_000) }
     const state: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: { ...spent, same_as: 'claude-b' } }, choice: [2, 2], session: { blocked: ['claude-b', 'claude-c'] } }
     const acts = facts(state, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []
-    expect(acts.find(a => a.key === 'not-claude-c')?.label).toBe('c••• back 15:00 · Max 20x')
+    expect(acts.find(a => a.key === 'not-claude-c')?.label).toBe('c••• back today 15:00 · Max 20x')
   })
 })
 
 const UI: UiState = {
   switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null, pending: [], notice: '', noticeIsError: false,
-  busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [], noticeLife: null,
+  busy: false, viewOverride: '', viewTurn: 0, turns: 1, dismissedSwitch: [], noticeLife: null,
 }
 const SESSION: SessionInfo = { id: 's1', model: 'claude-opus-5-5', effort: 'high', cwd: '/fixture', contextTokens: 90_000, contextWindow: 1_000_000, rateLimits: [], proxied: true, home: '/fixture' }
 const facts = (state: State, over: Partial<BandInput> = {}, clientLocale: Locale = 'en', asked: Partial<UiState>[] = []) => bandFacts({
@@ -380,10 +376,4 @@ describe('a narrow band', () => {
       }
     })
   }
-
-  test('a line breaks after its Chinese comma only without room for it', () => {
-    expect(clausesOf('用 2 個，共 3 個帳號', 20)).toEqual(['用 2 個，共 3 個帳號'])
-    expect(clausesOf('用 2 個，共 3 個帳號', 18)).toEqual(['用 2 個，', '共 3 個帳號'])
-    expect(clausesOf('2 of 3 accounts in use', 18)).toEqual(['2 of 3 accounts in use'])
-  })
 })

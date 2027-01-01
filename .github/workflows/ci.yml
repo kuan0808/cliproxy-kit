@@ -163,6 +163,8 @@ jobs:
           bun-version-file: ui/package.json
       - if: runner.os == 'Windows'
         run: bun test scripts/windows-transcript.test.ts
+      - if: runner.os != 'Windows'
+        run: python3 scripts/test_band_tiles.py
 
   scripts:
     runs-on: ubuntu-latest

@@ -320,7 +320,7 @@ check(footer_of(chosen) == plain, f'no count here: {footer_of(chosen)}')
 for stop, words in [
     (dict(code='used_up', account=X, retry_at=LATER), f'Stopped: x••• · Quota used up · {BACK}'),
     (dict(code='signed_out', account=X), 'Stopped: x••• · Signed out · Sign in again on the proxy'),
-    (dict(code='accounts_off', account=Y, retry_at=LATER), f'Stopped: All accounts are off · y••• back {BACK}'),
+    (dict(code='accounts_off', account=Y, retry_at=LATER), 'Stopped: All accounts are off · y••• back 12/25 16:00'),
 ]:
     said = footer_of({**chosen, 'stop': dict(stop, qualified=True, provider='codex', model='gpt-6.3-astra')})
     check(said == f'Quota Pilot {words} x••• gpt-6.3-astra', f'stopped: {said}')

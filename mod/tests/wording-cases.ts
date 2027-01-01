@@ -36,7 +36,7 @@ export const rows: { name: string; row: keyof typeof W; args: unknown[]; text: s
   { name: 'stopped, rate limited', row: 'stop', args: [stopped('rate_limited', AT), NOON, 'en', ACCOUNTS], ...same('Stopped: a••• · Rate limited · Earliest retry 14:30') },
   { name: 'stopped, disabled', row: 'stop', args: [stopped('disabled'), NOON, 'en', ACCOUNTS], ...same('Stopped: a••• · Check account settings') },
   { name: 'stopped, signed out', row: 'stop', args: [stopped('signed_out'), NOON, 'en', ACCOUNTS], ...same('Stopped: a••• · Signed out · Sign in again on the proxy') },
-  { name: 'stopped, all off', row: 'stop', args: [stopped('accounts_off', AT), NOON, 'en', ACCOUNTS], ...same('Stopped: All accounts are off · a••• back 14:30') },
+  { name: 'stopped, all off', row: 'stop', args: [stopped('accounts_off', AT), NOON, 'en', ACCOUNTS], ...same('Stopped: All accounts are off · a••• back today 14:30') },
   { name: 'stopped, all off without a time', row: 'stop', args: [stopped('accounts_off'), NOON, 'en', ACCOUNTS], ...same('Stopped: All accounts are off') },
   { name: 'stopped, all off, an account it does not know', row: 'stop', args: [stopped('accounts_off', AT), NOON, 'en', []], ...same('Stopped: All accounts are off · Earliest retry 14:30') },
   { name: 'stopped, no account serves the model', row: 'stop', args: [stopped('unserved'), NOON, 'en', []], ...same('Stopped: Model unavailable · choose another') },

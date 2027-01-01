@@ -5,7 +5,7 @@ import {
   fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
   restingNow,
 } from './logic'
-import { clockTime, leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
+import { leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
 import type { Act, BandInput, Do, Facts, Meter, Row } from './view'
 
 export type Tone = 'green' | 'yellow' | 'red' | 'dim' | 'fg'
@@ -90,10 +90,10 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const caption = i.bandError ? t('stale')
     : next ? t('{0} can take over', next.label)
     : pool?.stale ? t('stale')
-    : pool?.limited ? pool.caption
+    : pool?.choice ? pool.choice
     : !others.length ? t('Single account')
     : back && others.every(c => c.unavailable || c.tier >= 3 || restingNow(c, i.now) || s?.blocked?.includes(c.id))
-      ? t('{0} back {1}', back.c.label, clockTime(back.at, i.now, locale))
+      ? t('{0} back {1}', back.c.label, resetTime(back.at, i.now, locale))
       : t('No confirmed successor')
   return {
     key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts, caption,
@@ -165,7 +165,7 @@ export function controls(i: BandInput, f: Facts, act: Do, folded: boolean, deskt
   const toggle: Act = {
     key: folded ? 'view-cards' : 'view-line',
     label: t(desktop ? folded ? 'expand' : 'collapse' : folded ? 'more' : 'less'),
-    run: () => act.ui({ viewOverride: folded ? 'cards' : 'line', viewPhase: i.working ? 'working' : 'idle', viewTurn: ui.turns }),
+    run: () => act.ui({ viewOverride: folded ? 'cards' : 'line', viewTurn: ui.turns }),
   }
   const { unroute, switch: swap, quota } = f.controls
   const actions: Act[] = []

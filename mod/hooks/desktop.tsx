@@ -9,7 +9,7 @@ import { cells, linesOf } from './copy'
 import { modelTitle } from './phrases'
 import { controls, foldedReadings, modelLine, tiles, type Tile } from './glance'
 import type { BarOf } from './pane'
-import { foldedAct, usedPercent, type Act, type BandInput, type Do, type Facts, type Row } from './view'
+import { foldedAct, type Act, type BandInput, type Do, type Facts, type Row } from './view'
 
 type Els = Pick<Elements['desktop'], 'Box' | 'Text' | 'Button' | 'Svg'>
 
@@ -73,8 +73,8 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const { Box, Text, Button, Svg } = els
   const { t, ctx } = f
   const cols = site.bodyColumns
-  const mode = i.ui.viewTurn === i.ui.turns ? i.ui.viewOverride : ''
-  const folded = f.empty || mode === 'line' || (!mode && site.beneath)
+  const mode = i.ui.viewOverride
+  const folded = f.empty || mode === 'line' || (!mode && (site.beneath || cols < 54))
   const notices = [f.top, f.under, f.extra].filter((r): r is Row => !!r)
     .map(r => rowCard(els, r, cols, t('working…')))
   const data = tiles(i, f)
@@ -99,7 +99,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   )
   const who = (
     <Box key="identity" alignItems="center" columnGap={1} minWidth={0}>
-      <Svg source={avatar(folded ? 20 : 38, f.account)} alt={t('Account')} width={folded ? 20 : 38} height={folded ? 20 : 38} />
+      <Svg source={avatar(folded ? 20 : 38, f.accountLabel)} alt={t('Account')} width={folded ? 20 : 38} height={folded ? 20 : 38} />
       <Box flexDirection={folded ? 'row' : 'column'} alignItems={folded ? 'center' : 'flex-start'} columnGap={1} minWidth={0} flexShrink={1}>
         <Text weight="semibold">{f.account}</Text>
         {f.note && (!folded || cols >= 70) ? detail(f.note) : null}
@@ -236,7 +236,7 @@ export function lengthBar(els: Els): BarOf {
   const { Box } = els
   return (fill, cells, color, rule) => {
     if (rule) return <Box width="100%" height={0.06} backgroundColor={DESK.track} />
-    const pct = usedPercent((1 - Math.max(0, Math.min(1, fill))) * 100)
+    const pct = fill > 0 ? Math.max(1, Math.min(1, fill) * 100) : 0
     return (
       <Box width={cells} height={0.4} backgroundColor={DESK.track} borderStyle="round" borderColor={DESK.track} padding={0} overflow="hidden">
         {pct > 0 ? <Box width={`${pct}%`} height="100%" backgroundColor={color} /> : null}

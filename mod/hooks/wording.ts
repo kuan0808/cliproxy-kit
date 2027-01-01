@@ -1,6 +1,7 @@
 // The band's rows above its cards, in words (spec, "Band and page states"): the English text and
 // short form of the live, move, retry and fallback rows, which tests/wording-cases.ts checks. The
 // other languages come from the shared catalog in copy.ts.
+import { resetTime } from './phrases'
 import { translate, duration, type Locale, type Translate } from './copy'
 import type { BandError, SnapCause, SnapCred, SnapStop, SnapSwitch } from '../types'
 
@@ -209,8 +210,10 @@ const countedCauses = (counts: NonNullable<SnapStop['counts']>, t: Translate) =>
  */
 function stoppedWords(stop: SnapStop, now: number, locale: Locale, accounts: readonly SnapCred[]): Words {
   const t = translate(locale)
-  const time = localDeadline(Date.parse(stop.retry_at ?? ''), now, locale)
+  const at = Date.parse(stop.retry_at ?? '')
   const label = accounts.find(c => c.id === stop.account)?.label ?? ''
+  const returning = stop.code === 'accounts_off' && label && at > now
+  const time = returning ? resetTime(at, now, locale) : localDeadline(at, now, locale)
   const retry = time && t('Earliest retry {0}', time)
   const cause = (): string[] => {
     switch (stop.code) {
@@ -228,7 +231,7 @@ function stoppedWords(stop: SnapStop, now: number, locale: Locale, accounts: rea
     return []
   }
   const parts = stop.code === 'accounts_off'
-    ? [t('All accounts are off'), label && time ? t('{0} back {1}', label, time) : retry]
+    ? [t('All accounts are off'), returning ? t('{0} back {1}', label, time) : retry]
     : cause().length ? [label, ...cause(), retry] : []
   const said = parts.filter(Boolean).join(' · ')
   const text = said ? t('Stopped: {0}', said) : t('Stopped')
@@ -278,10 +281,7 @@ export function bandErrorText(error: BandError, t: Translate = translate()): str
 }
 
 export const W = {
-  moveAsk: (what: string, rewrite: string, brief: string) => ({ title: `${what}?`, detail: `The next turn then starts cold: it ${rewrite}.`, brief: `then starts cold: ${brief}` }),
-  // Notes of the band's own.
-  coldTurn: (why: string, rewrite: string, brief: string) => ({ title: 'Next turn starts cold', detail: `${why}; it ${rewrite}`, brief: `${why}; ${brief}` }),
-  context: (used: number) => ({ title: `Context ${used}% used`, detail: 'hand off to a new session that starts from a summary?' }),
+  moveAsk: (what: string, rewrite: string) => ({ title: `${what}?`, detail: `The next turn then starts cold: it ${rewrite}.` }),
   // The proxy's alerts.
   /** A retry of the bound account running: how long so far. */
   running: (from: string, cause: SnapCause, forMs: number, next: string | undefined, noQuota: boolean): Words => ({

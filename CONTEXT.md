@@ -320,7 +320,7 @@ _Avoid_: scheduler refusal, automatic retry
 
 **Offer**:
 A question for the verified Claude Code session owner about the first eligible mapped Codex
-model at exhaustion. Use starts a route for future turns. Keep current model declines for this episode.
+model at exhaustion. Use `<model>` starts a route for future turns. Keep `<model>` declines for this episode.
 _Avoid_: fallback, reminder
 
 **Reminder**:

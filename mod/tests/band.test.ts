@@ -11,11 +11,12 @@ const test = (name: string, a: TestOptions | TestBody, b?: TestBody) =>
 
 import type { BandError, Move, SessionInfo, Snap, SnapCred, SnapSwitch, SnapWindow, UiState } from '../types'
 import { cells, duration } from '../hooks/copy'
-import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
-import { terminalBand } from '../hooks/terminal'
+import { C, parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
+import { quotaPane } from '../hooks/quota-pane'
+import { cellBar, terminalBand } from '../hooks/terminal'
 import { desktopBand } from '../hooks/desktop'
 import { tiles } from '../hooks/glance'
-import { bandFacts, meterCaption, meterOf, nextTurn } from '../hooks/view'
+import { bandFacts, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
 import { moves, rows } from './wording-cases'
 
@@ -368,6 +369,53 @@ test('the band holds its layout through a turn and folds when the host only gran
     }
     await ui.unmount()
   }
+})
+
+test('desktop folds below 54 columns and remembers both choices across turns', async ($, on) => {
+  stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+  for (const width of [54, 60]) {
+    const wide = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(width, false) })
+    expect(await wide.find({ key: 'view-line' })).toBeDefined()
+    if (width === 60) expect((await wide.find({ key: 'cards-0' }))?.children).toHaveLength(2)
+    await wide.unmount()
+  }
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(53, false) })
+  expect(await ui.find({ key: 'ctx' })).toBeUndefined()
+  await ui.press({ key: 'view-cards' })
+  await reply($)
+  expect(await ui.find({ key: 'ctx' })).toBeDefined()
+  await ui.press({ key: 'view-line' })
+  await reply($)
+  expect(await ui.find({ key: 'view-cards' })).toBeDefined()
+  await ui.unmount()
+})
+
+for (const fresh of [true, false]) {
+  test(`desktop avatar uses the ${fresh ? 'expected' : 'next'} credential in both views`, async ($, on) => {
+    const sessions: Snap['sessions'] = fresh ? {} : { s1: { ...SNAP.sessions.s1!, served_auth_id: 'claude-k' } }
+    stubSession(on, { ...SNAP, sessions })
+    await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(100, false) })
+    for (const width of [38, 20]) {
+      if (width === 20) await ui.press({ key: 'view-line' })
+      const avatar = (await ui.findAll({ type: 'Svg' })).find(x => x.props.alt === 'Account')
+      expect(avatar?.props.width).toBe(width)
+      expect(avatar?.props.source).toContain('>d</text>')
+    }
+    await ui.unmount()
+  })
+}
+
+test('wrapped card text prevents expansion beyond six rows at 55 columns', async ($, on) => {
+  stubSession(on, SNAP)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(55, false, 6) })
+  expect(await ui.find({ key: 'tiles' })).toBeUndefined()
+  expect(await ui.find({ key: 'view-cards' })).toBeUndefined()
+  expect(await ui.find({ key: 'balances' })).toBeDefined()
+  await ui.unmount()
 })
 
 test('a fresh session reads its context as used, empty and filling, in both views', async ($, on) => {
@@ -1730,15 +1778,33 @@ test('a cold turn is told before it is sent: why, how much it rewrites, and what
   expect(await rowText($)).toBe('')
   // Past the hour the cache keeps: the next turn writes it all again.
   await minutes(clock, 70)
-  expect(await rowText($)).toMatch(/^! Expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
+  expect(await rowText($)).toMatch(/^! Cache expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
   // A narrower terminal gets the same amounts.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(120, false) })
-  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! Expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
+  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! Cache expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
   await narrow.unmount()
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await ui.press({ key: 'cold-ok' })
   expect(await ui.find({ key: 'alert' })).toBeUndefined() // dismissed for this cold spell
   await ui.unmount()
+})
+
+test('three cold warning rows and three chooser rows leave only the remaining height for cards', async ($, on) => {
+  const clock = stubSession(on, SNAP)
+  stepReplies(on)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  await reply($)
+  await minutes(clock, 70)
+  for (const [rows, key] of [[7, 'short'], [10, 'balances'], [12, 'tiles']] as const) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(103, false, rows) })
+    await ui.press({ key: 'switch' })
+    expect(await ui.find({ key: 'cold-ok' })).toBeDefined()
+    expect(await ui.find({ key: 'to-claude-k' })).toBeDefined()
+    expect(await ui.find({ key }), String(rows)).toBeDefined()
+    expect(await ui.find({ key: 'view-cards' })).toBeUndefined()
+    await ui.press({ key: 'no' })
+    await ui.unmount()
+  }
 })
 
 test('the turn that pays for a cold cache is not told the next one starts cold', async ($, on) => {
@@ -1751,7 +1817,7 @@ test('the turn that pays for a cold cache is not told the next one starts cold',
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await reply($)
   await minutes(clock, 70)
-  expect(await rowText($)).toMatch(/^! Expired 10m ago/)
+  expect(await rowText($)).toMatch(/^! Cache expired 10m ago/)
   // The reader sends a message without pressing ok: its first step waits, then answers.
   const step = await holdStep($, 'cold', NO_CONTENT, steps)
   snapshot = { ...snapshot, generated_at: new Date(clock.now()).toISOString() }
@@ -2016,7 +2082,7 @@ test('a proxy that keeps refusing leaves an open question and the cache reading'
   await minutes(clock, 70)
   failure = undefined
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^! Expired 10m ago/)
+  expect(await rowText($)).toMatch(/^! Cache expired 10m ago/)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await ui.press({ key: 'alert-handoff' })
   failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
@@ -2162,7 +2228,7 @@ test('a resumed conversation whose cache expired is told cold before its first m
   on('classic.SessionStart', () => ({}))
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await $.classic.SessionStart({ session_id: SESSION.id, source: 'resume', model: 'claude-opus-5-5', context_tokens: 412_000, seconds_since_last_response: 2 * 3600, prompt_cache_likely_expired: true } as never)
-  expect(await rowText($)).toMatch(/^! Expired 1h ago.*rewrites 412k tokens/)
+  expect(await rowText($)).toMatch(/^! Cache expired 1h ago.*rewrites 412k tokens/)
 })
 
 test('a handoff leaves a conversation that went on while its note was written', async ($, on) => {
@@ -2357,6 +2423,43 @@ test("a session signed in directly gets a settings control, and its pane shows t
     expect(await pane.find({ text: /^A switch asks first$/ })).toBeDefined()
     await pane.unmount()
   }
+})
+
+test('a direct quota pane keeps the handoff question and context alert out of its error line', async ($, on) => {
+  stubSession(on, SNAP, { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }, 620_000)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
+    const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
+    expect((await pane.find({ key: 'ctx' }))?.text).toContain('62% used')
+    expect(await pane.find({ key: 'error' })).toBeUndefined()
+    await ui.press({ key: 'alert-handoff' })
+    expect(await ui.find({ key: 'yes-handoff' })).toBeDefined()
+    expect(await pane.find({ key: 'error' })).toBeUndefined()
+    await ui.press({ key: 'no' })
+    await pane.unmount()
+    await ui.unmount()
+  }
+})
+
+test('desktop pane draws a positive fraction below half a percent and leaves zero empty', async ($, on) => {
+  const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+  const [five, week] = snap.providers.claude!.credentials[0]!.windows
+  five!.remaining = 0.004
+  week!.remaining = 0
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
+  const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...PANE_MOUNT } as never)
+  const fills = (node: Node): number[] => {
+    if (!node || typeof node === 'string') return []
+    if (node.props?.height === '100%') return [parseFloat(String(node.props.width))]
+    return (node.children ?? []).flatMap(fills)
+  }
+  const low = await pane.find({ key: 'w-claude-d-5h' })
+  expect(low?.text).toContain('<1% left')
+  expect(fills(low as never)[0]).toBeGreaterThan(0)
+  expect(fills(await pane.find({ key: 'w-claude-d-7d' }) as never)).toEqual([])
+  await pane.unmount()
 })
 
 test("without quota data from the proxy the pane still shows the band's settings", async ($, on) => {
@@ -2596,7 +2699,7 @@ describe('the live rows', () => {
   const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined }
   const ui: UiState = {
     switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
+    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
     noticeLife: null,
   }
   const cache = { lastAt: NOW - 60_000, prompt: 160_000, read: 150_000, creation: 10_000, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
@@ -2607,6 +2710,34 @@ describe('the live rows', () => {
       live: { step: step && { turnId: 't1', index: 0, ...step }, skew },
     }, act).top
   const proxy = (skew: number) => NOW - skew
+
+  test('a proxied pane waiting for its first read gives a reason without a band alert', () => {
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
+    const i = { snap: null, bandError: null, now: NOW, sess: SESSION, cache, ui, models: [], working: false,
+      settings: settingsOf({}), live: { step: null, skew: 0 } }
+    const pane = quotaPane(els, C, i, bandFacts(i, act), 80, cellBar(els))
+    expect(JSON.stringify(pane)).toContain('Waiting for a fresh reading')
+  })
+
+  test('a recovery, quota reset and cache expiry at 00:46:20 share the same date and minute', () => {
+    const now = new Date(2026, 11, 31, 23, 50, 20).getTime()
+    const at = new Date(2027, 0, 1, 0, 46, 20).toISOString()
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    const [d, k] = snap.providers.claude!.credentials
+    d!.windows[0]!.reset_at = at
+    k!.tier = 3
+    k!.unavailable = true
+    k!.back_at = at
+    const i = { snap, bandError: null, now, sess: SESSION, cache: { ...cache, lastAt: now - 4 * 60_000 },
+      ui: { ...ui, confirm: 'switch' as const }, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 } }
+    const facts = bandFacts(i, act)
+    const data = tiles(i, facts)
+    expect(data.find(x => x.key === 'all')?.caption).toBe('k••• back 1/1 00:46')
+    expect(data.find(x => x.key === 'five')?.caption).toBe('resets 1/1 00:46')
+    expect(facts.top?.acts.find(a => a.key === 'not-claude-k')?.label).toStartWith('k••• back 1/1 00:46')
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
+    expect(JSON.stringify(quotaPane(els, C, i, facts, 80, cellBar(els)))).toContain('Cache expires in 56 min · 1/1 00:46')
+  })
 
   test('a usable low account keeps its colours until the model blocks it', () => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))
@@ -2665,35 +2796,6 @@ describe('the live rows', () => {
     const next = bandFacts({ ...input, snap: routed }, act)
     expect(next.top?.acts.some(a => a.key === 'route') ?? false).toBe(false)
   })
-
-  for (const [lang, unknown, none] of [
-    ['en', 'reset unknown', 'no reset pending'],
-    ['zh-TW', '重設時間未知', '沒有預定重設時間'],
-    ['zh-CN', '重置时间未知', '暂无重置时间'],
-    ['ru', 'срок сброса неизвестен', 'нет срока сброса'],
-  ] as const) {
-    test(`a limit whose reset has passed is unknown in ${lang}; one never started has none pending`, () => {
-      const said = (over: Partial<SnapWindow>) => meterCaption(meterOf(
-        { kind: '5h', label: '5-hour', remaining: 1, observed_at: iso(-17 * 60_000), stale: false, ...over },
-        SNAP.providers.claude!.credentials[0]!, NOW, lang, false), lang)
-      // The plugin sends a 5-hour limit past its reset stale and without a time (core/state.go,
-      // effective); another limit keeps the time that has passed.
-      for (const passed of [{ stale: true }, { stale: true, reset_at: iso(-60_000) }, { reset_at: iso(-60_000) }]) {
-        expect(said(passed)).toContain(unknown)
-        expect(said(passed)).not.toContain(none)
-      }
-      expect(said({})).toContain(none)
-      expect(said({})).not.toContain(unknown)
-      // A direct login's limits come from Claude Code, with the time each resets.
-      const { quota } = bandFacts({
-        snap: null, bandError: null, now: NOW, cache, ui, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 },
-        sess: { ...SESSION, proxied: false, clientLocale: lang, rateLimits: [
-          { kind: 'five_hour', percentUsed: 40, resetsAt: iso(-60_000) }, { kind: 'seven_day', percentUsed: 40, resetsAt: iso(27 * H) },
-        ] },
-      }, act)
-      expect(quota.map(q => meterCaption(q.meter!, lang).includes(unknown))).toEqual([true, false])
-    })
-  }
 
   test('a selection that names no model keeps the model, the stop and the route last seen', () => {
     const session = { ...SNAP.sessions.s1!, requested_model: 'claude-opus-5-5', served_auth_id: 'claude-d', served_model: 'claude-opus-5-5' }
@@ -3092,7 +3194,7 @@ test('a done notice restored one second after acknowledgement expires at five se
   const stored: UiState = {
     switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
     pending: [], notice: text, noticeIsError: false, busy: false,
-    viewOverride: '', viewPhase: '', viewTurn: 0, turns: 0, dismissedSwitch: [],
+    viewOverride: '', viewTurn: 0, turns: 0, dismissedSwitch: [],
     noticeLife: { text, short: '', until: NOW + 4_000 },
   }
   let restored = false
@@ -3298,7 +3400,7 @@ describe('a notice and the warnings', () => {
   const HANDED = 'Handed off: the new session starts from ~/.cache/cliproxy-kit/handoff/s1.md'
   const ui: UiState = {
     switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-    pending: [], notice: HANDED, noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
+    pending: [], notice: HANDED, noticeIsError: false, busy: false, viewOverride: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
     noticeLife: null,
   }
   const cache = { lastAt: 0, prompt: 0, read: 0, creation: 0, input: 0, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }
@@ -3317,7 +3419,7 @@ describe('a notice and the warnings', () => {
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^d••• · Quota used up/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
-    ['a cold next turn', { cold: true }, /^Expired/],
+    ['a cold next turn', { cold: true }, /^Cache expired/],
   ]
 
   test('a row with an action under way counts the working text of its language, on both surfaces', () => {
@@ -3761,7 +3863,7 @@ describe('stop reasons', () => {
   const act = { ui: () => undefined, send: () => undefined, handoff: () => undefined, quota: () => undefined, settings: () => undefined }
   const ui: UiState = {
     switchStep: '', confirm: '', move: null, held: '', coldDismissed: '', handoffDismissedAt: 0, afterHandoff: null,
-    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewPhase: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
+    pending: [], notice: '', noticeIsError: false, busy: false, viewOverride: '', viewTurn: 0, turns: 1, dismissedSwitch: [],
     noticeLife: null,
   }
   const cache = { lastAt: NOW - 60_000, prompt: 0, read: 0, creation: 0, input: 10, ttlMs: H, lastAnswer: '', model: 'claude-opus-5-5', route: '' }

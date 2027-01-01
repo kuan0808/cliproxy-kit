@@ -1,9 +1,8 @@
 // The moments a person meets the band in, with one made-up set of accounts: four Claude accounts on three
-// plans, two of them with the week used up, and one Codex account. Every version of the band draws these.
+// plans, two of them with the week used up, and one Codex account.
 import type { Snap, SnapCred, SnapSession } from '../types'
 
-/** The lab's hour; a live session gives its own. */
-export const NOW = Number((globalThis as any).process?.env?.BAND_LAB_NOW) || Date.parse('2026-12-29T08:12:00+08:00')
+export const NOW = Date.parse('2026-12-29T08:12:00+08:00')
 export const MIN = 60_000
 export const H = 60 * MIN
 export const iso = (ms: number) => new Date(NOW + ms).toISOString()
@@ -174,7 +173,7 @@ export const scenes: Record<string, Scene> = {
   },
   // The cache runs out: does it matter?
   cold: { snap: snap(), idle: 72 },
-  // A separate priced example. Neither version has an API rate for Opus 5.6.
+  // A separate priced example.
   priced: { snap: snap({}, { model: 'claude-opus-5-5', served_model: 'claude-opus-5-5' }), model: 'claude-opus-5-5', idle: 72 },
   expiring: { snap: snap(), idle: 57 },
   fold: { snap: snap(), press: ['view-line'] },

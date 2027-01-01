@@ -1,7 +1,7 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same rows above them, with the same actions behind them.
 import { cells, translate, duration, windowName, type Translate } from './copy'
-import { clockTime, leftFigure, modelTitle, phrases, usedFigure } from './phrases'
+import { leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
 import { recoveryAt, resetCaption } from './glance'
 import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
@@ -12,7 +12,6 @@ import {
   answeredSince,
   bandErrorText,
   cacheState,
-  cannotTake,
   choiceText,
   coldConfirmed,
   coldTurn,
@@ -33,7 +32,6 @@ import {
   providerOfModel,
   providerTitle,
   restingNow,
-  rewriteBrief,
   rewriteText,
   routeFor,
   sameModel,
@@ -42,7 +40,6 @@ import {
   standingText,
   switchTargets,
   turnCost,
-  untilIso,
   weeklyFor,
   windowOf,
   hitRate,
@@ -55,14 +52,13 @@ import {
 } from './logic'
 
 /** `countedIn`: minutes until a reset in place counts, while `remaining` is the figure before it. */
-/** `reset` is the time until the limit resets, '' for none known; `resetUnknown` then says one may have passed. */
-export type Meter = { blocker?: SnapWindow; resetAt?: string; age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; reset: string; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
+export type Meter = { blocker?: SnapWindow; resetAt?: string; age?: string; incomplete?: boolean; confirming?: boolean; remaining: number; resetUnknown?: boolean; stale: boolean; label: string; countedIn?: number }
 
 /**
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
- * tile until a reading names it, `short` its meter on one line.
+ * tile until a reading names it.
  */
-export type Quota = { limiting?: boolean; key: 'five' | 'week' | 'fable' | 'limit'; short: string; label: string; meter?: Meter; missing: string }
+export type Quota = { limiting?: boolean; key: 'five' | 'week' | 'fable' | 'limit'; label: string; meter?: Meter; missing: string }
 
 /**
  * A control: pressed, it runs `run`; one without `run` is a note in its place, drawn dim. A
@@ -91,12 +87,8 @@ export type Row = {
   tone: 'ask' | 'warn' | 'info'
   title: string
   detail: string
-  /** The detail is an aside: drawn dim behind the title, and left out of a row too narrow for it. */
-  aside?: boolean
   /** Keep all disclosure text and controls on narrow surfaces. */
   wrap?: boolean
-  /** The detail in fewer words, for a row too narrow for it. */
-  brief?: string
   /** The whole row in fewer words, drawn in place of title and detail when it does not fit. */
   short?: string
   acts: Act[]
@@ -142,6 +134,7 @@ export type Facts = {
   acct: SessionAccount | null
   /** The account: this session's, the one a new session gets, or claude.ai on a direct login; and a note. */
   account: string
+  accountLabel: string
   note: string
   /** The route's model, '' when the session is not routed. */
   route: string
@@ -166,8 +159,7 @@ export type Facts = {
     cost: { cold: number; warm: number } | null
     tokens: number
   }
-  /** `limited`: an account is left out, which the caption then says. */
-  pool: { left: number | null; parts: (number | null)[]; stale: boolean; caption: string; limited: boolean } | null
+  pool: { parts: (number | null)[]; stale: boolean; choice: string } | null
   /** `quota` lists the proxy's accounts; a direct login, with none to list, opens the band's settings in its place. */
   controls: { switch?: Act; unroute?: Act; quota?: Act }
   extra?: Row | null
@@ -203,8 +195,6 @@ export function nextTurn(i: BandInput): { acct: SessionAccount | null; model: st
   return { acct, model, isCodex, cold, cost: turnCost(model, cache.prompt, cache.ttlMs) }
 }
 
-export { usedFigure, usedPercent } from './phrases'
-
 /** An account's rest and when it is tried again; '' when it does not rest. */
 const restText = (c: SnapCred, now: number, locale: SessionInfo['clientLocale']): string => {
   const t = translate(locale)
@@ -216,8 +206,7 @@ const restText = (c: SnapCred, now: number, locale: SessionInfo['clientLocale'])
  * unknown; a fresh reading without one has none pending, which is a window nothing has started.
  */
 const resetOf = (iso: string | undefined, stale: boolean, now: number) => {
-  const reset = untilIso(iso, now)
-  return { reset, resetAt: iso, resetUnknown: !reset && (stale || Boolean(iso)) }
+  return { resetAt: iso, resetUnknown: iso ? !(Date.parse(iso) > now) : stale }
 }
 
 export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: SessionInfo['clientLocale'], failed: boolean): Meter {
@@ -240,13 +229,6 @@ export function meterOf(w: SnapWindow, cred: SnapCred, now: number, locale: Sess
     incomplete: limiting && cred.incomplete,
     label: windowName(w.kind, locale), countedIn: countedIn(w, now), confirming: !!w.confirming || w.coverage === 'confirming',
   }
-}
-
-export function meterCaption(m: Meter, locale: SessionInfo['clientLocale']) {
-  const t = translate(locale)
-  const reset = m.reset ? t('resets in {0}', duration(m.reset, locale)) : t(m.resetUnknown ? 'reset unknown' : 'no reset pending')
-  const pending = m.countedIn ? t('counted in {0} min', m.countedIn) : m.confirming ? t('confirming') : ''
-  return [m.stale ? t('stale') : '', m.incomplete ? t('incomplete') : '', m.age, pending, reset].filter(Boolean).join(' · ')
 }
 
 export function bandFacts(i: BandInput, act: Do): Facts {
@@ -302,29 +284,27 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const fable = sess.proxied && noFive && (acct?.provider ?? likely?.provider) === 'claude'
   if (shownCred) week = meter(fable && isFable(model) ? windowOf(shownCred, '7d') : weeklyFor(shownCred, model))
   const quota: Quota[] = []
-  if (!noFive) quota.push({ key: 'five', short: '5h', label: '5-hour', meter: five, missing: t(missingText(shownCred, '5h')) })
-  quota.push({ key: 'week', short: '7d', label: 'Weekly', meter: week, missing: t(reported ? 'no such limit' : missingText(shownCred, '7d')) })
+  if (!noFive) quota.push({ key: 'five', label: '5-hour', meter: five, missing: t(missingText(shownCred, '5h')) })
+  quota.push({ key: 'week', label: 'Weekly', meter: week, missing: t(reported ? 'no such limit' : missingText(shownCred, '7d')) })
   if (fable) {
     quota.push({
-      key: 'fable', short: 'fable', label: 'Weekly Fable', meter: meter(windowOf(shownCred, '7d_fable')),
+      key: 'fable', label: 'Weekly Fable', meter: meter(windowOf(shownCred, '7d_fable')),
       missing: t(shownCred?.absent?.includes('7d_fable') ? 'no separate limit' : missingText(shownCred, '7d_fable')),
     })
   }
   const limiting = windowOf(shownCred, shownCred?.limiting_window ?? '')
   const primary = meter(limiting)
   if (limiting && primary && !quota.some(q => q.meter?.label === primary.label)) {
-    quota.unshift({ key: 'limit', short: primary.label, label: primary.label, meter: primary, missing: '' })
+    quota.unshift({ key: 'limit', label: primary.label, meter: primary, missing: '' })
   }
   for (const q of quota) {
     if (primary && q.meter?.label === primary.label) q.limiting = true
     if (q.key !== 'limit') q.label = windowName(q.key === 'five' ? '5h' : q.key === 'week' ? '7d' : '7d_fable', sess.clientLocale)
-    if (q.key !== 'fable' && sess.clientLocale && sess.clientLocale !== 'en') q.short = q.label
     if (q.meter && !sess.proxied) q.meter.label = q.label
   }
   const poolView = sess.proxied ? acct?.view ?? snap?.providers[providerOfModel(sess.model)] : undefined
   const all = poolView && poolView.credentials.length ? pooled(poolView) : null
   if (all && bandError) all.stale = true
-  // How many are in use, while one is left out. A reading that is missing says why there is no mean.
   const chosen = all && poolView && all.parts.every(p => p !== null) ? choiceText(poolView, sess.clientLocale) : ''
 
   const cs = cold ? { state: 'cold' as const, leftMs: 0, frac: 0 } : cacheState(cache, now)
@@ -369,6 +349,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     proxied: sess.proxied,
     acct,
     account,
+    accountLabel: shownCred?.label ?? account,
     note,
     route: route?.model ?? '',
     model,
@@ -378,10 +359,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     quota,
     ctx,
     cache: { ...cs, rate: hitRate(cache), cold, cost, tokens: cache.prompt },
-    pool: all ? {
-      ...all, limited: chosen !== '',
-      caption: [...(chosen ? [chosen] : [t('Weekly'), `${all.parts.filter(x => x !== null).length}/${all.parts.length}`]), all.stale ? t('stale') : ''].filter(Boolean).join(' · '),
-    } : null,
+    pool: all ? { ...all, choice: chosen } : null,
     controls: {
       switch: canSwitch
         ? { key: 'switch', label: hasOther ? t('switch account') : t('change model'),
@@ -447,10 +425,10 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const { ui, now, cache, bandError } = i
   const { acct, t } = f
   const local = f.locale && f.locale !== 'en'
-  const cancel = (patch: Partial<UiState> = {}): Act => ({ key: 'no', label: t('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null, ...patch }) })
-  const ask = (title: string, detail: string, acts: Act[], close = cancel(), brief?: string): Row => ({
-    key: 'ask', tone: 'ask', title, detail, brief,
-    ...(ui.confirm === 'handoff' || ui.confirm === 'move' ? { acts: [close, ...acts] } : { acts, close }),
+  const cancel = (): Act => ({ key: 'no', label: t('cancel'), run: () => act.ui({ confirm: '', switchStep: '', move: null }) })
+  const ask = (title: string, detail: string, acts: Act[]): Row => ({
+    key: 'ask', tone: 'ask', title, detail,
+    ...(ui.confirm === 'handoff' || ui.confirm === 'move' ? { acts: [cancel(), ...acts] } : { acts, close: cancel() }),
   })
 
   if (ui.confirm === 'handoff') {
@@ -473,15 +451,13 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
         acts: [cancel(), { key: 'yes-move', label: say('useIt', name), run: () => act.send(move) }, ...(f.confirmCold ? [handoff] : [])] }
     }
     const q = local
-      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${rewriteEstimate(f, cache.prompt, cost)}`, brief: undefined }
-      : W.moveAsk(move.text, rewriteText(cache.prompt, cost), rewriteBrief(cache.prompt, cost))
+      ? { title: move.text + (f.locale === 'ru' ? '?' : '？'), detail: `${t('Cache may be rebuilt')} · ${rewriteEstimate(f, cache.prompt, cost)}` }
+      : W.moveAsk(move.text, rewriteText(cache.prompt, cost))
     return ask(q.title, q.detail,
       [
         { key: 'yes-move', label: move.action === 'switch' ? t('switch account') : move.action === 'route' ? t('change model') : t('go back'), main: true, run: () => act.send(move) },
         { key: 'handoff-move', label: t('hand off first'), run: () => act.handoff({ move }) },
-      ],
-      cancel(),
-      q.brief)
+      ])
   }
   const client = identifyClient(i.sess, acct)
   if (ui.confirm === 'identify' && client)
@@ -514,8 +490,10 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     }
     const inactive = (x: SnapCred) => {
       const time = recoveryAt(x, f.model, now)
-      const state = time ? t('{0} back {1}', x.label, clockTime(time, now, f.locale))
-        : !inUse(x) || x.disabled ? cannotTake(x, f.model, now, f.locale) : x.label + ' · ' + t('unavailable')
+      const state = time ? t('{0} back {1}', x.label, resetTime(time, now, f.locale))
+        : x.disabled ? x.label + ' ' + t('disabled')
+        : !inUse(x) ? x.label + ' ' + standingText(acct.view, x, now, f.locale)
+        : x.label + ' · ' + t('unavailable')
       return [state, planLabel(acct.provider, x.plan)].filter(Boolean).join(' · ')
     }
     const ready = new Set(switchTargets(acct.view, acct.session.auth_id, acct.session.blocked).map(x => x.id))
@@ -543,7 +521,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
     const acts = alert.action === 'handoff' ? handoff : []
     const unverified = alert.stop && acct?.session.owner_unverified
     const detail = [alert.detail, unverified ? offerWords(i.sess).unverified : ''].filter(Boolean).join(' · ')
-    return { key: 'alert', tone: alert.level, title: alert.text, detail, aside: Boolean(alert.detail) || undefined, short: alert.short, acts, wrap: unverified || undefined }
+    return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
   }
   const reminder = acct?.session.reminder
   const dismissed = ui.dismissedReminders ?? []
@@ -561,7 +539,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
   // The running turn pays for the spell it started in: meanwhile only a move that waits for the next.
   if (cold && (!working || moveWaits(cold, acct, i.live)) && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
     const cause = cold.reason === 'expired'
-      ? t('Expired {0} ago', duration(fmtDuration(Math.max(1, now - i.cache.lastAt - i.cache.ttlMs)), f.locale))
+      ? t('Cache expired {0} ago', duration(fmtDuration(Math.max(1, now - i.cache.lastAt - i.cache.ttlMs)), f.locale))
       : cold.reason === 'model' ? t('Model changed') : t('Account changed')
     return {
       key: 'alert', tone: 'warn', title: cause, detail: [t('Next turn rebuilds the cache'), rewriteEstimate(f, cold.tokens, c.cost)].join(' · '),

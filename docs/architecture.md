@@ -397,7 +397,7 @@ The two route codes are the exception. Intercept stops
 that turn, so the preview's decision for it has `outcome: stop`, no model, no account and no rows;
 its `reason_code` is `route_suspended`, `route_no_account`, `route_too_long` or
 `route_context_unknown`, `provider` and `model` name the route's target, and `leave` says how the
-session leaves the route, as the stopped turn tells it: `back`, **Back to requested model** in the band, for a Claude Code
+session leaves the route, as the stopped turn tells it: `back`, **Back to `<model>`** in the band, for a Claude Code
 session, `new_session` for a Codex session, which has no band. The named model and draft previews carry
 these route stops in the decision. The separate `/band` and `/session` stop fields report
 account availability and do not predict interception of a held route.
@@ -499,33 +499,33 @@ In `suggest`, the verified Claude Code owner sees a question when the pre-route 
 stops at an eligible Claude to Codex step. A verified read opens the episode using the
 same session sequence and reset tolerance as reminders. No request waits for the answer.
 The band discloses the exact receiver, future full history and tool data including side
-requests, cache risk and **Back to requested model**. A session whose owner cannot be verified gets no
+requests, cache risk and **Back to `<model>`**. A session whose owner cannot be verified gets no
 question; its stop row keeps the retry time and adds that no switch is offered.
 
-**Use** and **Keep current model** are conditional commands on the band resource.
+**Use `<model>`** and **Keep `<model>`** are conditional commands on the band resource.
 Both use the session's existing owned command history. A press checks boot, owner,
 generation, episode, requested model, rule through the chosen step, receiver, registered
 serving accounts, transfer mode, fresh exhaustion, payer precedence, quota and context fit.
 The press and the before-auth interceptor each read `host.auth.models` directly.
 A missing or unreadable registration cannot authorize a transfer from a cached list.
-An unanswered read refuses only that **Use** or request and ends no choice; **Keep current model**
+An unanswered read refuses only that **Use `<model>`** or request and ends no choice; **Keep `<model>`**
 still applies. A failed live read leaves the shared registry as it was. A refresh that gets no
 answer empties it, so the serving view, payer and account checks fail closed as before. A
 pending question and an accepted choice wait for the next answer instead: the question still
 expires when its own window passes, a running route's next request reads the registry live, and
 a route paused by Off stays paused.
 A changed choice expires and stays on the band until **OK** or a new episode. A refusal
-or **Back to requested model** suppresses the same question across polls and restart. A confirmed refill or
+or **Back to `<model>`** suppresses the same question across polls and restart. A confirmed refill or
 new quota cycle ends the episode; the answer then no longer suppresses a later question,
 but its row stays until **OK**. An accepted route that stops qualifying (the model changed,
 quota came back, the order changed) shows as ended with that cause at once, before any new
 question. Only a request already rewritten to Codex is stopped then; any other request goes
 to the model its client asked for, and the next request removes the route.
 
-Only **Use** starts a user route, for future turns. It skips the menu's cold-cache
+Only **Use `<model>`** starts a user route, for future turns. It skips the menu's cold-cache
 confirmation. The router and interceptor check the choice again using the actual request
 size. Side requests follow the main model's rule. A stale rewrite stops before dispatch.
-**Back to requested model** ends the route. A move to another Codex account inside the route, by hand or after a
+**Back to `<model>`** ends the route. A move to another Codex account inside the route, by hand or after a
 limit, keeps the accepted choice, which cannot be pressed again. Only actual starts and ends
 enter route history. Neither pending nor accepted authority survives restart. A declined or
 ended episode can be restored without any authority to send a turn.
@@ -543,7 +543,7 @@ affect the whole session and neither guarantees tool support after translation.
 | `manual` | Hidden | Available | Runs |
 | `off` | Hidden | Hidden for another provider | Suspended |
 
-**Back to requested model** stays available. Only `suggest` accepts a positive reminder threshold.
+**Back to `<model>`** stays available. Only `suggest` accepts a positive reminder threshold.
 See [ADR-0015](adr/0015-ordered-replacements-and-confirmation.md) and the
 [manual route tests](../scripts/test_manual_routes.py).
 
@@ -2011,8 +2011,8 @@ no redirect, and a loopback address reached without `http_proxy`.
   of each hold it to that list. The count of them stands in `show`
   and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
   be read only without another warning, with the limiting reading still behind it. An answer with a
-  field of the choice in the wrong type is refused, as with any other field. Retry and account return times on another day
-  use `2026-12-25 16:00`. Quota resets show the local clock even within the hour, with
+  field of the choice in the wrong type is refused, as with any other field. Retry deadlines on another day
+  use `2026-12-25 16:00`. Account recovery and quota resets show the local clock even within the hour, with
   the date for other days. The CLI and footer round percentages to the nearest integer like the band,
   keep `<1%` distinct from zero and round reading age to the nearest minute after the first minute.
   A terminal can emphasize the balance. Pipes and `NO_COLOR` get plain text. Codex uses native
@@ -2516,7 +2516,9 @@ whose font is proportional and whose widths are CSS lengths. Both paint with the
 Code's theme colours (`C` in `logic.ts`), so text and its background follow a light or dark theme
 together. The shared `copy.ts` and `phrases.ts` catalogs follow the process locale.
 `glance.ts` supplies both surfaces with the same readings. The open view stays stable while
-Claude works. A manual fold, another mod or a small host can use the compact layout instead.
+Claude works. The terminal reserves rows for wrapped notices and controls before deciding
+whether the cards fit. Desktop starts folded below 54 body columns. Both surfaces fold by
+default when another mod draws a row. A desktop choice lasts across turns. A terminal choice lasts one turn.
 The first row groups identity, any confirmed takeover and actions. The second gives each quota
 an equal-length gauge and a remaining percentage. The terminal fits status words before gauges
 and adds reset times together when space permits. With one row it prioritizes the limiting
@@ -2593,7 +2595,7 @@ The gauge uses the unrounded balance. Below 30% it is red, from 30% to under 70%
 and from 70% green. Measured balances use foreground text. Empty, blocked and uncertain
 readings use inactive ink. Positive terminal fills start at half a cell. Codex and a colour
 terminal use four cells. Piped output keeps the words and numbers without the gauge.
-Reset times follow the Ledger’s local calendar, rounded to the nearest minute. Today has a
+Reset, account recovery and cache expiry times follow the Ledger’s local calendar, rounded to the nearest minute. Today has a
 clock, other days have a date and clock, and Chinese also gives the weekday. A reset
 does not promise a new account selection.
 
@@ -2648,17 +2650,13 @@ report the same deadline error without another fetch; a completed or failed call
 for the next refresh. One or two unanswered calls do not hold up a newer read.
 The switch menu hides duplicate sign-ins and shows why an unavailable account cannot be selected.
 Where the sign-in an account counts under is off and another of its sign-ins is in use, that one has
-the line, as in the mean (`seats` in `logic.ts` and in `quota-session.py`).
-An account listed as `blocked` for the session's model cannot be selected. The Accounts
-tile gives ordinary weekly coverage across independent accounts in use. Only a complete set on
-comparable plans gets a mean. No predicted switch target is promised. The menu shows a
-known recovery time beside a blocked account.
-For a blocked account the band counts down to the latest of `back_at` and the resets of spent
-windows in its snapshot that apply to the session's model (`5h`, `7d`, and its own `7d_opus`,
-`7d_sonnet` or `7d_fable`). A shared Codex limit outside that list can affect the countdown
-through `back_at`. An account not blocked keeps its `back_at` countdown. If any applicable
-spent window in the band snapshot has no valid reset, that account has no
-finite recovery countdown, even when `back_at` or another window has a known reset.
+the line, as in the weekly total (`seats` in `logic.ts` and in `quota-session.py`).
+An account listed as `blocked` for the session's model cannot be selected. The Weekly total
+tile adds independent weekly balances across accounts in use and shows one segment per
+account. Missing readings leave the total incomplete.
+The menu and weekly tile use the latest of `back_at`, the end of a rest and the resets of
+spent windows that apply to the session's model. If any such reset is unknown, the band
+omits the recovery time. A recovery time does not predict a switch.
 
 After a main reply, the band confirms its route with a fresh `/band` read before recording the
 cache, waiting for it no longer than the read deadline. A failed read, one that gave up, or a
@@ -2770,7 +2768,7 @@ Windows (amd64 and arm64), and 8.0.66 on Linux and Windows amd64. With made-up a
 routing, and updates and rollbacks during a request. On 8.0.66 it restarts the proxy before
 reinstalling a version the process has already run. [Manual
 routes](../scripts/test_manual_routes.py) exercise the band alert, dynamic menu and **Back to
-requested model**.
+`<model>`**.
 
 Automatic replacement needs an authenticated caller scope on the native main turn.
 An automatic payer additionally needs the request and account pick to be joined.

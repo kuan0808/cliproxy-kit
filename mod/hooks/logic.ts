@@ -1,10 +1,10 @@
 // Pure helpers for the band: no `$`, so the tests call them directly.
-import { duration, translate, type Locale } from './copy'
-import { modelTitle } from './phrases'
+import { translate, type Locale } from './copy'
+import { modelTitle, resetTime } from './phrases'
 import { offerFailure } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
-import { localDeadline, localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
+import { localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -72,14 +72,8 @@ export type Palette = { [K in keyof typeof C]: string }
 /** The desktop app's: its own usage meters have a track of their own. */
 export const DESK: Palette = { ...C, track: 'rate_limit_empty' }
 
-/** Color for a remaining percentage: green when plenty, red when nearly gone. */
-export const sevIn = (p: Palette, remainingPct: number): string =>
-  remainingPct < 10 ? p.red : remainingPct < 25 ? p.orange : remainingPct < 50 ? p.yellow : p.green
-export const sev = (remainingPct: number): string => sevIn(C, remainingPct)
-
 const MIN = 60_000
 const HOUR = 60 * MIN
-const DAY = 24 * HOUR
 
 /** A figure with the reader's decimal mark: only Russian writes a comma. */
 const decimal = (figure: string, locale?: Locale) => (locale === 'ru' ? figure.replace('.', ',') : figure)
@@ -92,13 +86,6 @@ export function fmtTokens(n: number, locale?: Locale): string {
   if (n >= 1_000_000) return decimal(`${Number((n / 1_000_000).toFixed(1))}M`, locale)
   if (n >= 1000) return `${Math.round(n / 1000)}k`
   return String(n)
-}
-
-/** Number of filled cells of a bar. Anything above zero shows at least one cell. */
-export function barFill(fraction: number, cells: number): number {
-  const f = Math.max(0, Math.min(1, fraction))
-  if (f <= 0 || cells <= 0) return 0
-  return Math.max(1, Math.round(f * cells))
 }
 
 export type CacheState = 'unknown' | 'warm' | 'expiring' | 'cold'
@@ -118,50 +105,6 @@ export function cacheState(cache: CacheInfo, now: number): { state: CacheState; 
 export function hitRate(cache: CacheInfo): number | null {
   const total = cache.input + cache.read + cache.creation
   return total > 0 ? cache.read / total : null
-}
-
-// Tile widths: a tile that carries a name (Account, and Context with the model) is at least 24
-// columns, a meter's 22, none over 48. One column between tiles.
-const NAMED = 24
-const METER = 22
-const TILE_MAX = 48
-
-/** Width of a row of tiles, which the alert rows share. */
-export const spanOf = (ws: readonly number[]) => ws.reduce((a, b) => a + b, 0) + ws.length - 1
-
-/** A row of tiles `span` columns wide: spare columns go one at a time to the narrowest tile. */
-function widened(mins: readonly number[], span: number): number[] {
-  const ws = mins.slice()
-  let spare = span - spanOf(ws)
-  while (spare > 0) {
-    const narrowest = Math.min(...ws)
-    if (narrowest >= TILE_MAX) break
-    ws[ws.indexOf(narrowest)]!++
-    spare--
-  }
-  return ws
-}
-
-/**
- * How the band's tiles sit in `width` columns, as the widths of each row's tiles, or null for one
- * line (also while Claude works, and without the height). The tiles are Account, one per quota
- * window shown (`quotas`), Context, Cache and, with `pool`, Accounts: all in a row when they fit,
- * else in a row without Accounts, else, given the height, every tile in two rows of one width,
- * Account and the quota over the rest.
- */
-export function tiling(width: number, maxRows: number, working: boolean, quotas: number, pool: boolean): { rows: number[][]; pool: boolean } | null {
-  if (working || maxRows < 3) return null
-  const top = [NAMED, ...Array<number>(quotas).fill(METER)]
-  const rest = (withPool: boolean) => [NAMED, METER, ...(withPool ? [METER] : [])]
-  for (const withPool of pool ? [true, false] : [false]) {
-    const row = [...top, ...rest(withPool)]
-    if (width >= spanOf(row)) return { rows: [widened(row, width)], pool: withPool }
-  }
-  const rows = [top, rest(pool)]
-  if (maxRows < 7 || width < Math.max(...rows.map(spanOf))) return null
-  // Both rows as wide as the one with fewer tiles can grow.
-  const span = Math.min(width, ...rows.map(r => r.length * (TILE_MAX + 1) - 1))
-  return { rows: rows.map(r => widened(r, span)), pool }
 }
 
 export type SessionAccount = {
@@ -198,14 +141,6 @@ export function windowOf(cred: SnapCred | undefined, kind: string): SnapWindow |
   return cred?.windows.find(w => w.kind === kind)
 }
 
-/** Time until an ISO timestamp, or '' when absent or past. */
-export function untilIso(iso: string | undefined, now: number): string {
-  if (!iso) return ''
-  const t = Date.parse(iso)
-  if (!Number.isFinite(t) || t <= now) return ''
-  return fmtDuration(t - now)
-}
-
 /** Whether the choice of accounts has it in use. A plugin older than the choice says nothing and uses every account. */
 export const inUse = (c: SnapCred): boolean => !c.use || ['on', 'lent', 'filling'].includes(c.use)
 
@@ -218,8 +153,8 @@ export function standingText(view: SnapProvider, c: SnapCred, now: number, local
   if (inUse(c)) return view.choice?.limited && !c.disabled && c.use && c.use !== 'on' ? t('taking over for now') : ''
   if (c.disabled) return t('disabled')
   if (c.use === 'new') return t('new, not used yet')
-  const back = localDeadline(Date.parse(c.use_until ?? ''), now, locale)
-  return back ? t('not used for now, back {0}', back) : t('not used for now')
+  const back = Date.parse(c.use_until ?? '')
+  return back > now ? t('not used for now, back {0}', resetTime(back, now, locale)) : t('not used for now')
 }
 
 /** The accounts of a provider that count: in use, and not disabled. */
@@ -241,21 +176,12 @@ export function choiceText(view: SnapProvider, locale: Locale = 'en'): string {
   return only ? t('Only {0} is used', only.label) : t('{0} of {1} accounts in use', choice.in_use, choice.total)
 }
 
-/**
- * Weekly quota left across a provider's accounts in use, as one percentage, and per account.
- * Disabled accounts stay out, and an account without a reading is unknown (null), not empty; while
- * one is, so is the whole.
- */
-export function pooled(view: SnapProvider): { left: number | null; parts: (number | null)[]; stale: boolean } {
+export function pooled(view: SnapProvider): { parts: (number | null)[]; stale: boolean } {
   const used = seats(view).filter(c => !c.disabled && inUse(c) && !c.absent?.includes('7d'))
-  const plan = used[0]?.plan?.trim()
-  const comparable = used.length === 1 || !!plan && plan.toLowerCase() !== 'unknown' && used.every(c => c.plan?.trim() === plan)
   const weekly = used.map(c => windowOf(c, '7d'))
   const parts = weekly.map(w => w && !w.confirming && w.coverage !== 'confirming'
     ? w.remaining * 100 : null)
-  const known = parts.filter((p): p is number => p !== null)
   return {
-    left: comparable && known.length && known.length === parts.length ? known.reduce((a, b) => a + b, 0) / known.length : null,
     parts,
     stale: weekly.some(w => w?.stale || w?.coverage === 'stale'),
   }
@@ -307,25 +233,6 @@ export function otherAccounts(view: SnapProvider, current: string): SnapCred[] {
   return seats(view).filter(c => (c.same_as || c.id) !== own)
 }
 
-// A countdown is evidence only about the current block. Never infer the next account from it.
-export function recovery(view: SnapProvider, current: string, now: number, session?: Pick<SnapSession, 'model' | 'blocked'>, locale: Locale = 'en'): string {
-  const others = otherAccounts(view, current).filter(c => !c.disabled)
-  // When the window that stops each account resets: the plugin knows which one it is.
-  const back = others
-    .map(c => {
-      const own = session && modelBucket(session.model)
-      const resets = session?.blocked?.includes(c.id)
-        ? c.windows
-          .filter(w => w.remaining <= 0 && (w.kind === c.limiting_window || w.kind === '5h' || w.kind === '7d' || (own && w.kind === own)))
-          .map(w => Date.parse(w.reset_at ?? ''))
-        : []
-      return { c, t: Math.max(Date.parse(c.back_at ?? '') || 0, ...resets) }
-    })
-    .filter(x => x.t > now)
-    .sort((a, b) => a.t - b.t)[0]
-  return back ? `${back.c.label} ${translate(locale)('back in {0}', duration(fmtDuration(back.t - now), locale))}` : ''
-}
-
 /** Round up so a pending reading never shows zero minutes left. */
 export function countedIn(w: SnapWindow | undefined, now: number): number | undefined {
   const left = Date.parse(w?.confirming?.by ?? '') - now
@@ -335,19 +242,6 @@ export function countedIn(w: SnapWindow | undefined, now: number): number | unde
 /** Accounts the switch list offers: same provider, another account, able to serve the session's next model. */
 export function switchTargets(view: SnapProvider, current: string, blocked: readonly string[] = []): SnapCred[] {
   return otherAccounts(view, current).filter(c => c.tier < 3 && !c.disabled && !c.unavailable && !blocked.includes(c.id))
-}
-
-/**
- * Why the switch list cannot offer an account: that it is not in use, which its quota coming back
- * does not change, else what stops it for every model, else what stops it for the session's model
- * alone (that model's own weekly quota used up).
- */
-export function cannotTake(c: SnapCred, model: string, now: number, locale: Locale = 'en'): string {
-  const t = translate(locale)
-  const view = { health: '', credentials: [{ ...c, same_as: '' }] }
-  if (!inUse(c)) return `${c.label} ${standingText(view, c, now, locale)}`
-  const back = recovery(view, '', now, { model, blocked: [c.id] }, locale)
-  return back || `${c.label} ${t(c.disabled ? 'disabled' : 'unavailable')}`
 }
 
 /**
@@ -674,12 +568,6 @@ export function fmtUsd(n: number, locale?: Locale): string {
 export function rewriteText(tokens: number, cost: { cold: number; warm: number } | null): string {
   const base = `rewrites ${fmtTokens(tokens)} tokens`
   return cost ? `${base}, ≈${fmtUsd(cost.cold)} at API prices (${fmtUsd(cost.warm)} warm)` : base
-}
-
-/** The same, short: "rewrites 412k ≈$3.30 ($0.08 warm)". */
-export function rewriteBrief(tokens: number, cost: { cold: number; warm: number } | null): string {
-  const base = `rewrites ${fmtTokens(tokens)}`
-  return cost ? `${base} ≈${fmtUsd(cost.cold)} (${fmtUsd(cost.warm)} warm)` : base
 }
 
 /** Whether two names are one model: an alias (`opus`, `sonnet[1m]`) is the line of the full id it is part of. */

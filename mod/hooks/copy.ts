@@ -12,7 +12,7 @@ const labels = {
   'Switch': ['切換', '切换', 'Сменить'],
   'API estimate {0}': ['API 估價 {0}', 'API 估价 {0}', 'API ≈{0}'],
   'Cache hit': ['快取命中率', '缓存命中率', 'Из кэша'],
-  'Expired {0} ago': ['快取在 {0}前到期', '缓存在 {0}前到期', 'Кэш истёк {0} назад'],
+  'Cache expired {0} ago': ['快取在 {0}前到期', '缓存在 {0}前到期', 'Кэш истёк {0} назад'],
   'Account changed': ['已換帳號', '已换账号', 'Аккаунт изменён'],
   'Model changed': ['已換模型', '已换模型', 'Модель изменена'],
   'Next turn rebuilds the cache': ['下一輪會重建快取', '下一轮会重建缓存', 'Следующий запрос обновит кэш'],
@@ -46,7 +46,6 @@ const labels = {
   'Cache': ['快取', '缓存', 'Кэш'],
   'Account': ['帳號', '账号', 'Аккаунт'],
   'Accounts': ['帳號', '账号', 'Аккаунты'],
-  'Weekly mean': ['每週平均', '每周平均', 'Среднее за неделю'],
   'Weekly': ['每週', '每周', 'Неделя'],
   '5h': ['5h', '5h', '5 ч'],
   '7d': ['7天', '7天', '7 д'],
@@ -61,9 +60,7 @@ const labels = {
   'expiring': ['即將失效', '即将失效', 'истекает'],
   'hit': ['命中率', '命中率', 'попадания'],
   'used': ['已用', '已用', 'исп.'],
-  'resets in {0}': ['{0}後重設', '{0}后重置', 'сброс через {0}'],
   'reset unknown': ['重設時間未知', '重置时间未知', 'срок сброса неизвестен'],
-  'no reset pending': ['沒有預定重設時間', '暂无重置时间', 'нет срока сброса'],
   'counted in {0} min': ['{0}\u00a0分鐘內確認', '{0}\u00a0分钟内确认', 'проверка через {0}\u00a0мин'],
   'last request': ['上次請求', '上次请求', 'последний запрос'],
   'after the first reply': ['首輪回覆後', '首轮回复后', 'после ответа'],
@@ -222,9 +219,6 @@ export function linesOf(parts: string[], room: number): string[] {
   }
   return lines
 }
-
-/** `text` on one line of `room` cells, else broken after its Chinese commas: Chinese would wrap inside a word. */
-export const clausesOf = (text: string, room: number) => cells(text) <= room ? [text] : text.split(/(?<=，)/)
 
 /** `text` in lines of `room` cells: broken after a clause where one fits, else between words or Chinese characters, never before a closing mark. */
 export function wrapped(text: string, room: number): string[] {

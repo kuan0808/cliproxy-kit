@@ -314,12 +314,7 @@ export type UiState = {
   /** The notice while its words are a handoff's: of this conversation and its note, so losing the proxy leaves it. */
   handoffNotice?: string
   busy: boolean
-  /**
-   * The reader's choice of one line or cards, kept for the phase (working or idle) and the turn it
-   * was made in; the band goes back to its default when either changes.
-   */
   viewOverride: '' | 'cards' | 'line'
-  viewPhase: '' | 'working' | 'idle'
   viewTurn: number
   /** Main-conversation turns completed in this session. */
   turns: number

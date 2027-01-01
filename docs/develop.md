@@ -10,6 +10,7 @@ clients and installers in temporary homes against stubs.
 (cd plugin && go test ./...)
 (cd ui && bun install && bun run verify)
 (cd mod && claude plugin test . && claude plugin validate .)
+python3 scripts/test_band_tiles.py
 python3 scripts/test_manual_routes.py
 python3 scripts/test_client_gate.py
 python3 scripts/test_quota_pool.py

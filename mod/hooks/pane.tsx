@@ -107,7 +107,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     for (const { c, meters } of accounts) {
       const mine = acct?.session.auth_id === c.id
       const first = snap.expected?.[provider] === c.id && view.credentials.length > 1
-      const blocked = c.unavailable || acct?.session.blocked?.includes(c.id)
+      const blocked = c.disabled || c.unavailable || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
@@ -127,7 +127,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         </Box>,
       )
       for (const { kind, w, m, label, caption } of meters) {
-        const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || c.disabled || blocked)] : P.dim
+        const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || blocked)] : P.dim
         const meter = [
           <Box key="label" width={LABEL} flexShrink={0} flexDirection="column">
             {wrapped(label, LABEL - 1).map((part, n) => <Text key={String(n)} color={P.dim}>{part}</Text>)}

@@ -2,7 +2,6 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import {
   bandErrorText,
-  barFill,
   cacheState,
   fmtDuration,
   fmtTokens,
@@ -10,10 +9,7 @@ import {
   isFable,
   lacksFiveHour,
   parseModels,
-  spanOf,
-  tiling,
   likelyAccount,
-  recovery,
   stepAfter,
   otherAccounts,
   coldTurn,
@@ -26,7 +22,6 @@ import {
   parseSnap,
   pickAlert,
   pooled,
-  cannotTake,
   choiceText,
   inUse,
   standingText,
@@ -42,6 +37,7 @@ import {
   currentModel,
 } from '../hooks/logic'
 import { translate, windowName, type Locale, type Translate } from '../hooks/copy'
+import { recoveryAt } from '../hooks/glance'
 import { localDeadline } from '../hooks/wording'
 import { sharedWords } from './shared-words'
 import { windowNames } from './window-names'
@@ -101,7 +97,7 @@ const MODELS = [
 ].map(s => ({ id: s.split(':')[0]!, owned_by: s.split(':')[1]!, created: 0 }))
 
 describe('formatting', () => {
-  test('durations, tokens and bars', async () => {
+  test('durations and tokens', async () => {
     expect(fmtDuration(3 * H + 20 * 60_000)).toBe('3h 20m')
     expect(fmtDuration(27 * H)).toBe('1d 3h')
     expect(fmtDuration(52 * 60_000)).toBe('52m')
@@ -109,9 +105,6 @@ describe('formatting', () => {
     expect(fmtDuration(2 * H - 10_000)).toBe('2h')
     expect(fmtTokens(412_345)).toBe('412k')
     expect(fmtTokens(1_234_567)).toBe('1.2M')
-    expect(barFill(0.001, 20)).toBe(1)
-    expect(barFill(0, 20)).toBe(0)
-    expect(barFill(1.4, 20)).toBe(20)
     expect(fmtTokens(1_000_000)).toBe('1M')
     expect(fmtDuration(13 * H + 5 * 60_000)).toBe('13h')
   })
@@ -213,50 +206,23 @@ describe('settings', () => {
 
 describe('accounts', () => {
   const weekly = (view: SnapProvider) => {
-    const { left, parts, stale } = pooled(view)
-    return { left: left === null ? null : Number(left.toFixed(3)), parts: parts.map(p => p === null ? null : Number(p.toFixed(3))), stale }
+    const { parts, stale } = pooled(view)
+    return { parts: parts.map(p => p === null ? null : Number(p.toFixed(3))), stale }
   }
-  test('weekly mean needs comparable seats', async () => {
+  test('weekly parts preserve separate plans and unknown balances', async () => {
     const view = SNAP.providers.claude!
-    expect(weekly(view)).toEqual({ left: null, parts: [58, 93], stale: false })
+    expect(weekly(view)).toEqual({ parts: [58, 93], stale: false })
     const seats = view.credentials.map(c => ({ ...c, plan: 'Pro' }))
-    expect(weekly({ ...view, credentials: seats })).toEqual({ left: 75.5, parts: [58, 93], stale: false })
+    expect(weekly({ ...view, credentials: seats })).toEqual({ parts: [58, 93], stale: false })
     seats[1]!.windows = seats[1]!.windows.map(w => w.kind === '7d' ? { ...w, coverage: 'confirming' } : w)
-    expect(weekly({ ...view, credentials: seats })).toEqual({ left: null, parts: [58, null], stale: false })
+    expect(weekly({ ...view, credentials: seats })).toEqual({ parts: [58, null], stale: false })
     const [a, b] = view.credentials
-    expect(weekly({ ...view, credentials: [{ ...a!, plan: 'Pro' }, { ...b!, plan: 'Max' }] }).left).toBeNull()
     expect(weekly({ ...view, credentials: [a!, { ...b!, absent: ['7d'], windows: [] }] }).parts).toEqual([58])
-  })
-
-  test('recovery waits for the week that limits the session model', async () => {
-    const view = SNAP.providers.claude!
-    const [d, k] = view.credentials as [SnapCred, SnapCred]
-    const fableWeek = (remaining: number) => ({ kind: '7d_fable', label: 'Weekly Fable', remaining, reset_at: iso(50 * H), observed_at: iso(-60_000), stale: false })
-    const kOut = { ...k, windows: [...k.windows, fableWeek(0)] }
-    const fable = { model: 'claude-fable-5-2', blocked: ['claude-k'] }
-    expect(recovery({ ...view, credentials: [d, kOut] }, 'claude-d', NOW, fable)).toBe('k••• back in 2d 2h')
-    for (const [back, expected] of [[2 * H, '2d 2h'], [60 * H, '2d 12h']] as const) {
-      expect(recovery({ ...view, credentials: [d, { ...kOut, back_at: iso(back) }] }, 'claude-d', NOW, fable)).toBe(`k••• back in ${expected}`)
-    }
-    expect(recovery({ ...view, credentials: [d, { ...kOut, tier: 3, back_at: iso(2 * H) }] }, 'claude-d', NOW)).toBe('k••• back in 2h')
-    for (const model of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']) {
-      const kind = `7d_${model.split('-')[1]}`
-      for (const windows of [
-        k.windows.map(w => w.kind === '7d' ? { ...w, remaining: 0, reset_at: iso(50 * H) } : w),
-        [...k.windows, { ...fableWeek(0), kind }],
-      ]) {
-        expect(recovery({ ...view, credentials: [d, { ...k, windows }] }, 'claude-d', NOW, { model, blocked: ['claude-k'] })).toBe('k••• back in 2d 2h')
-      }
-    }
-    for (const reset_at of [undefined, 'invalid', iso(-H)]) {
-      const unknown = { ...k, windows: [...k.windows, { ...fableWeek(0), reset_at }] }
-      expect(recovery(fromProxy({ ...view, credentials: [d, unknown] }), 'claude-d', NOW, fable)).toBe('')
-    }
   })
 
   test('a blocked account waits for every exhausted applicable window and any later account recovery', () => {
     const view = SNAP.providers.claude!
-    const [d, k] = view.credentials as [SnapCred, SnapCred]
+    const k = view.credentials[1]!
     for (const [model, own, other] of [
       ['claude-fable-5-2', '7d_fable', '7d_opus'],
       ['claude-opus-5-5', '7d_opus', '7d_sonnet'],
@@ -268,10 +234,9 @@ describe('accounts', () => {
         }))
         windows.push({ kind: other, label: other, remaining: 0, reset_at: iso(200 * H), observed_at: iso(0), stale: false })
         const c = { ...k, tier: 3, back_at: iso(H), windows }
-        const session = { model, blocked: ['claude-k'] }
-        expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 2h')
-        expect(recovery({ ...view, credentials: [d, { ...c, back_at: iso(60 * H) }] }, 'claude-d', NOW, session)).toBe('k••• back in 2d 12h')
-        expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, { ...session, blocked: [] })).toBe('k••• back in 1h')
+        expect(recoveryAt(c, model, NOW)).toBe(NOW + 50 * H)
+        expect(recoveryAt({ ...c, back_at: iso(60 * H) }, model, NOW)).toBe(NOW + 60 * H)
+        expect(recoveryAt({ ...c, rest: { until: iso(61 * H), moments: 2 } }, model, NOW)).toBe(NOW + 61 * H)
       }
     }
     const c = { ...k, tier: 3, windows: [
@@ -279,35 +244,30 @@ describe('accounts', () => {
       { kind: '7d', label: 'Weekly', remaining: 0.5, reset_at: iso(98 * H), observed_at: iso(0), stale: false },
       { kind: '7d_fable', label: 'Weekly Fable', remaining: 0, reset_at: iso(50 * H), observed_at: iso(0), stale: false },
     ] }
-    expect(recovery({ ...view, credentials: [d, c] }, 'claude-d', NOW, { model: 'gpt-6-sol', blocked: ['claude-k'] })).toBe('k••• back in 2h')
+    expect(recoveryAt(c, 'gpt-6-sol', NOW)).toBe(NOW + 2 * H)
   })
 
-  test('an unknown exhausted reset prevents a finite recovery countdown for that account', () => {
+  test('an unknown exhausted reset prevents a recovery time for that account', () => {
     const view = SNAP.providers.claude!
-    const [d, k] = view.credentials as [SnapCred, SnapCred]
+    const k = view.credentials[1]!
     // Every case as the proxy sends it, through the snapshot's reader.
-    const up = (credentials: SnapCred[], session: { model: string; blocked: string[] }) =>
-      recovery(fromProxy({ ...view, credentials }), 'claude-d', NOW, session)
     for (const [model, own, other] of [
       ['claude-fable-5-2', '7d_fable', '7d_opus'],
       ['claude-opus-5-5', '7d_opus', '7d_sonnet'],
       ['claude-sonnet-5-5', '7d_sonnet', '7d_fable'],
     ] as const) {
       for (const unknown of ['5h', '7d', own]) {
-        for (const reset of [undefined, '', 'invalid']) {
+        for (const reset of [undefined, '', 'invalid', iso(-H)]) {
           const windows = ['5h', '7d', own].map(kind => ({
             kind, label: kind, remaining: 0, reset_at: kind === unknown ? reset : iso(120_000), observed_at: iso(0), stale: false,
           }))
           windows.push({ kind: other, label: other, remaining: 0, reset_at: undefined, observed_at: iso(0), stale: false })
           const c = { ...k, tier: 3, back_at: iso(120_000), windows }
-          const session = { model, blocked: ['claude-k'] }
-          expect(up([d, c], session)).toBe('')
-          expect(up([d, { ...c, back_at: iso(H) }], session)).toBe('')
-          const x = { ...k, id: 'claude-x', label: 'x•••', tier: 3, back_at: iso(180_000), windows: [] }
-          expect(up([d, c, x], session)).toBe('x••• back in 3m')
-          expect(up([d, c], { ...session, blocked: [] })).toBe('k••• back in 2m')
-          const recovering = { ...c, windows: windows.map(w => w.kind === unknown ? { ...w, remaining: 0.5 } : w) }
-          expect(up([d, recovering], session)).toBe('k••• back in 2m')
+          const read = fromProxy({ ...view, credentials: [c] }).credentials[0]!
+          expect(recoveryAt(read, model, NOW)).toBe(0)
+          expect(recoveryAt({ ...read, back_at: iso(H) }, model, NOW)).toBe(0)
+          const recovering = { ...read, windows: read.windows.map(w => w.kind === unknown ? { ...w, remaining: 0.5 } : w) }
+          expect(recoveryAt(recovering, model, NOW)).toBe(NOW + 120_000)
         }
       }
     }
@@ -333,9 +293,9 @@ describe('accounts', () => {
     const view = SNAP.providers.claude!
     const fresh = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, windows: [] } : c) }
     // An account not read yet leaves the whole unknown: its quota could be anything.
-    expect(weekly(fresh)).toEqual({ left: null, parts: [58, null], stale: false })
+    expect(weekly(fresh)).toEqual({ parts: [58, null], stale: false })
     const off = { ...view, credentials: view.credentials.map(c => c.id === 'claude-k' ? { ...c, disabled: true } : c) }
-    expect(weekly(off)).toEqual({ left: 58, parts: [58], stale: false })
+    expect(weekly(off)).toEqual({ parts: [58], stale: false })
     const stale = { ...view, credentials: view.credentials.map(c => ({ ...c, windows: c.windows.map(w => ({ ...w, stale: true })) })) }
     expect(weekly(stale).stale).toBe(true)
   })
@@ -365,47 +325,6 @@ describe('accounts', () => {
     const settled = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, served_auth_id: 'claude-d' } } }
     expect(nextTurnMoves(sessionAccount(settled, 's1'))).toBe(false)
     expect(nextTurnMoves(sessionAccount(SNAP, 's1'))).toBe(false)
-  })
-
-  test('the tiles sit in one row, a row without Accounts, or two rows, by width and height', async () => {
-    const shape = (width: number, maxRows: number, working: boolean, quotas = 2, pool = true) => {
-      const t = tiling(width, maxRows, working, quotas, pool)
-      return t ? `${t.rows.map(r => r.length).join('+')}${t.pool ? ' pool' : ''}` : 'line'
-    }
-    // Account, two quota windows, Context, Cache, Accounts.
-    expect(shape(141, 20, false)).toBe('6 pool')
-    expect(shape(140, 20, false)).toBe('5')
-    expect(shape(118, 20, false)).toBe('5')
-    expect(shape(117, 20, false)).toBe('3+3 pool')
-    expect(shape(70, 20, false)).toBe('3+3 pool')
-    expect(shape(69, 20, false)).toBe('line')
-    expect(shape(100, 6, false)).toBe('line') // two rows of tiles need the height
-    expect(shape(200, 2, false)).toBe('line')
-    expect(shape(200, 20, true)).toBe('line')
-    // A direct login without a 5-hour limit: a tile fewer.
-    expect(shape(118, 20, false, 1)).toBe('5 pool')
-    expect(shape(117, 20, false, 1)).toBe('4')
-    expect(shape(94, 20, false, 1)).toBe('2+3 pool')
-    expect(shape(69, 20, false, 1)).toBe('line')
-    // A direct login has no Accounts tile.
-    expect(shape(118, 20, false, 2, false)).toBe('5')
-    expect(shape(117, 20, false, 2, false)).toBe('3+2')
-  })
-
-  test('tiles fill the band up to their widest and never overflow it; two rows are one width', async () => {
-    for (const width of [118, 141, 153, 160, 213, 400]) {
-      const ws = tiling(width, 20, false, 2, true)!.rows[0]!
-      expect(ws[0]! >= 24).toBe(true)
-      expect(Math.max(...ws) - Math.min(...ws) <= 2).toBe(true)
-      expect(spanOf(ws)).toBe(Math.min(width, ws.length * 49 - 1))
-    }
-    expect(tiling(153, 20, false, 2, true)!.rows).toEqual([[25, 25, 25, 25, 24, 24]])
-    expect(tiling(160, 20, false, 2, true)!.rows).toEqual([[26, 26, 26, 26, 26, 25]])
-    expect(tiling(141, 20, false, 2, true)!.rows).toEqual([[24, 22, 22, 24, 22, 22]])
-    expect(tiling(100, 20, false, 2, true)!.rows).toEqual([[33, 33, 32], [33, 33, 32]])
-    expect(tiling(80, 20, false, 1, true)!.rows).toEqual([[40, 39], [26, 26, 26]])
-    // No tile grows past 48 columns: both rows stop where the one with fewer tiles does.
-    expect(tiling(117, 20, false, 2, false)!.rows).toEqual([[32, 32, 31], [48, 48]])
   })
 
   test("Fable models are recognized; a direct login's plan lacks a 5-hour limit once its limits are reported without one", async () => {
@@ -500,20 +419,12 @@ describe('accounts', () => {
     expect(switchTargets(view, 'claude-d').map(c => c.id)).toEqual(['claude-k'])
     // k's own Opus quota is used up: it cannot take an Opus session, whatever its weekly reading.
     expect(switchTargets(view, 'claude-d', ['claude-k'])).toEqual([])
-    const k = {
-      ...view.credentials[1]!,
-      windows: [...view.credentials[1]!.windows, { kind: '7d_opus', label: 'Weekly Opus', remaining: 0, reset_at: iso(30 * H), observed_at: iso(-60_000), stale: false }],
-    }
-    expect(cannotTake(k, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
-    expect(cannotTake(view.credentials[1]!, 'claude-opus-5-5', NOW)).toBe('k••• unavailable')
-    expect(cannotTake({ ...k, disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
-    // One that is off says so first: its quota coming back does not turn it on.
+    const k = view.credentials[1]!
     const until = new Date(2026, 11, 25, 15, 59, 30).toISOString()
-    expect(cannotTake({ ...k, use: 'off' }, 'claude-opus-5-5', NOW)).toBe('k••• not used for now')
-    expect(cannotTake({ ...k, use: 'off', use_until: until }, 'claude-opus-5-5', NOW)).toMatch(/^k••• not used for now, back Dec 25\D+16:00$/)
-    expect(cannotTake({ ...k, use: 'off', disabled: true }, 'claude-opus-5-5', NOW)).toBe('k••• disabled')
-    expect(cannotTake({ ...k, use: 'new' }, 'claude-opus-5-5', NOW)).toBe('k••• new, not used yet')
-    expect(cannotTake({ ...k, use: 'filling' }, 'claude-opus-5-5', NOW)).toBe('k••• back in 1d 6h')
+    expect(standingText(view, { ...k, use: 'off' }, NOW)).toBe('not used for now')
+    expect(standingText(view, { ...k, use: 'off', use_until: until }, NOW)).toBe('not used for now, back 12/25 16:00')
+    expect(standingText(view, { ...k, use: 'off', disabled: true }, NOW)).toBe('disabled')
+    expect(standingText(view, { ...k, use: 'new' }, NOW)).toBe('new, not used yet')
   })
 
   test('a time is said up to the minute, with the day when it is another', () => {
@@ -539,20 +450,20 @@ describe('accounts', () => {
     expect(standingText(view, { ...d, use: 'another day' }, NOW)).toBe('not used for now')
   })
 
-  test('the weekly mean and the count are of the accounts in use', () => {
+  test('the weekly readings and the count are of the accounts in use', () => {
     const [d, k] = SNAP.providers.claude!.credentials
     const view = (uses: (string | undefined)[], in_use: number, limited = true): SnapProvider => ({
       health: 'healthy', choice: { limited, when_used_up: 'stop', in_use, total: 3 },
       credentials: [{ ...d!, plan: 'Pro' }, { ...k!, plan: 'Pro' }, { ...k!, id: 'claude-m', label: 'm•••', plan: 'Pro' }].map((c, i) => ({ ...c, use: uses[i] })),
     })
     for (const third of ['off', 'new'] as const) {
-      expect(weekly(view(['on', 'on', third], 2)), third).toEqual({ left: 75.5, parts: [58, 93], stale: false })
+      expect(weekly(view(['on', 'on', third], 2)), third).toEqual({ parts: [58, 93], stale: false })
       expect(choiceText(view(['on', 'on', third], 2)), third).toBe('2 of 3 accounts in use')
     }
     for (const second of ['lent', 'filling'] as const) expect(weekly(view(['on', second, 'off'], 2)).parts, second).toEqual([58, 93])
-    expect(weekly(view(['on', 'off', 'off'], 1))).toEqual({ left: 58, parts: [58], stale: false })
+    expect(weekly(view(['on', 'off', 'off'], 1))).toEqual({ parts: [58], stale: false })
     expect(choiceText(view(['on', 'off', 'off'], 1))).toBe('Only d••• is used')
-    expect(weekly(view(['off', 'new', 'off'], 0))).toEqual({ left: null, parts: [], stale: false })
+    expect(weekly(view(['off', 'new', 'off'], 0))).toEqual({ parts: [], stale: false })
     expect(choiceText(view(['off', 'new', 'off'], 0))).toBe('0 of 3 accounts in use')
     // Every account is disabled on the proxy, so there is none to count.
     expect(choiceText({ ...view(['on', 'off', 'off'], 0), choice: { limited: true, in_use: 0, total: 0 } })).toBe('')

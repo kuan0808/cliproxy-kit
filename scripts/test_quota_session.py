@@ -284,7 +284,7 @@ for c in gone['pool']['claude']['credentials']:
     c['disabled'] = True
 check('accounts in use' not in str(shown(gone)), 'every account disabled leaves none to count')
 leaving = dict(on=C, switch_imminent=True, switch_reason='not in use', next_auth_id=A)
-check(f'c••• · not used for now, back {BACK} · Likely next a•••' in shown(chosen(until=LATER, **leaving)), 'on the one left out until then')
+check('c••• · not used for now, back 12/25 16:00 · Likely next a•••' in shown(chosen(until=LATER, **leaving)), 'on the one left out until then')
 check('c••• · not used for now · Likely next a•••' in shown(chosen(**leaving)), 'on the one left out')
 check('c••• · new, not used yet · Likely next a•••' in shown(chosen(('on', 'on', 'new'), **leaving)), 'on a new one')
 # One that is off and rests says that it is off, also while the plugin lets it serve one model for the others.
@@ -337,7 +337,7 @@ for s, line in [
     (stop('disabled', qualified=True, account=A), 'a••• · Check account settings'),
     (stop('signed_out', qualified=True, account=A), 'a••• · Signed out · Sign in again on the proxy'),
     (stop('unserved', qualified=True), 'Model unavailable · choose another'),
-    (stop('accounts_off', qualified=True, account=C, retry_at=LATER), f'All accounts are off · c••• back {BACK}'),
+    (stop('accounts_off', qualified=True, account=C, retry_at=LATER), 'All accounts are off · c••• back 12/25 16:00'),
     (stop('accounts_off', qualified=True), 'All accounts are off'),
     (stop('accounts_off', qualified=True, retry_at=LATER), f'All accounts are off · Earliest retry {BACK}'),
     (stop('later', qualified=True, account=A), ''),
@@ -396,6 +396,9 @@ for seconds, text in [(-1, 'Reset time unknown'), (31, 'resets today 12:01'), (3
                       (259200, 'resets 12/26 12:00'), (604800, 'resets 12/30 12:00')]:
     value = datetime.datetime.fromtimestamp(noon + seconds).astimezone().isoformat()
     check(qs.reset_label(value, noon) == text, f'reset at {value}')
+reopens = datetime.datetime(2026, 12, 24, 8, 46, 20).astimezone().isoformat()
+check(qs.not_used(dict(use='off', use_until=reopens), noon) == 'not used for now, back 12/24 08:46',
+      'account recovery uses the local calendar and nearest minute')
 with mock.patch.dict(os.environ, {'LC_ALL': 'zh_TW.UTF-8'}):
     value = datetime.datetime(2027, 1, 3, 21, 0).astimezone().isoformat()
     check(qs.reset_label(value, noon) == '1/3 週日 21:00 重設', 'dated reset matches the Ledger')
