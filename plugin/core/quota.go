@@ -38,9 +38,7 @@ type Window struct {
 	ObservedAt      time.Time `json:"observed_at"`
 	Source          string    `json:"source"` // "header" or "poll"
 
-	// A conflicting high cannot prove another fall until it is read again.
-	Conflicted bool        `json:"conflicted,omitempty"`
-	Moved      *movedReset `json:"moved,omitempty"`
+	Moved *movedReset `json:"moved,omitempty"`
 }
 
 // windowLabel is the human label shown by the band and the panel.

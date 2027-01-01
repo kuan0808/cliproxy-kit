@@ -85,6 +85,10 @@ type held[T any] struct {
 	tag T
 }
 
+func (k *track[T]) earlierWindow(key int64) bool {
+	return key < k.w-WindowJitter
+}
+
 // add takes the next reading in the order they were read.
 func (k *track[T]) add(s sample, tag T) bool {
 	if k.fall != nil && s.t-k.fall.s.t > lateReading {
@@ -94,7 +98,7 @@ func (k *track[T]) add(s sample, tag T) bool {
 	case !k.started:
 		k.started, k.w, k.peak, k.last = true, s.w, s.u, s.t
 		k.emit(tag, begins)
-	case s.w < k.w-WindowJitter:
+	case k.earlierWindow(s.w):
 		if k.fall != nil {
 			k.fall.conflict = true
 		}
@@ -344,6 +348,10 @@ func (c *Cred) observe(w Window) bool {
 		delete(c.tracks, w.Kind)
 		ok = false
 	}
+	k := c.tracks[w.Kind]
+	if k == nil {
+		k = c.trackOf(w.Kind)
+	}
 	// As after a same-date restart, reject a trailing high for five minutes.
 	// The date may keep advancing, so the window key alone cannot carry this guard.
 	if f := old.Moved; ok && f != nil && f.Settled {
@@ -356,10 +364,6 @@ func (c *Cred) observe(w Window) bool {
 		}
 		old.Moved = nil
 	}
-	k := c.tracks[w.Kind]
-	if k == nil {
-		k = c.trackOf(w.Kind)
-	}
 	key := w.ResetAt.UnixMilli()
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
@@ -367,16 +371,9 @@ func (c *Cred) observe(w Window) bool {
 	moved := k.started && k.fall == nil && key > k.w+WindowJitter
 	accepted := k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining,
 		poll: w.Source == "poll", hasReset: w.hasReportedReset()}, w)
-	if ok && w.Moved == nil && (moved || old.Moved != nil) {
+	if accepted && ok && w.Moved == nil && (moved || old.Moved != nil) {
 		current := c.Windows[w.Kind]
-		current.Moved = nil
-		if accepted && !w.Stale {
-			if old.Moved != nil && w.Remaining < old.Moved.Mid {
-				current.Conflicted = true
-			} else {
-				current.Moved = c.checkMovedReset(old, w)
-			}
-		}
+		current.Moved = c.checkMovedReset(old, w)
 		c.Windows[w.Kind] = current
 	}
 	return accepted
@@ -399,7 +396,7 @@ func (c *Cred) trackOf(kind string) *track[Window] {
 }
 
 func (w Window) highReset(source string) time.Time {
-	if w.Conflicted || w.ObservedAt.IsZero() || source == "" {
+	if w.ObservedAt.IsZero() || source == "" {
 		return time.Time{}
 	}
 	if w.Source == source && w.hasReportedReset() {
@@ -440,7 +437,7 @@ func (c *Cred) checkMovedReset(old, w Window) *movedReset {
 	if f := old.Moved; f != nil {
 		// An unused window can keep reporting a full period from the time of each read.
 		drift := w.ResetAt.Sub(f.Reset)
-		if !w.ObservedAt.Before(f.Deadline) ||
+		if w.Stale || w.Remaining < f.Mid || !w.ObservedAt.Before(f.Deadline) ||
 			w.hasReportedReset() && (drift < -jitter || drift > w.ObservedAt.Sub(f.At)+jitter) {
 			return nil
 		}
@@ -541,6 +538,9 @@ func (c *Cred) apply(w Window, v verdict) {
 		}
 	default:
 		if fall := c.resetInPlace; fall != nil && fall.Kind == w.Kind {
+			if fall.Moved != nil && w.hasReportedReset() && c.tracks[w.Kind].earlierWindow(w.ResetAt.UnixMilli()) {
+				return
+			}
 			c.resetInPlace = nil
 		}
 		return

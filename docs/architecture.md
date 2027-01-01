@@ -752,7 +752,8 @@ allowing for `WindowJitter`. The Ledger takes the new window immediately. The sa
 and wait apply to the cooldown, still bounded by the original reset. The new date can stay
 fixed or advance with the readings, as when an unused week always resets seven days from
 now. A restart keeps the pending comparison and the five-minute guard against late readings.
-An earlier window or a contradictory reading cancels the comparison.
+The Ledger ignores readings from an earlier window. A contradictory reading in the new
+window cancels the comparison but can establish a high for the next fall.
 
 No extra poll is needed. A clear waits for the shared read to finish, including any
 Claude profile check, because a change of plan invalidates the comparison. If the drop is

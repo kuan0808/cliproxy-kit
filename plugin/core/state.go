@@ -1196,7 +1196,7 @@ func (s *State) TakeCooldownClearsExcept(pending map[string]bool) []CredInfo {
 			w := c.Windows[fall.Kind]
 			if f := fall.Moved; f != nil {
 				s.dirty = true // the saved comparison has been consumed
-				if !now.Before(f.Deadline) || w.Remaining < f.Mid || s.accountSpent(c, now) {
+				if !now.Before(f.Deadline) || w.Remaining < f.Mid {
 					continue
 				}
 			}
@@ -1210,23 +1210,6 @@ func (s *State) TakeCooldownClearsExcept(pending map[string]bool) []CredInfo {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
 	return out
-}
-
-// A fresh zero on a shared limit can be known through another sign-in.
-// If a pending reading prevents joining the limits, check each sign-in.
-func (s *State) accountSpent(c *Cred, now time.Time) bool {
-	group := s.sameAccountLocked(c)
-	if len(group) > 1 {
-		if joined := combinedLimits(group, c.Provider, "", now); joined != nil {
-			return s.quotaRank(joined, "", now, true).Code == RankUsedUp
-		}
-	}
-	for _, member := range group {
-		if s.quotaRank(member, "", now, true).Code == RankUsedUp {
-			return true
-		}
-	}
-	return false
 }
 
 // AccountInfo is what the usage view shows about one credential.

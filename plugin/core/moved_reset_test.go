@@ -15,9 +15,10 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 		{"restart after high", 1}, {"restart after fall", 1}, {"late older reply", 1},
 		{"at old deadline", 0}, {"after old deadline", 0}, {"deadline before dispatch", 0},
 		{"no fall", 0}, {"too soon", 0}, {"stale fall", 0}, {"stale high", 0},
-		{"invalidated", 0}, {"contradiction", 0}, {"old date returns", 0}, {"wrong new date", 0},
+		{"invalidated", 0}, {"contradiction", 0}, {"old date returns", 1}, {"wrong new date", 0},
+		{"old date before dispatch", 1},
 		{"older fall", 0}, {"older confirmation", 0}, {"older window", 0},
-		{"spent", 0}, {"other limit spent", 0}, {"contradiction before dispatch", 0},
+		{"spent", 0}, {"other limit spent", 1}, {"contradiction before dispatch", 0},
 		{"no high reset", 0}, {"no confirmation reset", 0}, {"small drop", 0},
 		{"another account", 0}, {"different family", 0}, {"different duration", 0},
 		{"different slot", 0}, {"plan change", 0}, {"other method", 0}, {"mixed confirmation", 0},
@@ -95,9 +96,12 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 					other.ObservedAt = w.ObservedAt.Add(-time.Second)
 				}
 				if tc.name == "old date returns" {
-					other.ResetAt = deadline
+					other.Source, other.ResetAt = "header", deadline
 				}
 				read(other)
+				if got := s.TakeCooldownClears(); len(got) != 0 {
+					t.Fatalf("trailing reading cleared cooldown: %v", got)
+				}
 			}
 			c.add(30 * time.Second)
 			switch tc.name {
@@ -128,11 +132,14 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 			switch tc.name {
 			case "deadline before dispatch":
 				c.t = deadline
-			case "spent", "contradiction before dispatch":
+			case "spent", "contradiction before dispatch", "old date before dispatch":
 				c.add(time.Second)
 				w.ObservedAt, w.Remaining = c.t, 0
 				if tc.name == "contradiction before dispatch" {
 					w.Remaining = 0.1
+				}
+				if tc.name == "old date before dispatch" {
+					w.Source, w.ResetAt = "header", deadline
 				}
 				read(w)
 			case "other limit spent":
@@ -145,11 +152,14 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 			c.add(6 * time.Minute)
 			later := 0
 			switch tc.name {
-			case "too soon", "mixed confirmation", "no confirmation reset", "older confirmation":
-				later = 1 // the original fall alone has now settled
+			case "too soon", "mixed confirmation", "no confirmation reset", "older confirmation", "contradiction":
+				later = 1
 			}
 			if got := s.TakeCooldownClears(); len(got) != later {
 				t.Fatalf("later clears %v, want %d", got, later)
+			}
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatalf("duplicate clear: %v", got)
 			}
 		})
 	}
@@ -161,7 +171,7 @@ func TestCooldownMovedWeekSettlement(t *testing.T) {
 		want int
 	}{
 		{"late high", 1}, {"late high after restart", 1}, {"late high with moving date", 1}, {"agreeing header", 1}, {"idle after refill", 1},
-		{"other sign-in spent", 0}, {"exactly five points", 0},
+		{"other sign-in spent", 1}, {"exactly five points", 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, c := newTestState()
@@ -198,7 +208,11 @@ func TestCooldownMovedWeekSettlement(t *testing.T) {
 			} else {
 				poll(left)
 			}
-			n := len(s.TakeCooldownClears())
+			clears := s.TakeCooldownClears()
+			if len(clears) == 1 && clears[0].ID != "a" {
+				t.Fatalf("cleared the wrong sign-in: %v", clears)
+			}
+			n := len(clears)
 			switch tc.name {
 			case "late high", "late high after restart", "late high with moving date":
 				if tc.name == "late high after restart" {
