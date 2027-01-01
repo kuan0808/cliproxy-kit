@@ -871,6 +871,10 @@ export interface QuotaPilotTimelineAccount {
   marks: QuotaPilotTimelineMark[];
 }
 
+export type QuotaPilotForecastReturn =
+  | { at: number; label: string }
+  | { at: null; label: string; reason: string };
+
 /** A pace's burn rate and that pace continued. */
 export interface QuotaPilotTimelinePace {
   /** Local projection details. The service's raw timeline has no such fields. */
@@ -879,7 +883,7 @@ export interface QuotaPilotTimelinePace {
     rates: Map<string, number>;
     /** End of temporary access, by account. The balance is still its own after it leaves. */
     expires?: Map<string, number>;
-    returns?: Map<string, { at: number | null; label: string }>;
+    returns?: Map<string, QuotaPilotForecastReturn>;
     /** End of service if every account leaves during the forecast. */
     untilMs?: number;
     pauses: { start: number; end: number }[];

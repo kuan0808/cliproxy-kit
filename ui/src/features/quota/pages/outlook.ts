@@ -7,6 +7,7 @@
  */
 
 import type {
+  QuotaPilotForecastReturn,
   QuotaPilotSnapshot,
   QuotaPilotWindow,
   QuotaPilotTimeline,
@@ -283,7 +284,7 @@ export function projectedTimeline(
       const sims: Sim[] = [];
       const scopes = new Set<string>();
       const rates = new Map<string, number>();
-      const returns = new Map<string, { at: number | null; label: string }>();
+      const returns = new Map<string, QuotaPilotForecastReturn>();
       const add = (cred: typeof credentials[number]): string | null => {
         const { id, absent, plan, access } = cred;
         const scheduled = cred.use === 'off' ? cred.useUntilMs : null;
@@ -398,7 +399,7 @@ export function projectedTimeline(
         if (!excluded) continue;
         firstReason ??= excluded;
         if (excluded === firstReason) named.push(cred.id);
-        returns.set(cred.id, { at: null, label: cred.label });
+        returns.set(cred.id, { at: null, label: cred.label, reason: excluded });
       }
       if (!sims.length) return past(firstReason, named);
       const { points, waits, last } = simulate(sims, steps, model);

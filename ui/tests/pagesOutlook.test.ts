@@ -389,6 +389,28 @@ describe('projecting measured demand across plans', () => {
     return trial;
   };
 
+  test.each([
+    { change: { readFailure: 'refused', readStatus: 401 }, reason: 'Signed out · a•••' },
+    { change: { plan: 'Team' }, reason: 'Limits changed · a•••' },
+    { change: { windows: [] }, reason: 'No reading for a•••' },
+  ])(
+    'weekly and Fable show "$reason" and the only return after its five-hour reset',
+    ({ change, reason }) => {
+      const trial = scheduledReturn();
+      Object.assign(trial.snapshot.providers.claude.credentials[0], change);
+      const back = formatQuotaDeadline(NOW_MS + 5 * HOUR, 'en');
+      for (const kind of ['7d', '7d_fable']) {
+        const html = render(trial, kind);
+        const [headline, chart] = html.split('role="slider"');
+        expect(headline).toContain(reason);
+        expect(headline).toContain(`b••• · Available again ${back}`);
+        expect(html).not.toMatch(/Not applicable|Used up|\/ 0%/);
+        expect(chart).toContain('class="forecastLine"');
+        expect(chart.split('<svg')[0]).toContain(`Available again ${back}`);
+      }
+    }
+  );
+
   test('a pooled return adds only spendable balances at the later five-hour reset', () => {
     const trial = scheduledReturn();
     const [, b] = trial.snapshot.providers.claude.credentials;

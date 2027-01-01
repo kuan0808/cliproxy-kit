@@ -369,13 +369,18 @@ function ProviderForecast({
   // A historical balance can outlive every live reading for this provider.
   const unread = group && !off && !pool && !group.noLimit.includes(view.kind) &&
     !accountRows(group.rows).some((row) => inUse(row) && row.windows.length);
+  const reasonText = (code: string, accounts: string) =>
+    t(`quota_forecast.unknown_${known(code) ? code : 'other'}`, { accounts });
   const reason = run?.unknown
-    ? t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
-        accounts: unknownLabels(view, run, group?.rows).join(t('quota_usage.list_separator')),
-      })
+    ? reasonText(
+        run.unknown,
+        unknownLabels(view, run, group?.rows).join(t('quota_usage.list_separator'))
+      )
     : null;
   const named = run?.unknownAccounts.length ? reason : null;
-  const none = off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
+  const scheduledOnly = !!run?.projection && view.capacity === 0;
+  const none =
+    scheduledOnly || off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
   const stop = pool?.stop;
   const blocked = stop && stop.kind !== view.kind;
   const stopped = stop || (run?.weekEmptyAtMs != null && run.weekEmptyAtMs <= now);
@@ -393,6 +398,19 @@ function ProviderForecast({
       : []
   );
   const date = (ms: number) => formatQuotaDeadline(ms, locale);
+  const returnNotes = Array.from(run?.projection?.returns ?? [], ([id, entry]) => {
+    const label = entry.label || '•••';
+    if (entry.at === null && scheduledOnly) {
+      return <p key={id}>{reasonText(entry.reason, label)}</p>;
+    }
+    return (
+      <p key={id}>
+        {label} · {entry.at === null
+          ? t('quota_forecast.excluded')
+          : t('quota_forecast.return_at', { when: date(entry.at) })}
+      </p>
+    );
+  });
   const pausesByDay = new Map<string, string[]>();
   if (details) {
     for (const { start, end } of pauses) {
@@ -453,7 +471,9 @@ function ProviderForecast({
         </span>
       </header>
 
-      {none ? (
+      {scheduledOnly ? (
+        <div className={styles.notes}>{returnNotes}</div>
+      ) : none ? (
         <p className={styles.note}>
           {named ?? t(off ? 'quota_ledger.none_on' : unread
             ? 'quota_ledger.reason_unknown'
@@ -534,7 +554,11 @@ function ProviderForecast({
           timeline={timeline}
           pace={pace}
           now={now}
-          colour={blocked || none ? 'var(--text-secondary)' : providerColour(provider.provider)}
+          colour={
+            blocked || (none && !scheduledOnly)
+              ? 'var(--text-secondary)'
+              : providerColour(provider.provider)
+          }
           matched={matched}
           details={details}
           title={`${providerTitle(provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
@@ -542,13 +566,7 @@ function ProviderForecast({
       )}
 
       <div className={styles.notes}>
-        {Array.from(run?.projection?.returns ?? [], ([id, { at, label }]) => (
-          <p key={id}>
-            {label || '•••'} · {at === null
-              ? t('quota_forecast.excluded')
-              : t('quota_forecast.return_at', { when: date(at) })}
-          </p>
-        ))}
+        {!scheduledOnly && returnNotes}
         {!stopped && run?.weekBackAtMs && (
           <p className={styles.recovery}>
             {t('quota_forecast.return_at', { when: date(run.weekBackAtMs) })}
@@ -871,11 +889,17 @@ function ForecastChart({
       s.t === now
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
+    const waitingUntil =
+      run?.projection && !s.capacity && s.t >= now && run.backAtMs && s.t < run.backAtMs
+        ? run.backAtMs
+        : null;
     const figure = s.capacity > 0
       ? t('quota_forecast.account_left', { value: formatShare(s.left, locale) }) +
         ' · ' + t('quota_forecast.accounts', { count: s.capacity })
-      : t(s.forecast ? 'quota_ledger.none_on' : 'quota_ledger.not_reported');
-    const back = servesAgainAt(run, s);
+      : waitingUntil
+        ? t('quota_forecast.return_at', { when: formatQuotaDeadline(waitingUntil, locale) })
+        : t(s.forecast ? 'quota_ledger.none_on' : 'quota_ledger.not_reported');
+    const back = waitingUntil ? null : servesAgainAt(run, s);
     return {
       when,
       figure,

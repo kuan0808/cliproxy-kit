@@ -848,6 +848,24 @@ describe('Forecast view', () => {
     expect(cy).toBeCloseTo(20 + (1 - 1.1 / 2) * 188, 5);
   });
 
+  test('zh-TW distinguishes a pause with quota left from estimated exhaustion', async () => {
+    try {
+      await i18n.changeLanguage('zh-TW');
+      const paused = render({
+        details: ['claude'],
+        state: { status: 'ready', timeline: stall, failure: null, latest: stall },
+      });
+      expect(paceText(paused)).toBe('預估 12/19 12:00 後仍可用');
+      expect(markText(paused)).toBe('預估 12/12 14:00 沒有可用的帳號');
+      expect(text(paused)).toContain('每小時約 10%');
+      const spent = render({ details: ['claude'] });
+      expect(paceText(spent)).toMatch(/^預估 .*00:00 用完$/);
+      expect(markText(spent)).toBe('預估 12/18 00:00 用完');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
   test('lists every short interruption only in Details and shows the rate rule once', () => {
     const sample = structuredClone(timeline);
     sample.providers[0].views[0].paces[0].projection = {
@@ -1064,7 +1082,7 @@ describe('a pace the readings cannot carry on', () => {
 });
 
 describe('Ledger', () => {
-  test("a provider's overview says when its week runs out at the opening pace", () => {
+  test("a provider's overview says when its week runs out at the opening pace", async () => {
     const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
     const ledger = (lasting: ReturnType<typeof lastingOf>) =>
       text(
@@ -1093,6 +1111,14 @@ describe('Ledger', () => {
     const unknown = text(ledger(lastingOf(unknownPace('unread', [B]))));
     expect(unknown).not.toContain('Run-out unknown');
     expect(unknown).not.toMatch(/Runs out around|Lasts past/);
+
+    try {
+      await i18n.changeLanguage('zh-TW');
+      expect(ledger(lastingOf(stall))).toContain('12/19 12:00 後仍可用');
+      expect(ledger(lastingOf(timeline))).toContain('預估 12/18 00:00 用完');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 
