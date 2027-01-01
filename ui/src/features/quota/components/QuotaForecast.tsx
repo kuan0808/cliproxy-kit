@@ -380,9 +380,6 @@ function ProviderForecast({
       : []
   );
   const date = (ms: number) => formatQuotaDeadline(ms, locale);
-  const returning = run?.unknown === 'no_pace' ? group?.rows.filter((row) =>
-    row.use === 'off' && row.useUntilMs && run.unknownAccounts.includes(row.key)
-  ) : undefined;
   const pausesByDay = new Map<string, string[]>();
   if (details) {
     for (const { start, end } of pauses) {
@@ -529,20 +526,13 @@ function ProviderForecast({
       )}
 
       <div className={styles.notes}>
-        {returning?.map((row) => {
-          const block = windowStop(row.windows, view.kind, now);
-          // Access to a weekly balance also requires a usable five-hour window.
-          const five = windowStop(row.windows, '5h', now);
-          if (!row.useUntilMs || row.readFailure || row.resting || !row.windows.length ||
-            block?.resetAtMs === null || five?.resetAtMs === null ||
-            row.windows.some((w) => w.stale || w.confirming)) return null;
-          const at = Math.max(row.useUntilMs, block?.resetAtMs ?? 0, five?.resetAtMs ?? 0);
-          return (
-            <p key={row.key}>
-              {row.label} · {t('quota_forecast.return_at', { when: date(at) })}
-            </p>
-          );
-        })}
+        {Array.from(run?.projection?.returns ?? [], ([id, { at, label }]) => (
+          <p key={id}>
+            {label || '•••'} · {at === null
+              ? t('quota_forecast.excluded')
+              : t('quota_forecast.return_at', { when: date(at) })}
+          </p>
+        ))}
         {!stopped && run?.weekBackAtMs && (
           <p className={styles.recovery}>
             {t('quota_forecast.return_at', { when: date(run.weekBackAtMs) })}
@@ -779,7 +769,10 @@ function ForecastChart({
             ),
           }))
       : [];
-    const ends = [...new Set(run?.projection?.expires?.values())].sort((a, b) => a - b);
+    const changes = new Set(run?.projection?.expires?.values());
+    run?.projection?.returns?.forEach(({ at }) => {
+      if (at !== null) changes.add(at);
+    });
     const capacity = details
       ? [
           stepPoints(
@@ -791,7 +784,9 @@ function ForecastChart({
           view.forecast.length > 0
             ? stepPoints(
                 f,
-                [now, ...ends].map((at) => [at, forecastCapacity(view, run, at)]),
+                [now, ...changes]
+                  .sort((a, b) => a - b)
+                  .map((at) => [at, forecastCapacity(view, run, at)]),
                 now,
                 timeline.untilMs
               )

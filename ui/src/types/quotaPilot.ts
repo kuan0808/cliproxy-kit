@@ -878,6 +878,7 @@ export interface QuotaPilotTimelinePace {
     rates: Map<string, number>;
     /** End of temporary access, by account. The balance is still its own after it leaves. */
     expires?: Map<string, number>;
+    returns?: Map<string, { at: number | null; label: string }>;
     /** End of service if every account leaves during the forecast. */
     untilMs?: number;
     pauses: { start: number; end: number }[];
@@ -923,6 +924,7 @@ export interface QuotaPilotTimelineView {
   unread: QuotaPilotUnreadStretch[];
   estimated: QuotaPilotStretch[];
   accounts: QuotaPilotTimelineAccount[];
+  ineligible?: string[];
   /** The accounts the forecast runs, in the order of each forecast point's figures. */
   forecast: string[];
   paces: QuotaPilotTimelinePace[];

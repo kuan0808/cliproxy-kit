@@ -789,6 +789,8 @@
     "access_ends": "Temporary access ends {{when}}",
     "pace_lasts": "Estimated through {{when}}",
     "unknown_paused": "Account paused · {{accounts}}",
+    "unknown_login": "Signed out · {{accounts}}",
+    "excluded": "Not included in forecast",
     "unknown_no_pace": "No measured pace · {{accounts}}",
     "unknown_pool_changed": "Accounts changed during this period",
     "unknown_no_week": "Weekly forecast unavailable",

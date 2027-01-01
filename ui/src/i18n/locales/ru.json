@@ -837,6 +837,8 @@
     "access_ends": "Временный доступ до {{when}}",
     "pace_lasts": "По оценке хватит до {{when}}",
     "unknown_paused": "Аккаунт на паузе · {{accounts}}",
+    "unknown_login": "Нет авторизации · {{accounts}}",
+    "excluded": "Не входит в прогноз",
     "unknown_no_pace": "Нет данных о расходе · {{accounts}}",
     "unknown_pool_changed": "Состав аккаунтов изменился за период",
     "unknown_no_week": "Нет прогноза недельной квоты",

@@ -527,6 +527,23 @@ func TestAccountsOnDifferentPlansHaveNoForecast(t *testing.T) {
 	}
 }
 
+func TestMixedPlansStillReportChangesWithinThePace(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	state.SetPlan(a, "claude", "max")
+	state.SetPlan(b, "claude", "pro")
+	appendLines([]core.LogEntry{
+		weekRead(a, "claude", now, -20, 0.1), weekRead(b, "claude", now, -19, 0.1),
+		{T: now.Add(-6 * time.Hour).UnixMilli(), Account: a, Provider: "claude", Poll: true, Plan: "max"},
+		weekRead(a, "claude", now, -5, 0.4), weekRead(b, "claude", now, -2, 0.4),
+	})
+	v := viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d")
+	unknownOf(t, paceOf(v, "24h"), "limit_changed", a)
+	unknownOf(t, paceOf(v, "3h"), "plans_differ")
+}
+
 // a's plan changed six hours ago and its week fell with it: a pace reaching back past the change
 // adds rises of two limits and has no forecast; the last three hours, all on the new limit, do.
 func TestALimitChangeWithinAPaceLeavesThatPaceOut(t *testing.T) {
@@ -573,6 +590,22 @@ func TestAModelsViewCountsOnlyAccountsThatServeIt(t *testing.T) {
 	}
 	if w := viewOf(t, doc, "7d"); len(w.Forecast) != 2 {
 		t.Fatalf("the week forecasts %v", w.Forecast)
+	}
+	references := map[string]string{}
+	for i, id := range []string{a, b} {
+		state.SetIdentity(id, fmt.Sprintf("claude:00000000-0000-4000-8000-%012d/12345678-1234-4123-8123-abcdef012345", i+1))
+	}
+	for _, row := range state.Build().Providers["claude"].Credentials {
+		references[row.ID] = row.Reference
+	}
+	state.SetConfig(core.Config{AccountsInUse: map[string]policy.AccountsInUse{"claude": {WhenUsedUp: "stop",
+		Accounts: map[string]policy.AccountUse{
+			references[a]: {InUse: true},
+			references[b]: {BackAt: now.Add(time.Hour).Format(time.RFC3339)},
+		}}}})
+	v = viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d_fable")
+	if len(v.Ineligible) != 1 || v.Ineligible[0] != b || len(v.Accounts) != 1 || v.Accounts[0].ID != a {
+		t.Fatalf("Fable must exclude the Opus-only return: %+v", v)
 	}
 }
 

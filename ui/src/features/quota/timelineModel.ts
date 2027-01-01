@@ -82,6 +82,7 @@ export const UNKNOWN_CODES = [
   'flat',
   'paused',
   'no_pace',
+  'login',
   'pool_changed',
   'no_week',
 ] as const;
@@ -98,14 +99,18 @@ export function unknownLabels(
   );
 }
 
+function availableAt(pace: QuotaPilotTimelinePace | null, id: string, at: number) {
+  const projection = pace?.projection;
+  return at >= (projection?.returns?.get(id)?.at ?? 0) &&
+    at < (projection?.expires?.get(id) ?? Infinity);
+}
+
 export function forecastCapacity(
   view: QuotaPilotTimelineView,
   pace: QuotaPilotTimelinePace | null,
   at: number
 ) {
-  const expires = pace?.projection?.expires;
-  if (!expires) return view.forecast.length;
-  return view.forecast.filter((id) => at < (expires.get(id) ?? Infinity)).length;
+  return view.forecast.filter((id) => availableAt(pace, id, at)).length;
 }
 
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */
@@ -259,14 +264,14 @@ export function accountsAt(
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
   if (stop.forecast && pace) {
     const point = pace.points[stop.row] ?? [];
-    const expires = pace.projection?.expires;
-    return view.forecast.flatMap((id, i) =>
-      stop.t >= (expires?.get(id) ?? Infinity)
-        ? []
-        : [{ id, label: labels.get(id) ?? '•••', left: point[i + 2] ?? 0 }]
-    );
+    return view.forecast.flatMap((id, i) => {
+      if (!availableAt(pace, id, stop.t)) return [];
+      const label = labels.get(id) ?? pace.projection?.returns?.get(id)?.label ?? '•••';
+      return [{ id, label, left: point[i + 2] ?? 0 }];
+    });
   }
   return view.accounts.flatMap((a) => {
+    if (stop.t === pace?.points[0]?.[0] && pace?.projection?.returns?.has(a.id)) return [];
     if (!a.counted || (a.untilMs !== null && stop.t >= a.untilMs)) return [];
     const left = stepAt(a.points, stop.t);
     return left === null ? [] : [{ id: a.id, label: a.label, left }];
@@ -288,8 +293,9 @@ export function refillsAt(
   if (!prev) return [];
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
   return view.forecast
-    .filter((_, i) => (point[i + 2] ?? 0) > (prev[i + 2] ?? 0) + 1e-9)
-    .map((id) => labels.get(id) ?? '•••');
+    .filter((id, i) => availableAt(pace, id, stop.t) && availableAt(pace, id, prev[0]) &&
+      (point[i + 2] ?? 0) > (prev[i + 2] ?? 0) + 1e-9)
+    .map((id) => labels.get(id) ?? pace.projection?.returns?.get(id)?.label ?? '•••');
 }
 
 /**

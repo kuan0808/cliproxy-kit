@@ -2309,10 +2309,12 @@ the same report. There is no Google pick, order, forecast or route.
 Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
 weeks in that timeline. The balance opens the calculation. The plugin sets each reading's
 stale flag from its polling interval. The panel projects in ten-minute steps while the timeline
-is within 15 minutes of the current time. A newer snapshot supplies the current balance,
-plan and reset while the timeline supplies past consumption. For Claude's week it uses the measured pooled burn when
-every contributor matches an included account. A mixed-plan timeline supplies this observation
-even when it withholds its own projection. This estimates percentage points of pooled demand,
+is within 15 minutes of the current time. The newer of the snapshot and timeline readings
+supplies the balance and reset. The timeline supplies past consumption. A limit change in
+the pace period prevents a projection even across mixed plans. For Claude's week the panel
+uses measured pooled burn when every contributor during the pace period matches an included
+account. Older removed accounts remain in history only. A mixed-plan timeline supplies this
+observation even when it withholds its own projection. This estimates percentage points of pooled demand,
 without asserting equal request capacity. For Codex or an unmatched pool it uses each
 account's last active pace in turn for the provider week. Claude model weeks require
 their own measured total pace over the selected period. Without one they show history only.
@@ -2328,11 +2330,13 @@ A model inherits the shared account's five-hour pauses even when it has a slower
 pace. A shared-only account can keep serving the model after the dedicated limits run out.
 Temporary access ends at `use_until`. The account keeps its own balance, which leaves the
 usable total and the capacity line at that instant. The next account takes the remaining
-minutes of the step. If none remain, Ledger and Forecast show when access ends. When the timeline omits an account due back during
-the forecast, the panel identifies the missing pace and keeps history visible.
-Each account refills at its own reset while available. A temporary pause cannot end before both its
-scheduled return and any blocking reset. An indefinite pause contributes no forecast. A model
-week is limited by the smaller of its own and the shared weekly balances. With the shared week
+minutes of the step. If none remain, Ledger and Forecast show when access ends.
+At a pooled Claude pace, a scheduled account joins with its snapshot balance after both its
+return time and any blocking resets. The timeline identifies returning accounts whose model
+registration rules them out. If an individual pace or a usable reading is missing, Forecast
+names the excluded account and continues with the others. An indefinite pause contributes
+no forecast. Each model balance refills at its own reset, capped by the shared weekly balance.
+A missing model reset or one within two minutes of the shared reset follows the shared week. With the shared week
 empty, the family balance remains visible but the chart starts at zero usable quota. Historical
 measurements remain separate from the panel's simulated points. The point where their
 sum reaches zero drives both the Ledger estimate and the Forecast headline.

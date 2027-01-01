@@ -60,13 +60,14 @@ type timelineView struct {
 	Kind string `json:"kind"`
 	// Since is where the pooled line begins: the chart's start, or for a model's week the first time
 	// every account counted has a figure of it.
-	Since     int64                `json:"since"`
-	Left      float64              `json:"left"`
-	Capacity  int                  `json:"capacity"`
-	Pooled    [][3]float64         `json:"pooled"` // [t, left, capacity], a step from each point to the next
-	Unread    []core.UnreadStretch `json:"unread"`
-	Estimated []core.Stretch       `json:"estimated"`
-	Accounts  []timelineAccount    `json:"accounts"`
+	Since      int64                `json:"since"`
+	Left       float64              `json:"left"`
+	Capacity   int                  `json:"capacity"`
+	Pooled     [][3]float64         `json:"pooled"` // [t, left, capacity], a step from each point to the next
+	Unread     []core.UnreadStretch `json:"unread"`
+	Estimated  []core.Stretch       `json:"estimated"`
+	Accounts   []timelineAccount    `json:"accounts"`
+	Ineligible []string             `json:"ineligible,omitempty"`
 	// Forecast names the accounts the forecast runs, in the order of each forecast point's figures.
 	Forecast []string       `json:"forecast"`
 	Paces    []timelinePace `json:"paces"`
@@ -280,7 +281,15 @@ func buildTimeline(now int64, asked string) timelineDoc {
 		}
 		sort.Strings(models)
 		for _, kind := range models {
-			tp.Views = append(tp.Views, timelineOf(members, kind, doc))
+			v := timelineOf(members, kind, doc)
+			for _, cv := range snap.Providers[name].Credentials {
+				if cv.Use == core.UseOff && !cv.UseUntil.IsZero() && !cv.Disabled {
+					if serves, known := state.ServesKind(cv.ID, kind); known && !serves {
+						v.Ineligible = append(v.Ineligible, cv.ID)
+					}
+				}
+			}
+			tp.Views = append(tp.Views, v)
 		}
 		doc.Providers = append(doc.Providers, tp)
 	}
@@ -408,8 +417,6 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		why, named = unknownUnread, unread
 	case len(forecast) == 0:
 		why = unknownNoReading
-	case len(plans) > 1:
-		why = unknownPlans
 	}
 	show, drawn := []string{core.KindWeekly}, []string{core.KindWeekly, core.KindFiveHour}
 	if model {
@@ -432,6 +439,9 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 		p.Unknown, p.UnknownAccounts = why, named
 		if why == "" {
 			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, show, drawn, flat, now, h)
+			if len(plans) > 1 && p.Unknown != unknownChanged {
+				p.Unknown = unknownPlans
+			}
 		}
 		if p.Unknown != "" {
 			v.Paces = append(v.Paces, p)

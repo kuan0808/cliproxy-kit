@@ -1213,6 +1213,7 @@ const normalizeTimelineView = (value: unknown): QuotaPilotTimelineView | null =>
     unread: listOf(value.unread, normalizeUnread),
     estimated: listOf(value.estimated, normalizeStretch),
     accounts: listOf(value.accounts, normalizeTimelineAccount),
+    ineligible: asStrings(value.ineligible),
     forecast: asStrings(value.forecast),
     paces: listOf(value.paces, normalizePace),
   };

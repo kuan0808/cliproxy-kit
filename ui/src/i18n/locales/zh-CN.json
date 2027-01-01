@@ -765,6 +765,8 @@
     "access_ends": "{{when}} 结束接手",
     "pace_lasts": "预计可用到 {{when}}",
     "unknown_paused": "账号暂停中 · {{accounts}}",
+    "unknown_login": "已退出登录 · {{accounts}}",
+    "excluded": "未计入预测",
     "unknown_no_pace": "暂无用量可估算 · {{accounts}}",
     "unknown_pool_changed": "这段时间的可用账号有变化",
     "unknown_no_week": "无法预测每周额度",

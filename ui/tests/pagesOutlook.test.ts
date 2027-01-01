@@ -6,7 +6,7 @@ import { QuotaForecastView } from '@/features/quota/components/QuotaForecast';
 import { projectedTimeline } from '@/features/quota/pages/outlook';
 import { accountsAt, lastingOf, stopsOf } from '@/features/quota/timelineModel';
 import { formatQuotaDeadline, formatTime } from '@/features/quota/usageFormat';
-import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
+import { normalizeQuotaPilotSnapshot, normalizeQuotaPilotTimeline } from '@/services/api/quotaPilot';
 import type { QuotaPilotTimeline } from '@/types';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
 
@@ -165,7 +165,7 @@ describe('projecting measured demand across plans', () => {
     expect(project(trial).points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
   });
 
-  test.each([-120_001, -120_000, -60, 60, 120_000, 120_001])(
+  test.each([-120_000, -60, 60, 120_000])(
     'Fable follows the plugin window tolerance for a reset offset of %i ms',
     (offset) => {
       const trial = scenario();
@@ -177,14 +177,34 @@ describe('projecting measured demand across plans', () => {
       views.unshift({ ...views[0], kind: '7d_fable' });
       const result = timeline(trial);
       const run = result.providers[0].views[0].paces[0];
-      if (Math.abs(offset) === 120_001) {
-        expect(run).toMatchObject({ points: [], unknown: 'limit_changed' });
-      } else {
-        expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
-        expect(lastingOf(result).claude['7d_fable'].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
-      }
+      expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
+      expect(run.weekBackAtMs).toBe(week.resetAtMs);
+      expect(lastingOf(result).claude['7d_fable'].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
     }
   );
+
+  test('a missing model reset follows the week, a separate one refills only its own quota', () => {
+    const trial = scenario();
+    const [a] = trial.snapshot.providers.claude.credentials;
+    trial.snapshot.providers.claude.credentials.pop();
+    const { views } = trial.history.providers[0];
+    views[0].accounts.pop();
+    const model = { ...a.windows[0], kind: '7d_fable', remaining: 0, resetAtMs: null as number | null };
+    a.windows.push(model);
+    views.unshift({
+      ...views[0], kind: model.kind, accounts: [{ ...views[0].accounts[0], left: 0 }],
+    });
+    const at = (hours: number) => NOW_MS + hours * HOUR;
+    expect(project(trial).weekBackAtMs).toBe(at(96));
+    model.resetAtMs = at(112);
+    const late = project(trial);
+    expect(late.points.find(([t]) => t === at(96))?.[1]).toBe(0);
+    expect(late.weekBackAtMs).toBe(at(112));
+    model.resetAtMs = at(4);
+    const early = project(trial);
+    expect(early.weekBackAtMs).toBe(at(4));
+    expect(early.points.find(([t]) => t === at(4))?.[1]).toBeCloseTo(0.32);
+  });
 
   test('a registered model uses the shared week on an account without its own model limit', () => {
     const trial = scenario();
@@ -260,25 +280,93 @@ describe('projecting measured demand across plans', () => {
     expect(headline).toContain(formatTime(NOW_MS + 5 * HOUR, 'en'));
   });
 
-  test('a timed return missing from history names the account without inventing a pace', () => {
+  const scheduledReturn = () => {
     const trial = scenario();
-    const [, b] = trial.snapshot.providers.claude.credentials;
+    const [a, b] = trial.snapshot.providers.claude.credentials;
     b.use = 'off';
     b.useUntilMs = NOW_MS + HOUR;
-    const view = trial.history.providers[0].views[0];
-    view.accounts.pop();
-    view.pooled = [[NOW_MS, 0.48, 1]];
-    view.capacity = 1;
-    view.left = 0.48;
     b.windows[1].remaining = 0;
-    expect(project(trial)).toMatchObject({ unknown: 'no_pace', unknownAccounts: [b.id] });
+    const { views } = trial.history.providers[0];
+    const week = views[0];
+    week.accounts.pop();
+    week.pooled = [[NOW_MS, 0.48, 1]];
+    week.capacity = 1;
+    week.left = 0.48;
+    a.absent.push('7d_fable');
+    b.windows.push({ ...b.windows[0], kind: '7d_fable', remaining: 0.12 });
+    views.push({ ...week, kind: '7d_fable' });
+    return trial;
+  };
+
+  test('a pooled return adds only spendable balances at the later five-hour reset', () => {
+    const trial = scheduledReturn();
+    const [, b] = trial.snapshot.providers.claude.credentials;
+    const result = timeline(trial);
+    for (const view of result.providers[0].views) {
+      const run = view.paces[0];
+      const share = view.kind === '7d' ? 0.24 : 0.12;
+      expect(view.capacity).toBe(1);
+      expect(view.left).toBe(0.48);
+      const stops = stopsOf(view, run, NOW_MS);
+      const before = stops.find((s) => s.t === NOW_MS + 4 * HOUR)!;
+      const back = stops.find((s) => s.t === NOW_MS + 5 * HOUR)!;
+      expect(before.capacity).toBe(1);
+      expect(before.left).toBeCloseTo(0.32);
+      expect(accountsAt(view, run, before)).toHaveLength(1);
+      expect(back.capacity).toBe(2);
+      expect(back.left).toBeCloseTo(0.28 + share);
+      expect(accountsAt(view, run, back)[1]).toEqual({ id: b.id, label: b.label, left: share });
+      const hours = view.kind === '7d' ? 18 : 15;
+      const deadline = lastingOf(result).claude[view.kind].weekEmptyAtMs!;
+      expect(Math.abs(deadline - NOW_MS - hours * HOUR)).toBeLessThanOrEqual(HOUR / 3);
+    }
     const html = render(trial, '7d');
-    expect(html).toContain('No measured pace · b•••');
-    expect(html).not.toContain(b.id);
+    expect(html).toContain('Runs out around');
     expect(html).toContain(`Available again ${formatQuotaDeadline(NOW_MS + 5 * HOUR, 'en')}`);
-    expect(html).toContain('role="slider"');
+    expect(html).not.toContain(b.id);
     b.useUntilMs = null;
     expect(project(trial).points[0]).toEqual([NOW_MS, 0.48, 0.48]);
+  });
+
+  test('a weekly reset restores a scheduled account only for its registered models', () => {
+    const trial = scheduledReturn();
+    const [, b] = trial.snapshot.providers.claude.credentials;
+    const at = NOW_MS + 7 * HOUR + 42_000;
+    Object.assign(b.windows[0], { remaining: 0, resetAtMs: at });
+    const response = normalizeQuotaPilotTimeline({
+      providers: [{ provider: 'claude', views: [{ kind: '7d_fable', ineligible: [b.id] }] }],
+    });
+    trial.history.providers[0].views[1].ineligible = response!.providers[0].views[0].ineligible;
+    const [week, model] = timeline(trial).providers[0].views;
+    const back = week.paces[0].points.find(([time]) => time === at)!;
+    expect(back[3]).toBe(1);
+    expect(back[1]).toBeGreaterThan(1);
+    expect(model.forecast).toEqual(['claude-a.json']);
+    expect(model.paces[0].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+  });
+
+  test('individual paces keep projecting and identify the excluded return', () => {
+    const trial = scheduledReturn();
+    const [, b] = trial.snapshot.providers.claude.credentials;
+    const view = trial.history.providers[0].views[0];
+    view.accounts.push({ ...view.accounts[0], removed: true, id: 'gone', untilMs: NOW_MS - HOUR });
+    const run = project(trial);
+    expect(run.projection?.basis).toBe('active');
+    expect(run.weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+    expect(render(trial, '7d')).toContain('b••• · Not included in forecast');
+    trial.history.providers[0].provider = 'codex';
+    trial.snapshot.providers.codex = trial.snapshot.providers.claude;
+    expect(project(trial).projection?.returns?.get(b.id)?.at).toBeNull();
+    expect(project(trial).weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+  });
+
+  test('an unread return cannot remove an otherwise usable forecast', () => {
+    const trial = scheduledReturn();
+    trial.snapshot.providers.claude.credentials[1].windows[0].stale = true;
+    for (const view of timeline(trial).providers[0].views) {
+      expect(view.forecast).toEqual(['claude-a.json']);
+      expect(view.paces[0].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+    }
   });
 
   test.each(['lent', 'filling'] as const)('%s stops drawing quota at the stated time', (use) => {
@@ -376,11 +464,72 @@ describe('projecting measured demand across plans', () => {
     expect(trial.history.providers[0].views[0].accounts[0].left).toBe(0.48);
   });
 
-  test('a conflicting older snapshot cannot overwrite a newer reading', () => {
+  test('a newer timeline wins between snapshot polls, but equal-age conflicts do not', () => {
     const trial = scenario();
-    trial.snapshot.providers.claude.credentials[0].windows[0].remaining = 0.1;
-    trial.history.providers[0].views[0].accounts[0].observedAtMs = NOW_MS;
+    const [a] = trial.snapshot.providers.claude.credentials;
+    a.windows[0].remaining = 0.1;
     expect(project(trial)).toMatchObject({ unknown: 'limit_changed', points: [] });
+    const account = trial.history.providers[0].views[0].accounts[0];
+    account.observedAtMs = NOW_MS;
+    account.resetAtMs = NOW_MS + 96 * HOUR;
+    const result = timeline(trial);
+    expect(result.providers[0].views[0].paces[0].points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
+    const deadline = lastingOf(result).claude['7d'].weekEmptyAtMs!;
+    expect(Math.abs(deadline - NOW_MS - 18 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
+    account.plan = 'Team';
+    expect(project(trial).unknown).toBe('limit_changed');
+  });
+
+  test('history outside the 24-hour pace never changes the week or Fable', () => {
+    const trial = scenario();
+    const { views } = trial.history.providers[0];
+    for (const c of trial.snapshot.providers.claude.credentials) c.absent.push('7d_fable');
+    views.push({ ...views[0], kind: '7d_fable' });
+    const short = timeline(trial);
+    trial.history.range = '38d';
+    trial.history.fromMs = NOW_MS - 38 * DAY;
+    views[0].accounts.push({
+      ...views[0].accounts[0], id: 'gone', removed: true, untilMs: NOW_MS - 20 * DAY,
+    });
+    const long = timeline(trial);
+    expect(lastingOf(long)).toEqual(lastingOf(short));
+    for (const v of long.providers[0].views) {
+      expect(v.paces[0].projection?.basis).toBe('combined');
+      expect(v.accounts.some((a) => a.removed)).toBe(true);
+    }
+  });
+
+  test('sign-in failures name the account instead of claiming a changed pool', () => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    Object.assign(b, { readFailure: 'refused', readStatus: 401 });
+    const { views } = trial.history.providers[0];
+    a.absent.push('7d_fable');
+    b.absent.push('7d_fable');
+    views.push({ ...views[0], kind: '7d_fable' });
+    expect(render(trial, '7d_fable')).toContain('Signed out · b•••');
+    expect(project(trial)).toMatchObject({ unknown: 'login', unknownAccounts: [b.id] });
+  });
+
+  test.each(['claude', 'codex'])('%s never burns a mixed-plan limit change', (provider) => {
+    const trial = scenario();
+    trial.history.providers[0].provider = provider;
+    trial.snapshot.providers[provider] = trial.snapshot.providers.claude;
+    const { views } = trial.history.providers[0];
+    for (const c of trial.snapshot.providers[provider].credentials) c.absent.push('7d_fable');
+    views.push({ ...structuredClone(views[0]), kind: '7d_fable' });
+    const change = { atMs: NOW_MS - HOUR, mark: 'limit' as const, before: 0.9, after: 0.48 };
+    views[0].accounts[1].marks.push(change);
+    for (const view of timeline(trial).providers[0].views) {
+      expect(view.paces[0]).toMatchObject({
+        unknown: 'limit_changed', unknownAccounts: ['claude-b.json'], points: [],
+      });
+    }
+    change.atMs = NOW_MS - DAY;
+    views[1].accounts[0].marks.push({ ...change, atMs: NOW_MS });
+    const [week, model] = timeline(trial).providers[0].views;
+    expect(week.paces[0].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+    expect(model.paces[0].unknown).toBe('limit_changed');
   });
 
   test('cooling keeps history and names the paused account without a deadline', () => {
