@@ -34,13 +34,21 @@ import (
 
 const answers060 = "testdata/nothing-left-out-0.6.0.json.gz"
 
-// newFields are the fields 0.6.1 adds while every account is in use: the documents and the place in them
+// newFields are the fields added since 0.6.0 while every account is in use: the documents and the place in them
 // that may have each (docs/architecture.md, Serving accounts), and whether it says there what it should.
 // names are the references 0.6.0 gave the accounts, by credential.
 var newFields = map[string]struct {
 	at    *regexp.Regexp
 	holds func(value any, in map[string]any, names map[string]string) bool
 }{
+	// The scripted clock passes the five-hour reset of accounts that have
+	// not supplied a new reading. The panel now distinguishes these from an
+	// old reading that has merely gone stale.
+	"rolled": {regexp.MustCompile(`(one used up: (snapshot[^.]*|band)\.body\.providers|one used up: session\.body\.pool|switched by hand\.body\.providers)\.claude\.credentials\[\d+\]\.windows\[\d+\]$`),
+		func(value any, in map[string]any, _ map[string]string) bool {
+			return value == true && in["kind"] == "5h" && in["remaining"] == json.Number("1") &&
+				in["reset_at"] == nil && in["stale"] == true && in["coverage"] == "stale"
+		}},
 	"use": {regexp.MustCompile(`((: snapshot[^.]*|: band|switched by hand)\.body\.providers\.\w+\.credentials|: session\.body\.pool\.\w+\.credentials|: pool(-v2)?\.body\.accounts)\[\d+\]$`),
 		func(value any, _ map[string]any, _ map[string]string) bool { return value == "on" }},
 	"use_until": {regexp.MustCompile(`: pool(-v2)?\.body\.accounts\[\d+\]$`),
