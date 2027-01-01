@@ -824,6 +824,8 @@ button.lensCard {
   border-bottom: 1px solid var(--border-color);
   font-size: 12px;
   color: var(--text-secondary);
+  // A Chinese heading breaks where its words allow it, never inside one.
+  word-break: keep-all;
 
   .optional {
     font-weight: 400;
@@ -1031,8 +1033,11 @@ button.lensCard {
 
 .specialRow {
   padding: 11px 6px;
-  border-bottom: 1px solid var(--border-color);
   font-size: 13.5px;
+
+  &:not(:last-child) {
+    border-bottom: 1px solid var(--border-color);
+  }
 }
 
 .specialName {
@@ -1250,17 +1255,18 @@ button.lensCard {
   }
 }
 
+// The name carries the baseline its time and counts stand on; the icon is centred beside it.
 .legModel {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   gap: 6px;
-  align-self: center;
 
   b {
     font-weight: 600;
   }
 
   .icon {
+    align-self: center;
     width: 16px;
     height: 16px;
 
@@ -1889,6 +1895,14 @@ button.lensCard {
     .dot { margin-top: 6px; }
     .projectName { margin-inline-end: 94px; }
     .projectSummary { margin-inline-end: 62px; }
+
+    // A name alone has no second line to start above: it stands in the middle of its row.
+    .rowButton:not(:has(.projectSummary)) {
+      align-items: center;
+      padding-top: 0;
+
+      .chevron, .dot { margin-top: 0; }
+    }
   }
 
   .tableControls .segmented button { padding-inline: 5px; }
