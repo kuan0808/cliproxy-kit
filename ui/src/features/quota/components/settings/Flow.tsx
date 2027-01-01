@@ -17,6 +17,7 @@ import claude from '@/assets/icons/claude.svg';
 import codex from '@/assets/icons/codex.svg';
 import { IconChevronDown } from '@/components/ui/icons';
 import type { Target } from '@/types/policy.gen';
+import { getTypeLabel } from '@/utils/providers';
 import {
   accountOf,
   payerRules,
@@ -53,7 +54,7 @@ import {
 } from '../../settingsRules';
 import { useSettingsState } from '../../settingsStore';
 import { unpaidText, useSay } from '../../settingsWords';
-import { modelName, providerTitle } from '../../usageFormat';
+import { modelName } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { show, useArrival, type PartProps } from './goto';
 import { Grip, Plus } from './pieces';
@@ -204,7 +205,7 @@ export function Flow(props: PartProps & { clients: Clients }) {
               <Item
                 key={key}
                 first={i === 0}
-                detail={providerTitle(provider)}
+                detail={getTypeLabel(t, provider)}
                 onPress={() => {
                   start(key);
                   shut();
@@ -258,7 +259,7 @@ function noteOf(
 ): string {
   const say = (key: string) =>
     t(`quota_rules.${key}`, {
-      provider: providerTitle(step.provider),
+      provider: getTypeLabel(t, step.provider),
       model: modelName(step.model),
       mode: choice(`transfer_${p.transfer.mode}`),
     });
@@ -302,7 +303,7 @@ function labelOf({ t }: ReturnType<typeof useSay>, step: Target, s: StepState, p
   if (s.says !== 'skipped') return t(LABELS[s.says]);
   if (why === 'mode') return t(`quota_rules.short_mode_${p.transfer.mode}`);
   if (why === 'other') return t(LABELS.skipped);
-  return t(`quota_rules.short_${why}`, { provider: providerTitle(step.provider) });
+  return t(`quota_rules.short_${why}`, { provider: getTypeLabel(t, step.provider) });
 }
 
 const isPhone = () => document.documentElement.hasAttribute('data-mobile');
@@ -672,7 +673,7 @@ function Path({
               <Item
                 key={stepId(to)}
                 first={i === 0}
-                detail={providerTitle(to.provider)}
+                detail={getTypeLabel(t, to.provider)}
                 onPress={() => {
                   store.change(withStep(store.get().policy!, path, to));
                   shut();

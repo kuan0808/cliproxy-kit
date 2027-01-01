@@ -46,6 +46,7 @@ import type {
   QuotaPilotTimelineView,
   ResolvedTheme,
 } from '@/types';
+import { getTypeLabel } from '@/utils/providers';
 import { providerRank, type QuotaTabId } from '../constants';
 import { useQuotaPilotTimeline, type QuotaPilotTimelineResult } from '../hooks/useQuotaPilotUsage';
 import {
@@ -98,7 +99,6 @@ import {
   modelOf,
   planLabel,
   providerColour,
-  providerTitle,
 } from '../usageFormat';
 import { ProviderIcon } from './QuotaUsage';
 import { BarCard } from './QuotaUsageBars';
@@ -215,7 +215,7 @@ export function QuotaForecastView({
     return (
       <article className={`${styles.card} ${styles.noHistory}`}>
         <h2 className={styles.name}>
-          {providerTitle(tab)} · {kindLabel(t, kind)}
+          {getTypeLabel(t, tab)} · {kindLabel(t, kind)}
         </h2>
         {selected.map((account) => {
           const reading = account.windows.find((w) => w.kind === kind);
@@ -443,11 +443,11 @@ function ProviderForecast({
   const days = Number.parseInt(timeline.range, 10);
 
   return (
-    <article className={styles.card} aria-label={providerTitle(provider.provider)}>
+    <article className={styles.card} aria-label={getTypeLabel(t, provider.provider)}>
       <header className={styles.cardHead}>
         <span className={styles.name}>
           <ProviderIcon provider={provider.provider} resolvedTheme={resolvedTheme} />
-          <strong>{providerTitle(provider.provider)}</strong>
+          <strong>{getTypeLabel(t, provider.provider)}</strong>
         </span>
         {provider.views.length > 1 && (
           <span
@@ -567,7 +567,7 @@ function ProviderForecast({
           }
           matched={matched}
           details={details}
-          title={`${providerTitle(provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
+          title={`${getTypeLabel(t, provider.provider)} ${model ? t('quota_forecast.left_title_model', { model }) : t('quota_forecast.left_title')}`}
         />
       )}
 

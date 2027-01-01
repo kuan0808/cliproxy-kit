@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import type { QuotaPilotPolicyProblem, QuotaPilotPolicySchema } from '@/types';
 import type { PayerRule, Target } from '@/types/policy.gen';
+import { getTypeLabel } from '@/utils/providers';
 import { unbroken } from '@/utils/time/relativeTime';
 import {
   accountOf,
@@ -38,7 +39,7 @@ import { orderOf, sameValue, valueAt } from './settingsDraft';
 import { allowed, usable } from './settingsExtra';
 import { amount, fieldKey, NUMBERS, problemLine, REMIND } from './settingsFields';
 import type { Note } from './settingsStore';
-import { formatDayTime, formatTime, ledgerReset, modelName, providerTitle } from './usageFormat';
+import { formatDayTime, formatTime, ledgerReset, modelName } from './usageFormat';
 
 const DAY = 86_400_000;
 
@@ -232,7 +233,7 @@ function accountLines(
   const set = (key: string, params: object = {}, tone?: 'stop') =>
     lines.push({
       key: `${provider}-${key}-${lines.length}`,
-      text: v.say(key, { provider: providerTitle(provider), ...params }),
+      text: v.say(key, { provider: getTypeLabel(v.t, provider), ...params }),
       tone,
     });
   const names = (accounts: AccountFacts[]) => list(accounts.map(label));

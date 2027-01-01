@@ -10,6 +10,7 @@ import type { UsagePeriod } from '../uiState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useTranslation } from 'react-i18next';
 import type { QuotaPilotUsageLeg, ResolvedTheme } from '@/types';
+import { getTypeLabel } from '@/utils/providers';
 import { allTokens, type Crossing, type CrossingProvider } from '../usageCrossing';
 import {
   formatDayTime,
@@ -18,7 +19,6 @@ import {
   formatTokens,
   modelName,
   projectLabel,
-  providerTitle,
   sessionLabel,
 } from '../usageFormat';
 import { ProviderIcon } from './QuotaUsage';
@@ -75,7 +75,7 @@ export function UsageCrossing({
         <p className={styles.crossingEmpty}>
           {tab === 'all'
             ? t('quota_usage.crossing_empty')
-            : t('quota_usage.crossing_empty_provider', { provider: providerTitle(tab) })}
+            : t('quota_usage.crossing_empty_provider', { provider: getTypeLabel(t, tab) })}
         </p>
       ) : (
         list.map(({ session, project, legs, providers }) => (
@@ -103,7 +103,7 @@ export function UsageCrossing({
                   <span className={styles.legWhat}>
                     <span className={styles.legModel}>
                       <ProviderIcon provider={leg.provider} resolvedTheme={resolvedTheme} />
-                      <b>{modelName(leg.model) || providerTitle(leg.provider)}</b>
+                      <b>{modelName(leg.model) || getTypeLabel(t, leg.provider)}</b>
                     </span>
                     {asked(leg) && <small>{asked(leg)}</small>}
                   </span>
@@ -128,7 +128,7 @@ export function UsageCrossing({
               {providers.map((p) => (
                 <div key={p.provider}>
                   <dt>
-                    {t('quota_usage.col_provider_quota', { provider: providerTitle(p.provider) })}
+                    {t('quota_usage.col_provider_quota', { provider: getTypeLabel(t, p.provider) })}
                   </dt>
                   <dd data-known={p.used !== null}>{quota(p)}</dd>
                 </div>

@@ -3,6 +3,7 @@
  * in accountChoice.ts; here it only gets its words.
  */
 
+import { getTypeLabel } from '@/utils/providers';
 import type { CSSProperties } from 'react';
 import {
   backAt,
@@ -31,7 +32,7 @@ import { orderOf } from '../../settingsDraft';
 import { usable } from '../../settingsExtra';
 import type { SettingsState } from '../../settingsStore';
 import { allPaid, paidText, ruleKey, type Voice } from '../../settingsWords';
-import { kindLabel, modelName, providerTitle } from '../../usageFormat';
+import { kindLabel, modelName } from '../../usageFormat';
 
 type Asking = NonNullable<SettingsState['asking']>;
 
@@ -332,7 +333,7 @@ export function askWords(v: Voice, w: World, asking: Asking, clients: Clients, n
       ? [v.words('quota_rules')(key, { models: v.list([...new Set(models.map(modelName))]) })]
       : [];
   return {
-    title: paid.length ? v.list(paid) : say('ask_title', { provider: providerTitle(provider) }),
+    title: paid.length ? v.list(paid) : say('ask_title', { provider: getTypeLabel(v.t, provider) }),
     lines: [
       ...(elsewhere ? [v.say('ask_elsewhere')] : []),
       what + (back ?? ''),

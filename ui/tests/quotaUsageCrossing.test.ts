@@ -239,10 +239,21 @@ describe('sessions across providers', () => {
 
   test('a provider no crossing session used says so, and so does a search that finds none', () => {
     expect(text(render({ tab: 'gemini' }).querySelector('p'))).toBe(
-      'No transfers involving Gemini.'
+      'No transfers involving Gemini API.'
+    );
+    expect(text(render({ tab: 'gemini-interactions' }).querySelector('p'))).toBe(
+      'No transfers involving Gemini Interactions.'
     );
     expect(crossings(usage, 'all', 'invoice')).toHaveLength(1);
     expect(crossings(usage, 'all', 'matcher')).toHaveLength(0);
+  });
+
+  test('providers stand under the names the provider menu uses', () => {
+    const json = JSON.stringify(raw).replace(/"codex"/g, '"gemini-cli"');
+    const cli = normalizeQuotaPilotUsage(JSON.parse(json))!;
+    const host = render({ state: { status: 'ready', usage: cli, failure: null, latest: cli } });
+    expect([...host.querySelectorAll('dt')].map(text)).toContain('Gemini Code Assist quota');
+    expect(text(host)).not.toContain('Gemini-cli');
   });
 
   test('the line above the card keeps its place while a period loads or fails', () => {

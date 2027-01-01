@@ -5,8 +5,9 @@ import { accountOf, payerRules, payMode, type Policy } from '../../accountChoice
 import type { Clients } from '../../hooks/usePayerSelectors';
 import { useSettingsState, type SettingsState } from '../../settingsStore';
 import { amountsText, useSay } from '../../settingsWords';
-import { modelName, providerTitle } from '../../usageFormat';
+import { modelName } from '../../usageFormat';
 import type { PayerRule } from '@/types/policy.gen';
+import { getTypeLabel } from '@/utils/providers';
 import { Layer } from '../Layer';
 import { useDesk } from './context';
 import { askWords } from './rows';
@@ -44,7 +45,7 @@ export function Ask({ asking, clients }: AskProps) {
           {say('ask_no')}
         </button>
         <button type="button" className={styles.stop} onClick={() => store.answer(true)}>
-          {say(pays ? 'ask_yes_paid' : 'ask_yes', { provider: providerTitle(asking.provider) })}
+          {say(pays ? 'ask_yes_paid' : 'ask_yes', { provider: getTypeLabel(v.t, asking.provider) })}
         </button>
       </div>
     </Layer>

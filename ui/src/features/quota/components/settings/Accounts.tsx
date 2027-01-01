@@ -51,7 +51,7 @@ import { orderOf, type OrderMethod } from '../../settingsDraft';
 import { usable } from '../../settingsExtra';
 import { unshown, useSettingsState } from '../../settingsStore';
 import { allPaid, paidText, useSay } from '../../settingsWords';
-import { kindLabel, planLabel, providerTitle, windowStopText } from '../../usageFormat';
+import { kindLabel, planLabel, windowStopText } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { useDesk } from './context';
 import { useHandOver } from './focus';
@@ -187,7 +187,7 @@ function Queue({ provider, world, policy, live, axis, snapshot }: QueueProps) {
   const section = useHandOver<HTMLElement>();
   const [open, setOpen] = useState<Opened>(null);
   const solo = isSolo(s);
-  const name = providerTitle(provider);
+  const name = getTypeLabel(t, provider);
 
   const all = new Map([...s.using, ...s.rest].map((a) => [keyOf(a), a]));
   const place = ranked(world, policy, provider, now).map(keyOf);

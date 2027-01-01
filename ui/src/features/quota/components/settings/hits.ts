@@ -1,5 +1,6 @@
 /** What the search finds: each part of the page has a function here that lists its own. */
 
+import { getTypeLabel } from '@/utils/providers';
 import {
   accountsOf,
   PROVIDERS,
@@ -10,7 +11,6 @@ import {
 } from '../../accountChoice';
 import { orderOf } from '../../settingsDraft';
 import type { Voice } from '../../settingsWords';
-import { providerTitle } from '../../usageFormat';
 import type { Hit } from './goto';
 import { someOut } from './rows';
 
@@ -21,7 +21,7 @@ export function accountHits(v: Voice, w: World, p: Policy, now: number): Hit[] {
   return [
     ...shown.map((provider) => ({
       to: { part: provider },
-      label: `${providerTitle(provider)} ${v.say('open_accounts')}`,
+      label: `${getTypeLabel(v.t, provider)} ${v.say('open_accounts')}`,
       value: v.t(`quota_settings.order_${orderOf(p, provider).by}`),
       more: [
         say('find_accounts'),
@@ -32,7 +32,7 @@ export function accountHits(v: Voice, w: World, p: Policy, now: number): Hit[] {
     ...shown.map((provider) => ({
       to: { part: provider, focus: '[data-foot]:not([inert]) [data-out]' },
       label: v.say('when_out'),
-      place: providerTitle(provider),
+      place: getTypeLabel(v.t, provider),
       value: someOut(p, serving(w, p, provider, now), now)
         ? say(`out_${whenUsedUp(p, provider)}_short`)
         : say('find_all_on'),
