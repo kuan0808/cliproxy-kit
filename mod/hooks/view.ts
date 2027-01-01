@@ -93,6 +93,8 @@ export type Row = {
   wrap?: boolean
   /** The whole row in fewer words, drawn in place of title and detail when it does not fit. */
   short?: string
+  /** The account this row names as likely next. */
+  next?: string
   acts: Act[]
   /** Something runs meanwhile: the row has no way to close it. */
   busy?: boolean
@@ -373,7 +375,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
         ? { key: 'switch', label: hasOther ? t('switch account') : t('change model'),
           run: () => act.ui({ confirm: 'switch', switchStep: '' }) }
         : identify ? { key: 'identify', label: identify.label, run: () => act.ui({ confirm: 'identify' }) } : undefined,
-      unroute: saved && canSend ? { key: 'unroute', label: phrases(sess.clientLocale)('back', modelTitle(saved.from || acct?.session.requested_model || original)), run: () => pick(unroute) } : undefined,
+      unroute: saved && canSend ? { key: 'unroute', label: phrases(sess.clientLocale)('back', modelTitle(saved.from || askedModel(sess, acct) || original)), run: () => pick(unroute) } : undefined,
       quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
     extra: null,
@@ -386,6 +388,12 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   // Only a visible question may suppress other actions.
   const asking = top?.key === 'ask' || under?.key === 'ask'
   return { ...facts, top, under, extra: extraRow(i, act, acct, model, asking) }
+}
+
+/** The model chosen in this session now, which can differ from the one its last turn asked for; '' before a turn. */
+const askedModel = (sess: SessionInfo, acct: SessionAccount | null) => {
+  const last = acct?.session.requested_model
+  return last ? currentModel(sess.model, last) : ''
 }
 
 type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; original: string }
@@ -448,12 +456,12 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
     const move = ui.move
     if (move.action === 'route' && i.snap?.config.transfer === 'off') return null
     const target = move.action === 'route' ? move.fields.model ?? f.model
-      : move.action === 'unroute' ? acct.session.route?.from || acct.session.requested_model || f.model : f.model
+      : move.action === 'unroute' ? acct.session.route?.from || askedModel(i.sess, acct) || f.model : f.model
     const cost = turnCost(target, cache.prompt, cache.ttlMs)
     if (move.action === 'route' && move.fields.provider === 'codex') {
       const say = phrases(f.locale)
       const name = move.fields.model ?? ''
-      const back = say('back', modelTitle(acct.session.route?.from || acct.session.requested_model || f.model))
+      const back = say('back', modelTitle(acct.session.route?.from || askedModel(i.sess, acct) || f.model))
       const handoff = { key: 'handoff-move', label: t('hand off first'), run: () => act.handoff({ move }) }
       return { key: 'ask', tone: 'ask', title: say('moveAsk', name), detail: [say('askRisk', back), f.confirmCold && rewriteEstimate(f, cache.prompt, cost)].filter(Boolean).join(' '), wrap: true,
         acts: [cancel(), { key: 'yes-move', label: say('useIt', name), run: () => act.send(move) }, ...(f.confirmCold ? [handoff] : [])] }
@@ -529,7 +537,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
     const acts = alert.action === 'handoff' ? handoff : []
     const unverified = alert.stop && acct?.session.owner_unverified
     const detail = [alert.detail, unverified ? offerWords(i.sess).unverified : ''].filter(Boolean).join(' · ')
-    return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, acts, wrap: unverified || undefined }
+    return { key: 'alert', tone: alert.level, title: alert.text, detail, short: alert.short, next: alert.next, acts, wrap: unverified || undefined }
   }
   const reminder = acct?.session.reminder
   const dismissed = ui.dismissedReminders ?? []
@@ -617,16 +625,16 @@ function liveRows(i: Pick<BandInput, 'live' | 'now' | 'sess'>, acct: SessionAcco
     const noQuota = !switchTargets(acct.view, r.account, s.blocked).length
     if (local && r.try_started_at) {
       const elapsed = duration(fmtWait(i.now - onBand(r.try_started_at)), locale)
-      return { text: [from, localizedCause(r.cause, locale), t('Retrying'), elapsed, next ? `${t('Likely next')} ${next}` : noQuota ? t('No account ready') : ''].filter(Boolean).join(' · ') }
+      return { text: [from, localizedCause(r.cause, locale), t('Retrying'), elapsed, next ? `${t('Likely next')} ${next}` : noQuota ? t('No account ready') : ''].filter(Boolean).join(' · '), next }
     }
-    if (r.try_started_at) return W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota)
+    if (r.try_started_at) return { ...W.running(from, r.cause, i.now - onBand(r.try_started_at), next, noQuota), next }
   }
   if (step.contentAt === 0 && i.now - step.startedAt >= HANG_WATCH_MS) return local ? { text: `${t('No answer')} · ${duration(fmtWait(i.now - step.startedAt), locale)}` } : W.hangWatch(i.now - step.startedAt, Boolean(next))
   return null
 }
 
 /** A live row: a warning, which goes when it stops being true. */
-const liveRow = (w: Words): Row => ({ key: 'alert', tone: 'warn', title: w.text, detail: '', short: w.short, acts: [] })
+const liveRow = (w: Words): Row => ({ key: 'alert', tone: 'warn', title: w.text, detail: '', short: w.short, next: w.next, acts: [] })
 
 /** How long the band's main step goes with no content before it says so. */
 const HANG_WATCH_MS = 30_000

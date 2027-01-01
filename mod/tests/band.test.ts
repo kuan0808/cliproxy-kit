@@ -15,7 +15,7 @@ import { C, parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { quotaPane } from '../hooks/quota-pane'
 import { cellBar, terminalBand } from '../hooks/terminal'
 import { desktopBand } from '../hooks/desktop'
-import { tiles } from '../hooks/glance'
+import { foldedReadings, tiles } from '../hooks/glance'
 import { bandFacts, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
 import { moves, rows } from './wording-cases'
@@ -2817,6 +2817,41 @@ describe('the live rows', () => {
     expect(total()?.parts.map(p => p.tone)).toEqual(['yellow', 'red'])
     d!.windows[1]!.confirming = true
     expect(total()?.value).toBe('incomplete')
+  })
+
+  test('only a row that names the next account takes its name out of the folded band', () => {
+    const named = (session: Partial<Snap['sessions'][string]>, more = {}) => {
+      const input = inputOf({ ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, takeover: 'claude-k', ...session } } }, more)
+      const facts = bandFacts(input, act)
+      return { title: facts.top?.title ?? '', takeover: foldedReadings(tiles(input, facts), facts).takeover }
+    }
+    const moved = named({ last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), kind: 'idle' } as SnapSwitch })
+    expect(moved.title).toContain('k•••')
+    expect(moved.takeover).toBe('k••• can take over')
+    const leaving = named({ switch_imminent: true, switch_reason: 'got no answer', next_auth_id: 'claude-k' })
+    expect(leaving.title).toContain('Likely next k•••')
+    expect(leaving.takeover).toBeFalsy()
+    const step = { turnId: 't1', index: 0, startedAt: NOW - 20_000, contentAt: 0 }
+    const retry = { account: 'claude-d', cause: { kind: 'hang' as const, wait_ms: 15_000 }, first_failure_at: iso(-5_000), try_started_at: iso(-4_000), tries: 1 }
+    for (const clientLocale of ['en', 'zh-TW', 'zh-CN', 'ru'] as const) {
+      const retrying = named({ retry } as never, { working: true, live: { step, skew: 0 }, sess: { ...SESSION, clientLocale } })
+      expect(retrying.title).toContain('k•••')
+      // The English row drops the name where it does not fit, so the folded line keeps it.
+      expect(Boolean(retrying.takeover)).toBe(clientLocale === 'en')
+    }
+  })
+
+  test('the way back names the model chosen now, not the one of the last turn', () => {
+    const snap: Snap = { ...SNAP, sessions: { s1: {
+      ...SNAP.sessions.s1!, provider: 'codex', model: 'gpt-6.1-sol', requested_model: 'claude-opus-5-5',
+      route: { provider: 'codex', model: 'gpt-6.1-sol', auto: false, at: iso(-60_000) },
+    } } }
+    const move: Move = { action: 'route', fields: { provider: 'codex', model: 'gpt-6-sol' }, text: 'Switch to gpt-6-sol' }
+    const facts = (model: string) => bandFacts(inputOf(snap, { sess: { ...SESSION, model }, ui: { ...ui, confirm: 'move', move } }), act)
+    for (const [model, name] of [['opus[1m]', 'Opus 5.5'], ['claude-sonnet-5-5', 'Sonnet 5.5']] as const) {
+      expect(facts(model).controls.unroute?.label).toContain(name)
+      expect([facts(model).top, facts(model).under].find(r => r?.key === 'ask')?.detail).toContain(name)
+    }
   })
 
   test('the band uses the serialized core offer despite quota windows with no reset', () => {

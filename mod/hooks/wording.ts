@@ -12,7 +12,8 @@ const DAY = 24 * 60 * MIN
  * A row's words: in full, and as a whole in fewer, for a band too narrow for them. `detail` is said
  * behind the full words alone, so a narrow band leaves it out first.
  */
-export type Words = { text: string; short?: string; detail?: string }
+/** `next` is the account the text names as likely next. */
+export type Words = { text: string; short?: string; detail?: string; next?: string }
 
 export function localizedCause(cause: SnapCause, locale: Locale) {
   const t = translate(locale)

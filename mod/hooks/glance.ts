@@ -97,8 +97,8 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const back = others.map(c => ({ c, at: recoveryAt(c, f.model, i.now) }))
     .filter(x => x.at).sort((a, b) => a.at - b.at)[0]
   const announced = next && [f.top, f.under].some(row =>
-    row?.key === 'alert' && row.title.includes(next.label) && (!row.short || row.short.includes(next.label)))
-  const caption = pool?.choice ? [pool.choice, pool.stale && t('stale')].filter(Boolean).join(' · ')
+    row?.next === next.label && (!row.short || row.short.includes(next.label)))
+  const more = !seats.length ? '' : pool?.choice ? [pool.choice, pool.stale && t('stale')].filter(Boolean).join(' · ')
     : i.bandError ? t('stale')
     : next ? t('{0} can take over', next.label)
     : pool?.stale ? t('stale')

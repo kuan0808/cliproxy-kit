@@ -257,7 +257,7 @@ export function missingText(cred: SnapCred | undefined, kind: string) {
  * `key` names what a dismissal hides, for alerts that can be dismissed; `short` is the whole row in
  * fewer words, for a row too narrow for it; `back` the account `switch back` returns to.
  */
-export type Alert = { level: 'warn' | 'info'; text: string; short?: string; detail?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
+export type Alert = { level: 'warn' | 'info'; text: string; short?: string; detail?: string; next?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
 
 /** Whether the session's move is certain at its next turn: its account rests, or its retry got no answer. */
 export const movesNextTurn = (s: SnapSession | undefined): boolean =>
@@ -292,7 +292,7 @@ export function pickAlert(snap: Snap | null, acct: SessionAccount | null, now: n
     const why = reason.startsWith('resting') ? t('resting') : reason === 'got no answer' ? t('No answer')
       : reason === 'disabled' ? t('disabled') : reason === 'not in use' ? t(acct.cred?.disabled ? 'disabled' : 'not used for now') : reason.endsWith('used up') ? t('Quota used up') : t('unavailable')
     const action = next ? `${t('Likely next')} ${next.label}` : t('No account ready')
-    return { level: 'warn', text: `${label} · ${why} · ${action}` }
+    return { level: 'warn', text: `${label} · ${why} · ${action}`, next: next?.label }
   }
   // A fallback the proxy took by itself (the model asked for is used up on every account) is said
   // until dismissed: the band learns of it after its first turn, which was cold.
