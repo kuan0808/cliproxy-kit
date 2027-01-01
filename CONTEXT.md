@@ -114,7 +114,7 @@ _Avoid_: retry window, hold, cooldown
 
 **Takeover account**:
 The account a failover of a session would go to now, as far as the proxy's own listings show; none when
-none is known. The band calls it `next`.
+none is known. See the [folded band](docs/band.md#in-claude-code).
 _Avoid_: fallback account
 
 **Failover**:
@@ -381,11 +381,11 @@ controls remain deferred.
 _Avoid_: band (Claude Code's display), agent
 
 **Band**:
-quota-band's rows above the Claude Code prompt: one row of words over a row of tiles.
+The [quota-band display](docs/band.md#in-claude-code) above the Claude Code prompt.
 _Avoid_: status bar, banner
 
 **Tile**:
-One box of the band: Account, a window, Context, Cache or Accounts.
+One box of the band, such as Account, a quota window, Context, Cache or Weekly total.
 _Avoid_: card (the desktop app's drawing of a tile), widget
 
 **Pane**:

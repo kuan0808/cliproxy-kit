@@ -222,15 +222,11 @@ the same account across sign-ins.
 
 - **A window that starts over** before its reset, as after a plan change, counts from then; the use
   before stays in the 7- and 30-day views.
-- **A reset in place** can clear the proxy's cooldown once if quota remains before the scheduled
-  reset. Usage polls or response headers must show both the high and a drop of more than
-  five percentage points for the same account, limit and plan. For a drop within the same
-  window the Ledger shows the wait. When the reset moves later and a new window begins,
-  the Ledger shows the new quota immediately while the cooldown may still be in effect.
-  A matching reading by that method after a minute can confirm the drop early. Otherwise
-  a qualifying drop settles after five minutes.
-  [Cooldown rules](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
-  explain which reset times and readings count.
+- **Quota can return before the proxy lifts its cooldown.** When the reset moves later
+  and a new window begins, Ledger shows the new balance immediately. Within the same
+  window, Ledger keeps the previous balance while it checks the drop in usage.
+  Quota Pilot asks the proxy to lift the cooldown automatically once the readings meet
+  the [cooldown rules](architecture.md#the-proxys-cooldown-after-a-reset-in-place).
 - **Forecasts** respect each account's reset times, including across different plans. An indefinite
   pause leaves an account out. An account scheduled to return during the week can join once
   its pause ends and all blocking limits reset. Temporary access ends at its scheduled time.

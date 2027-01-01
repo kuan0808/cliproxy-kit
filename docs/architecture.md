@@ -154,9 +154,10 @@ provider's choice leaves the other alone.
 An account can take a request when it is enabled, registered for the model, not used up for it, not
 signed out and not held back by the proxy. Nobody steps in for one that is low on its 5-hour window,
 whose quota is unknown or stale, or that rests: nothing proves that it is empty, so it is tried. An
-account used up for one model only, such as Fable, still takes the others. A used-up window that was
-read empty again counts as free before the [second reading](#reading-quota) that confirms it, so an
-early reset ends a stop at once.
+account used up for one model only, such as Fable, still takes the others. When a spent window
+shows quota again, the stop decision uses that reading even while it awaits confirmation.
+The proxy can still withhold the account until its
+[cooldown clears](#the-proxys-cooldown-after-a-reset-in-place).
 
 While the accounts that are off take over, a session on an account read as used up leaves it with its
 next request, at the same reading at which `stop` would stop it. It does not wait for that account to
@@ -448,8 +449,8 @@ refusal carries the status and a body in the client's own error form. CLIProxyAP
 both; 8.0 knows neither field and answers 503 with the reason.
 
 The evidence is at most a minute old. When what stops a request was read longer ago, the request
-first reads the quota, waits up to 2 seconds and shares that read with every other one waiting, so
-an early reset ends a stop within a minute, at the cost of one read a minute for each account while
+first reads the quota, waits up to 2 seconds and shares that read with every other one waiting.
+This lets the plugin detect an early reset at the cost of one read a minute per account while
 requests arrive. A read that a [blind pick](#choosing-an-account) made a moment ago does not put this
 one off, and the two together ask for an account at most once a minute, also when the read fails.
 A stop by the setting alone reads nothing. If the read fails, the last reading counts until it is
@@ -714,9 +715,9 @@ The live state and the report follow one set of window rules (`core/window.go`):
 - For an hour after a plan change, a fall of any size can start the window over once it settles.
   [Clearing a cooldown](#the-proxys-cooldown-after-a-reset-in-place) requires stronger evidence.
 
-While a fall waits, the figure before it stands, and the snapshot says so on its window
-(`confirming`: what the newer reading leaves, and `by`, when the fall counts at the latest); the
-Ledger and, for windows it shows, the band say when it counts. No extra read is scheduled.
+While a fall within the same window waits, the previous figure stands. The snapshot's
+`confirming.remaining` gives the new balance and `confirming.by` the latest decision time.
+No extra read is scheduled.
 Refresh and background polls can confirm each other's readings. Response headers can
 confirm other response headers.
 A fall read at or after the window's reset time, naming no reset, is the window ending,
@@ -1457,8 +1458,10 @@ SYSTEM only. If the folder already exists, the plugin checks that it is a direct
 reparse point before setting the same list on it. The permissions propagate to existing and new
 children with inheritance enabled. Explicit grants and protected access lists stay in place.
 The plugin leaves `~/.cache` unchanged. If it cannot secure an existing directory, it keeps using
-it and reports the failure as its last error. Each lookup checks the data folder itself, even
-after startup. A junction there blocks reads, writes and log pruning.
+it and remembers the warning. The snapshot shows the warning and its original time in
+`last_error` and `last_error_at` whenever no other plugin error is active. Each lookup checks
+the folder type, even after startup. A junction blocks reads, writes and log pruning.
+While the path remains a directory, the plugin waits until restart to try setting permissions again.
 
 | File | What |
 | --- | --- |
@@ -2650,9 +2653,10 @@ The band says which accounts the [choice](#accounts-in-use) uses and changes non
 and any other value is not. Whether an account can take the session stays the plugin's answer, in
 `blocked`: one that is off and serves a single model for the others is on offer in the switch list, and
 counts as off everywhere else. Left out comes before rest, block and plan, as quota coming back does not
-turn an account on. Disabled comes before all. The weekly total counts one independent seat
-per account in use. The count is the plugin's `choice.in_use` of `choice.total`. The caption gives it once each of
-those in use has a reading, else it says how many readings there are.
+turn an account on. Disabled comes before all. When the choice leaves accounts out, the
+Weekly total caption shows the [account count or sole account](band.md#accounts-you-leave-out)
+even if the total is incomplete. It appends `stale` for an old reading. The folded row
+can still name a successor.
 `accounts_unread` is the last of the warnings. A field of the choice in the wrong type is dropped, and
 the rest still shows.
 `ok` on a note dismisses that note alone; the current fallback's dismissal survives later move
@@ -2677,10 +2681,9 @@ reading without one shows no reset.
 - **Limiting window** when another applicable window such as `30d` is tighter. The stale marker
   belongs to that reading, even when other windows were read more recently.
 
-While a window's lower reading waits to be confirmed (its `confirming`), its card's caption reads
-`counted in N min`, the minutes to its `by`, in place of its reset, over the figure before the fall,
-and the quota pane says the same in the window's row.
-The page's meter says the same in its own words.
+While a [drop within a window](#reading-quota) awaits confirmation, the card and quota pane
+keep the previous balance. The caption shows `counted in N min` until `confirming.by`
+alongside the reset time when known.
 
 In a terminal, account, quota, context, cache and weekly total wrap into rows of tiles.
 The desktop uses equal columns of cards and ring gauges. Each quota says how much is left,
@@ -2709,7 +2712,7 @@ not reported. The labels share one width, and the bars another (6 to 24 columns)
 words beside them whole. A caption too long for its row goes under the meter on a line of its own,
 broken between its parts only when it is wider than the pane. Those lines all start in one column:
 the bar's when every one of them fits there, else the left edge. On a direct login the
-pane's first line says when the plan has no 5-hour limit.
+pane lists the session details first and says when the plan has no 5-hour limit.
 
 Everything it shows of accounts comes from `/band`, read every 10 seconds at `ANTHROPIC_BASE_URL`
 with `ANTHROPIC_AUTH_TOKEN` (else `ANTHROPIC_API_KEY`, else no key, for a proxy without `api-keys`),
