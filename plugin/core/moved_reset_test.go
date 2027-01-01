@@ -239,3 +239,63 @@ func TestCooldownMovedWeekSettlement(t *testing.T) {
 		})
 	}
 }
+
+// The provider may report the use and the date of an early reset in two steps.
+func TestCooldownWhenTheDateFollowsTheUse(t *testing.T) {
+	const tick, minute = 30 * time.Second, time.Minute
+	type step struct {
+		after time.Duration
+		left  float64
+		moved bool
+	}
+	for _, tc := range []struct {
+		name  string
+		steps []step
+		want  int
+	}{
+		{"both at once", []step{{10 * minute, 1, true}, {minute, 1, true}}, 1},
+		{"date 30 seconds later", []step{{10 * minute, 1, false}, {tick, 1, true}, {minute, 1, true}}, 1},
+		{"date a minute later", []step{{10 * minute, 1, false}, {minute, 1, true}, {minute, 1, true}}, 1},
+		{"date 4 minutes later", []step{{10 * minute, 1, false}, {4 * minute, 1, true}, {minute, 1, true}}, 1},
+		{"date after the fall was confirmed", []step{{10 * minute, 1, false}, {minute, 1, false}, {minute, 1, true}}, 1},
+		{"date 10 minutes later", []step{{10 * minute, 1, false}, {10 * minute, 1, true}, {minute, 1, true}}, 1},
+		{"old date returns", []step{{10 * minute, 1, false}, {tick, 1, true}, {minute, 1, false}}, 1},
+		{"spent again at the new date", []step{{10 * minute, 1, false}, {tick, 1, true}, {minute, 0, true}}, 0},
+		{"only the date moves", []step{{10 * minute, 0, true}, {minute, 0, true}}, 0},
+		{"the date moves and the fall was wrong", []step{{10 * minute, 1, false}, {tick, 0, true}, {minute, 0, true}}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			s.SetIdentity("a", "codex:seat")
+			s.SetPlan("a", "codex", "Plus")
+			announced := c.t.Add(5 * 24 * time.Hour)
+			clears := 0
+			read := func(st step) {
+				for end := c.t.Add(st.after); c.t.Before(end); {
+					c.add(tick)
+					clears += len(s.TakeCooldownClears())
+				}
+				reset := announced
+				if st.moved {
+					reset = c.t.Add(7 * 24 * time.Hour)
+				}
+				s.MergeWindows("a", "codex", []Window{{Kind: KindWeekly, DurationSeconds: 604800, Slot: "primary",
+					Source: "poll", ObservedAt: c.t, ResetAt: reset, Remaining: st.left}})
+				clears += len(s.TakeCooldownClears())
+			}
+			read(step{})
+			for _, st := range tc.steps {
+				read(st)
+			}
+			// The polls of the next hour agree with the last one.
+			last := tc.steps[len(tc.steps)-1]
+			last.after = 10 * minute
+			for range 6 {
+				read(last)
+			}
+			if clears != tc.want {
+				t.Fatalf("%d clears, want %d", clears, tc.want)
+			}
+		})
+	}
+}

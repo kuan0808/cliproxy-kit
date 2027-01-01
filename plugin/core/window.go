@@ -369,7 +369,7 @@ func (c *Cred) observe(w Window) bool {
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
 	}
-	moved := k.started && k.fall == nil && key > k.w+WindowJitter
+	moved := k.started && key > k.w+WindowJitter
 	accepted := k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining,
 		poll: w.Source == "poll", hasReset: w.hasReportedReset()}, w)
 	if accepted && ok && w.Moved == nil && (moved || old.Moved != nil) {
