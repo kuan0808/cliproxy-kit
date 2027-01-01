@@ -70,6 +70,7 @@ import {
   servesAgainAt,
   sourceOf,
   spansOf,
+  startsLater,
   stepAt,
   stepD,
   stepPoints,
@@ -378,7 +379,7 @@ function ProviderForecast({
       )
     : null;
   const named = run?.unknownAccounts.length ? reason : null;
-  const scheduledOnly = !!run?.projection && view.capacity === 0;
+  const scheduledOnly = !!run?.projection && forecastCapacity(view, run, now) === 0;
   const none =
     scheduledOnly || off || unread || pool?.capacity === 0 || (!pool && !view.pooled.length && !!named);
   const stop = pool?.stop;
@@ -401,7 +402,12 @@ function ProviderForecast({
   const returnNotes = Array.from(run?.projection?.returns ?? [], ([id, entry]) => {
     const label = entry.label || '•••';
     if (entry.at === null && scheduledOnly) {
-      return <p key={id}>{reasonText(entry.reason, label)}</p>;
+      return (
+        <p key={id}>
+          {reasonText(entry.reason, label)}
+          {startsLater(run, now) && ` · ${t('quota_forecast.excluded')}`}
+        </p>
+      );
     }
     return (
       <p key={id}>
@@ -727,6 +733,9 @@ function ForecastChart({
 
   const run = paceOf(view, pace);
   const stops = useMemo(() => stopsOf(view, run, now), [view, run, now]);
+  const deferred = startsLater(run, now);
+  const missing = deferred && !view.capacity;
+  const historyEnd = missing ? view.pooled[view.pooled.length - 1][0] - 1 : now;
   // A pick is a time, so it stays put when the timeline is read again or the pace changes.
   const [picked, setPicked] = useVisitState<number | null>(`point:${title}`, null);
   const [hovered, setHovered] = useState<number | null>(null);
@@ -787,7 +796,7 @@ function ForecastChart({
     };
     const since = Math.max(view.sinceMs, timeline.fromMs);
     const nowX = xOf(f, now);
-    const pooled = stepPoints(f, view.pooled, since, now);
+    const pooled = stepPoints(f, view.pooled, since, historyEnd);
     const ahead = run && run.points.length > 1 ? linePoints(f, run.points) : [];
     const accounts = details
       ? view.accounts
@@ -803,6 +812,7 @@ function ForecastChart({
           }))
       : [];
     const changes = new Set(run?.projection?.expires?.values());
+    if (!deferred) changes.add(now);
     run?.projection?.returns?.forEach(({ at }) => {
       if (at !== null) changes.add(at);
     });
@@ -812,12 +822,12 @@ function ForecastChart({
             f,
             view.pooled.map((p) => [p[0], p[2]]),
             since,
-            now
+            historyEnd
           ),
           view.forecast.length > 0
             ? stepPoints(
                 f,
-                [now, ...changes]
+                [...changes]
                   .sort((a, b) => a - b)
                   .map((at) => [at, forecastCapacity(view, run, at)]),
                 now,
@@ -853,9 +863,12 @@ function ForecastChart({
         nowX
       );
     return { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label };
-  }, [view, run, timeline, now, width, details, showLabel, matched, empty, size.width, size.height]);
+  }, [
+    view, run, timeline, now, width, details, showLabel, matched, empty, size.width, size.height,
+    deferred, historyEnd,
+  ]);
   const { f, ticks, since, nowX, pooled, ahead, accounts, capacity, marks, point, label } = drawn;
-  const spans = details ? spansOf(since, now, view.unread, view.estimated) : [];
+  const spans = details ? spansOf(since, historyEnd, view.unread, view.estimated) : [];
   const stop: Stop | undefined = shown === null ? undefined : stops[shown];
   const mask = `forecast-label-${useId().replace(/[^\w-]/g, '')}`;
   const faint = label ? `url(#${mask})` : undefined;
@@ -889,6 +902,7 @@ function ForecastChart({
       s.t === now
         ? `${t('quota_forecast.now')} · ${formatDayTime(s.t, locale)}`
         : formatDayTime(s.t, locale);
+    const noEstimate = s.t === now && deferred;
     const waitingUntil =
       run?.projection && !s.capacity && s.t >= now && run.backAtMs && s.t < run.backAtMs
         ? run.backAtMs
@@ -903,7 +917,9 @@ function ForecastChart({
     return {
       when,
       figure,
-      sourceText,
+      sourceText: noEstimate
+        ? (s.capacity ? `${sourceText} · ` : '') + t('quota_forecast.unknown_other')
+        : sourceText,
       accounts,
       events: events.join(t('quota_usage.list_separator')),
       back: back === null ? null : formatDayTime(back, locale),
@@ -1010,7 +1026,7 @@ function ForecastChart({
           {capacity.map((c, i) => (
             <path key={i} className={styles.capacity} d={stepD(c)} mask={faint} />
           ))}
-          <path className={styles.area} d={areaPath(f, view.pooled, since, now)} />
+          <path className={styles.area} d={areaPath(f, view.pooled, since, historyEnd)} />
           {accounts.map((a) => (
             <path
               key={a.id}
@@ -1065,7 +1081,9 @@ function ForecastChart({
               {around(xOf(f, stop.t), PAD.top, HEIGHT - PAD.bottom, label).map(([y1, y2]) => (
                 <line key={y1} x1={xOf(f, stop.t)} x2={xOf(f, stop.t)} y1={y1} y2={y2} />
               ))}
-              <circle cx={xOf(f, stop.t)} cy={yOf(f, stop.left)} r={4} />
+              {!(missing && stop.t === now) && (
+                <circle cx={xOf(f, stop.t)} cy={yOf(f, stop.left)} r={4} />
+              )}
             </g>
           )}
         </svg>

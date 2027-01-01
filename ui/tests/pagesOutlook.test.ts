@@ -390,26 +390,70 @@ describe('projecting measured demand across plans', () => {
   };
 
   test.each([
-    { change: { readFailure: 'refused', readStatus: 401 }, reason: 'Signed out · a•••' },
-    { change: { plan: 'Team' }, reason: 'Limits changed · a•••' },
-    { change: { windows: [] }, reason: 'No reading for a•••' },
+    {
+      change: { readFailure: 'refused', readStatus: 401 },
+      reason: 'Signed out · a•••',
+      stopped: true,
+    },
+    {
+      change: { reason: 'cooling down on some model', heldUntilMs: null },
+      reason: 'Account paused · a•••',
+      stopped: true,
+    },
+    { change: { plan: 'Team' }, reason: 'Limits changed · a•••', stopped: false },
+    { change: { windows: [] }, reason: 'No reading for a•••', stopped: false },
   ])(
     'weekly and Fable show "$reason" and the only return after its five-hour reset',
-    ({ change, reason }) => {
+    ({ change, reason, stopped }) => {
       const trial = scheduledReturn();
       Object.assign(trial.snapshot.providers.claude.credentials[0], change);
-      const back = formatQuotaDeadline(NOW_MS + 5 * HOUR, 'en');
-      for (const kind of ['7d', '7d_fable']) {
+      const reset = NOW_MS + 5 * HOUR;
+      const back = formatQuotaDeadline(reset, 'en');
+      const result = timeline(trial);
+      expect(result.providers[0].views.map((view) => view.kind)).toEqual(['7d', '7d_fable']);
+      for (const view of result.providers[0].views) {
+        const { kind } = view;
         const html = render(trial, kind);
         const [headline, chart] = html.split('role="slider"');
         expect(headline).toContain(reason);
         expect(headline).toContain(`b••• · Available again ${back}`);
         expect(html).not.toMatch(/Not applicable|Used up|\/ 0%/);
         expect(chart).toContain('class="forecastLine"');
-        expect(chart.split('<svg')[0]).toContain(`Available again ${back}`);
+        const spoken = chart.split('<svg')[0];
+        const run = view.paces[0];
+        if (stopped) {
+          expect(spoken).toContain(`Available again ${back}`);
+          expect(run.backAtMs).toBe(reset);
+          expect(run.points[0].slice(0, 2)).toEqual([NOW_MS, 0]);
+        } else {
+          expect(headline).toContain('Not included in forecast');
+          expect(chart).not.toContain('Available again');
+          expect(spoken).toContain('48% left');
+          expect(spoken).toContain('Estimate unavailable');
+          expect(lastingOf(result).claude[kind].unknown).toBe(true);
+          expect(run.backAtMs).toBeNull();
+          expect(run.weekBackAtMs).toBeNull();
+          const share = kind === '7d' ? 0.24 : 0.12;
+          expect(run.points[0]).toEqual([reset, share, share]);
+        }
       }
     }
   );
+
+  test('no current reading leaves a gap until the scheduled account can serve', () => {
+    const trial = scheduledReturn();
+    trial.snapshot.providers.claude.credentials[0].windows = [];
+    for (const view of trial.history.providers[0].views) {
+      view.pooled = [[NOW_MS - DAY, 0.6, 1], [NOW_MS, 0, 0]];
+      view.capacity = view.left = 0;
+      Object.assign(view.accounts[0], { counted: false, points: [], left: 0 });
+      const chart = render(trial, view.kind).split('role="slider"')[1];
+      const spoken = chart.split('<svg')[0];
+      expect(spoken).toContain('Estimate unavailable');
+      expect(spoken).not.toMatch(/0% left|Available again|· Read/);
+      expect(chart).toContain('class="forecastLine"');
+    }
+  });
 
   test('a pooled return adds only spendable balances at the later five-hour reset', () => {
     const trial = scheduledReturn();

@@ -16,7 +16,7 @@ import type {
   QuotaPilotTimelineView,
 } from '@/types';
 import { accessOf, canReturn } from '../accountChoice';
-import { activeSignIns, sameReset } from '../ledgerModel';
+import { activeSignIns, inUse, sameReset } from '../ledgerModel';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -404,38 +404,42 @@ export function projectedTimeline(
       if (!sims.length) return past(firstReason, named);
       const { points, waits, last } = simulate(sims, steps, model);
       if (!model) sims.forEach(({ id, week }) => weekly.set(id, week));
+      const capacity = sims.filter((s) => s.starts === now).length;
+      const deferred = !capacity && included.some((c) => inUse(c) && canReturn(c.access));
+      const first = deferred ? Math.min(...sims.map((s) => s.starts)) : now;
       const expires = new Map(
         sims.filter((s) => s.until <= now + WEEK).map((s) => [s.id, s.until])
       );
       const end = Math.max(...sims.map((s) => s.until));
       // Losing access to the last account is distinct from spending all its quota.
-      const empty = points.find(([at, left]) => at < end && left === 0)?.[0] ?? null;
-      const stop = waits[0]?.start ?? (last < now + WEEK ? last : null);
+      const empty = deferred ? null : points.find(([at, left]) => at < end && left === 0)?.[0] ?? null;
+      const stop = deferred ? null : waits[0]?.start ?? (last < now + WEEK ? last : null);
       const start = points[0][1];
       const projection: QuotaPilotTimelinePace = {
         pace,
-        points,
+        points: deferred ? points.filter(([at]) => at >= first) : points,
         projection: {
           basis: combined ? 'combined' : 'active',
           rates,
           ...(returns.size && { returns }),
           ...(expires.size && { expires }),
           ...(end <= now + WEEK && { untilMs: end }),
-          pauses: waits.filter(({ start }) =>
+          pauses: deferred ? [] : waits.filter(({ start }) =>
             start > now && points.some(([at, left]) => at === start && left > 0)
           ),
         },
         burn: combined ?? measured?.burn ?? 0,
         emptyAtMs: stop,
-        backAtMs: waits[0]?.end ?? null,
+        backAtMs: deferred ? null : waits[0]?.end ?? null,
         weekEmptyAtMs: empty,
         weekBackAtMs: empty === null ? null : waits.find((w) => w.end > empty)?.end ?? null,
         unknown: null,
         unknownAccounts: [],
       };
+      const forecast = sims.map((s) => s.id);
+      if (deferred) return { ...view, forecast, paces: [projection] };
       // The final historical point and the first projected point refer to the same accounts.
       const pooled = view.pooled.filter(([t]) => t < now);
-      const capacity = sims.filter((s) => s.starts === now).length;
       pooled.push([now, start, capacity]);
       return {
         ...view,
@@ -443,7 +447,7 @@ export function projectedTimeline(
         left: start,
         capacity,
         accounts: view.accounts.map((a) => a.removed ? a : members.get(a.id)!),
-        forecast: sims.map((s) => s.id),
+        forecast,
         paces: [projection],
       };
     };

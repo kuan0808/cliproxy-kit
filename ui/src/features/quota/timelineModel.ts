@@ -38,6 +38,9 @@ export function stepAt(points: number[][], t: number): number | null {
 export const paceOf = (view: QuotaPilotTimelineView, pace: QuotaPilotPace) =>
   view.paces.find((p) => p.pace === pace) ?? null;
 
+export const startsLater = (run: QuotaPilotTimelinePace | null, now: number) =>
+  !!run?.projection && run.points[0]?.[0] > now;
+
 /**
  * When a provider's week runs out at the pace the view opens on; null when it lasts. Unknown when
  * the readings cannot carry that pace on: then neither is claimed.
@@ -65,7 +68,7 @@ export function lastingOf(
           weekEmptyAtMs: run.weekEmptyAtMs,
           untilMs: run.projection?.untilMs ?? timeline.untilMs,
           ...(run.projection?.untilMs && { temporary: true as const }),
-          ...(run.unknown ? { unknown: true as const } : {}),
+          ...(run.unknown || startsLater(run, timeline.toMs) ? { unknown: true as const } : {}),
         };
     })
   );

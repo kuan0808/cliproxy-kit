@@ -2011,6 +2011,27 @@ describe("a bar's card and the view's controls", () => {
     expect(visit.choices.get('columns')).toBe('tokens');
   });
 
+  test.each([
+    { locale: 'en', label: 'Not attributed', quoted: '“Not attributed”' },
+    { locale: 'ru', label: 'Без привязки', quoted: '«Без привязки»' },
+    { locale: 'zh-CN', label: '未归属', quoted: '“未归属”' },
+    { locale: 'zh-TW', label: '未歸屬', quoted: '「未歸屬」' },
+  ])('the $locale calculation explains the unattributed row by name', async ({
+    locale, label, quoted,
+  }) => {
+    const language = i18n.language;
+    try {
+      await i18n.changeLanguage(locale);
+      const page = document.createElement('div');
+      page.innerHTML = render();
+      const rows = [...page.querySelectorAll('.specialName')].map((row) => row.textContent);
+      expect(rows).toContain(label);
+      expect(page.querySelector('.method')?.textContent).toContain(quoted);
+    } finally {
+      await i18n.changeLanguage(language);
+    }
+  });
+
   test('the local breakdown is independent of the snapshot in Traditional Chinese', async () => {
     const language = i18n.language;
     try {
