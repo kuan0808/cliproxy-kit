@@ -908,6 +908,11 @@ $track: color-mix(in srgb, var(--text-primary) 9%, transparent);
   }
 }
 
+// With more limits than the table has room for, a wide card still fits a model's week on one line.
+@container ledger (min-width: 560px) {
+  .card[data-kinds] { --label-width: 108px; }
+}
+
 @container ledger (max-width: 342px) {
   .card[data-kinds] {
     --label-width: 60px;
