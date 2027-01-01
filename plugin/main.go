@@ -1307,7 +1307,8 @@ func readInventory() (result []core.CredInfo, complete bool) {
 // clearCooldowns makes the only change to proxy state, for resets approved by
 // core.State.TakeCooldownClearsExcept. The proxy cannot see a reset in place and would keep
 // refusing the account until the cooldown ended. A failed clear remains the plugin's
-// error until a clear of that account works.
+// error until a clear of that account works. After a clear that works the account list is read
+// again, so the report drops the cooldown with it and not at the next poll.
 func clearCooldowns() {
 	// A shared observation can confirm the same reset for several sign-ins.
 	// Consume it only after every member has received that observation.
@@ -1320,6 +1321,7 @@ func clearCooldowns() {
 	}
 	clears := state.TakeCooldownClearsExcept(pending)
 	quotaPolls.mu.Unlock()
+	cleared := false
 	for _, c := range clears {
 		failed := "reset cooldown " + c.Index + ": "
 		_, err := callHost(pluginabi.MethodHostRoutingResetCooldown, pluginapi.HostRoutingResetCooldownRequest{AuthIndex: c.Index})
@@ -1329,6 +1331,12 @@ func clearCooldowns() {
 			continue
 		}
 		state.ClearError(failed)
+		cleared = true
+	}
+	if cleared {
+		if infos, ok := readInventory(); ok && len(infos) > 0 {
+			quotaPolls.updateInventory(infos)
+		}
 	}
 }
 

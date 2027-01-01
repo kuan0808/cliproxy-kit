@@ -26,8 +26,8 @@ type poolHost struct {
 	files []pluginapi.HostAuthFileEntry
 	usage map[string]func() (int, string) // by account id: the status and body of its usage answer
 	reads map[string]int
-	// cleared lists the auth indexes whose cooldown the plugin asked to clear; clearFails makes
-	// that call fail.
+	// cleared lists the auth indexes whose cooldown the plugin asked to clear, which makes the
+	// account available again as the proxy does; clearFails makes that call fail.
 	cleared    []string
 	clearFails bool
 	// models is what the registry says every account serves, when not nil.
@@ -58,6 +58,11 @@ func (h *poolHost) call(method string, payload any) (json.RawMessage, error) {
 		h.cleared = append(h.cleared, index)
 		if h.clearFails {
 			return nil, errors.New("auth not found for auth_index " + index)
+		}
+		for i := range h.files {
+			if h.files[i].AuthIndex == index {
+				h.files[i].Unavailable, h.files[i].NextRetryAfter = false, time.Time{}
+			}
 		}
 		return json.Marshal(pluginapi.HostRoutingResetCooldownResponse{AuthIndex: index, Models: []string{"claude-opus-5-5"}})
 	case pluginabi.MethodHostHTTPOperationOpen:

@@ -766,6 +766,8 @@ Claude profile check, because a change of plan invalidates the comparison. If th
 still fresh and that window has quota left before the original reset, quota-pilot calls
 `host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
 own auth index. A zero on another window or sign-in does not block that call.
+After a clear that works it reads the host's account list again, so the page and the band drop
+the cooldown at once.
 Missing or contradictory evidence, a credit change or elapsed time without a measured fall
 cannot trigger a clear.
 A clear that fails is the plugin's last error until a clear of that account works. A window that starts over at its reset
