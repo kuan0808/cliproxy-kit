@@ -1142,14 +1142,14 @@ function LedgerMeter({
         )}
         {blocker ? (
           <span className={styles.stop} title={expires ? reset?.text : undefined}>
-            {expires
+            {expires && blocker.kind.startsWith('7d')
               ? t('quota_ledger.expires_blocked')
               : windowStopText(t, blocker, quotaWindow.kind, now, locale)}
             {resetLabel && !sameReset(blocker.resetAtMs, quotaWindow.resetAtMs) && (
               <span>{label} · {resetLabel}</span>
             )}
           </span>
-        ) : spent ? (
+        ) : spent && !counted ? (
           <span className={styles.stop}>
             {windowStopText(t, quotaWindow, quotaWindow.kind, now, locale)}
           </span>

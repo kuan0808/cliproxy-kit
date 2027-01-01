@@ -172,7 +172,7 @@ type Cred struct {
 	readFailure  string
 	readStatus   int // the HTTP status of that failure, 0 for none
 	// Keep the qualifying fall so TakeCooldownClears can recheck its age and window at dispatch.
-	resetInPlace *Window
+	resetInPlace *confirmedRefill
 	// extra is what its last Claude usage reading said of extra usage, in categories only
 	// (claudeExtraUsage), with no code before one, read at extraAt. failedReadAt is when a read of
 	// this sign-in last failed, which outdates its own reading; outdatedAt when the plan last changed
@@ -1163,6 +1163,7 @@ func (c *Cred) invalidate(at time.Time, lost func(Window) bool) {
 			continue
 		}
 		w.Stale = true
+		w.Moved = nil
 		c.Windows[kind] = w
 		delete(c.tracks, kind)
 		if fall := c.resetInPlace; fall != nil && fall.Kind == kind {
@@ -1212,14 +1213,14 @@ func (s *State) TakeCooldownClearsExcept(pending map[string]bool) []CredInfo {
 			w := c.Windows[fall.Kind]
 			if f := fall.Moved; f != nil {
 				s.dirty = true // the saved comparison has been consumed
-				if !now.Before(f.Deadline) || w.Remaining < f.Mid || !f.matchesReset(w) {
+				if !now.Before(f.Deadline) || !f.matchesReset(w) {
 					continue
 				}
-			} else if w.ResetAt.Sub(fall.ResetAt).Abs() > WindowJitter*time.Millisecond {
+			} else if w.ResetAt.Sub(fall.ResetAt) < -WindowJitter*time.Millisecond {
 				continue
 			}
 			if !now.Before(w.ObservedAt) && now.Sub(fall.ObservedAt) <= s.cfg.staleAfter() && now.Before(fall.ResetAt) &&
-				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 &&
+				now.Before(w.ResetAt) && !w.Stale && w.Remaining > 0 && w.Remaining >= fall.mid &&
 				w.Slot == fall.Slot && w.Family == fall.Family && w.DurationSeconds == fall.DurationSeconds {
 				out = append(out, CredInfo{ID: c.ID, Provider: c.Provider, Index: c.Index})
 			}

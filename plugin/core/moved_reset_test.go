@@ -299,3 +299,101 @@ func TestCooldownWhenTheDateFollowsTheUse(t *testing.T) {
 		})
 	}
 }
+
+func TestCooldownWithRoundedReset(t *testing.T) {
+	const minute = time.Minute
+	for _, tc := range []struct {
+		name                 string
+		high, reset, confirm time.Duration
+		remaining            float64
+		want                 int
+	}{
+		{"rounded down", 10 * minute, 0, 0, 1, 1},
+		{"within two seconds", 10 * minute, 2 * time.Second, 2 * time.Second, 1, 1},
+		{"outside two seconds", 10 * minute, 3 * time.Second, 3 * time.Second, 1, 0},
+		{"step at confirmation", 8 * minute, 0, 10 * minute, 1, 1},
+		{"step before dispatch", 7 * minute, 0, 0, 1, 1},
+		{"unrounded", 11 * minute, 3 * minute, 3 * minute, 1, 0},
+		{"too early", 12*minute + time.Second, 0, 0, 1, 0},
+		{"too late", minute, 10 * minute, 10 * minute, 1, 0},
+		{"date alone", 10 * minute, 0, 0, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			base := c.t
+			read := func(left float64, reset time.Time) {
+				s.MergeWindows("a", "claude", []Window{{Kind: KindFiveHour, Source: "poll",
+					ObservedAt: c.t, ResetAt: reset, Remaining: left}})
+			}
+			c.add(tc.high)
+			read(0, c.t.Add(time.Hour))
+			c.add(time.Minute)
+			read(tc.remaining, base.Add(5*time.Hour+tc.reset))
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatal("premature clear", got)
+			}
+			c.add(time.Minute)
+			read(tc.remaining, base.Add(5*time.Hour+tc.confirm))
+			if tc.name == "step before dispatch" {
+				c.add(time.Minute)
+				read(tc.remaining, c.t.Add(5*time.Hour))
+			}
+			if got := s.TakeCooldownClears(); len(got) != tc.want {
+				t.Fatalf("clears %v, want %d", got, tc.want)
+			}
+			c.add(6 * time.Minute)
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatal("unexpected later clear", got)
+			}
+		})
+	}
+}
+
+func TestCooldownWhenConfirmedResetMovesBeforeDispatch(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		left float64
+		want int
+	}{
+		{"refilled", 1, 1}, {"light use", 0.95, 1}, {"spent", 0, 0},
+		{"contradicted", 0.1, 0}, {"at deadline", 1, 0}, {"settles on arrival", 1, 1},
+		{"further refill", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, c := newTestState()
+			deadline := c.t.Add(15 * time.Minute)
+			read := func(left float64, reset time.Time) {
+				s.MergeWindows("a", "codex", []Window{{Kind: KindWeekly, Slot: "primary",
+					DurationSeconds: 604800, Source: "poll", ObservedAt: c.t, ResetAt: reset, Remaining: left}})
+			}
+			read(0, deadline)
+			c.add(time.Minute)
+			refill := 1.0
+			if tc.name == "further refill" {
+				refill = 0.8
+			}
+			read(refill, deadline)
+			if tc.name == "settles on arrival" {
+				c.add(5 * time.Minute)
+			} else {
+				c.add(time.Minute)
+				read(refill, deadline)
+			}
+			if got := s.TakeCooldownClearsExcept(map[string]bool{"a": true}); len(got) != 0 {
+				t.Fatal("cleared during plan check", got)
+			}
+			c.add(time.Minute)
+			read(tc.left, c.t.Add(7*24*time.Hour))
+			if tc.name == "at deadline" {
+				c.t = deadline
+			}
+			if got := s.TakeCooldownClears(); len(got) != tc.want {
+				t.Fatalf("clears %v, want %d", got, tc.want)
+			}
+			c.add(6 * time.Minute)
+			if got := s.TakeCooldownClears(); len(got) != 0 {
+				t.Fatal("unexpected later clear", got)
+			}
+		})
+	}
+}

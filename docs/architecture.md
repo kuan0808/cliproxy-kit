@@ -742,14 +742,19 @@ reset time. An agreeing count without one leaves the decision pending or keeps a
 clear intact. Without early confirmation a qualifying fall settles after the five-minute
 wait, even between the default ten-minute polls.
 
-The drop and a later reset date can arrive in separate readings. The new reset minus the
-window duration must fall between the high and the first reading that names the later
-reset, allowing for `WindowJitter`. The Ledger takes the new window immediately.
-The one-minute confirmation and five-minute wait start at that first reading with the
-later reset. At confirmation and again just before the clear, the reset may stay fixed
-or advance by up to the time from that reading to the latest one, allowing for
-`WindowJitter` in either direction.
-An unused week, for example, can report a reset seven days from each reading.
+The drop and a later reset date can arrive in separate readings. An undated drop cannot
+lift a cooldown. It keeps the dated high across restarts until the same method reports
+a date or the original deadline passes. Use above the midpoint between the high and
+the drop cancels that evidence. The original date still requires a dated fall.
+
+For a later reset, subtracting the window duration must put the start between the high
+and the first reading with that date, allowing for `WindowJitter`. The Ledger takes the
+new window immediately. The one-minute confirmation and five-minute wait start at that
+first dated reading. At confirmation and again before the clear, the date may advance
+by the elapsed time since that reading, with `WindowJitter` in either direction.
+A date within two seconds of a ten-minute mark allows ten more minutes for an earlier
+start or a forward step in the date. A later date after a confirmed same-date fall
+keeps the pending clear while the refill holds and the original deadline is still ahead.
 
 A restart keeps the comparison for a moved reset and the five-minute guard against late readings.
 A reading rejected as belonging to an earlier window leaves the comparison intact. A

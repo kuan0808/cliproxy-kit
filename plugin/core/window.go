@@ -369,10 +369,11 @@ func (c *Cred) observe(w Window) bool {
 	if w.ResetAt.IsZero() {
 		key = k.w // a reading that does not say its reset counts in the current window
 	}
-	moved := k.started && key > k.w+WindowJitter
+	moved := k.started && key > k.w+WindowJitter && (k.fall == nil || k.fall.s.hasReset)
+	undated := k.fall == nil && w.ResetAt.IsZero()
 	accepted := k.add(sample{t: w.ObservedAt.UnixMilli(), w: key, u: 1 - w.Remaining,
 		poll: w.Source == "poll", hasReset: w.hasReportedReset()}, w)
-	if accepted && ok && w.Moved == nil && (moved || old.Moved != nil) {
+	if accepted && ok && w.Moved == nil && (moved || undated || old.Moved != nil) {
 		current := c.Windows[w.Kind]
 		current.Moved = c.checkMovedReset(old, w)
 		c.Windows[w.Kind] = current
@@ -415,45 +416,75 @@ func (w Window) highReset(source string) time.Time {
 // A later reset immediately replaces the high in the Ledger. Keep just the evidence
 // needed to confirm the fall across polls and restarts, until the original deadline.
 type movedReset struct {
-	At       time.Time `json:"at"`
-	Deadline time.Time `json:"deadline"`
-	Reset    time.Time `json:"reset"`
-	Source   string    `json:"source"`
-	Mid      float64   `json:"mid"`
-	Settled  bool      `json:"settled,omitempty"`
+	At            time.Time `json:"at"`
+	Deadline      time.Time `json:"deadline"`
+	Reset         time.Time `json:"reset"`
+	Source        string    `json:"source"`
+	Mid           float64   `json:"mid"`
+	HighRemaining float64   `json:"high_remaining,omitempty"`
+	Settled       bool      `json:"settled,omitempty"`
+}
+
+type confirmedRefill struct {
+	Window
+	mid float64
 }
 
 // A cooldown comparison needs the high and the fall from the same method.
 // Allow for rounding when subtracting used shares from one at the five-point boundary.
 func fallHighReset(old, w Window) time.Time {
-	if old.Stale || w.Stale || !w.hasReportedReset() || !w.ObservedAt.After(old.ObservedAt) ||
+	if old.Stale || w.Stale || !w.ObservedAt.After(old.ObservedAt) ||
 		w.Remaining-old.Remaining <= resetDrop+1e-15 {
 		return time.Time{}
 	}
 	return old.highReset(w.Source)
 }
 
+func resetRounding(reset time.Time) time.Duration {
+	const step = 10 * time.Minute
+	if reset.Sub(reset.Round(step)).Abs() <= 2*time.Second {
+		return step
+	}
+	return 0
+}
+
 // An unused window can keep reporting a full period from the time of each read.
 func (f *movedReset) matchesReset(w Window) bool {
 	const jitter = WindowJitter * time.Millisecond
 	drift := w.ResetAt.Sub(f.Reset)
-	return drift >= -jitter && drift <= w.ObservedAt.Sub(f.At)+jitter
+	return drift >= -jitter && drift <= w.ObservedAt.Sub(f.At)+jitter+resetRounding(w.ResetAt)
 }
 
 func (c *Cred) checkMovedReset(old, w Window) *movedReset {
 	const jitter = WindowJitter * time.Millisecond
+	if fall := c.resetInPlace; fall != nil && fall.Kind == w.Kind && fall.Moved == nil &&
+		w.ObservedAt.Before(fall.ResetAt) && w.Remaining >= fall.mid {
+		return nil
+	}
 	if f := old.Moved; f != nil {
-		if w.Stale || w.Remaining < f.Mid || !w.ObservedAt.Before(f.Deadline) ||
-			w.hasReportedReset() && !f.matchesReset(w) {
+		if w.Stale || w.Remaining < f.Mid || !w.ObservedAt.Before(f.Deadline) {
 			return nil
 		}
-		if w.Source != f.Source || !w.hasReportedReset() || w.ObservedAt.Sub(f.At) < confirmAfter*time.Millisecond {
-			return f
+		if f.Reset.IsZero() {
+			if w.Source != f.Source || !w.hasReportedReset() {
+				return f
+			}
+			if w.ResetAt.Sub(f.Deadline) <= jitter {
+				return nil
+			}
+			old = Window{Remaining: f.HighRemaining, Source: f.Source, ObservedAt: f.At, ResetAt: f.Deadline}
+		} else {
+			if w.hasReportedReset() && !f.matchesReset(w) {
+				return nil
+			}
+			if w.Source != f.Source || !w.hasReportedReset() || w.ObservedAt.Sub(f.At) < confirmAfter*time.Millisecond {
+				return f
+			}
+			c.confirmMoved(w, f)
+			guard := *f
+			guard.Settled = true
+			return &guard
 		}
-		c.confirmMoved(w, f)
-		guard := *f
-		guard.Settled = true
-		return &guard
 	}
 	high := fallHighReset(old, w)
 	if high.IsZero() || high.Sub(old.ResetAt).Abs() > jitter {
@@ -463,6 +494,16 @@ func (c *Cred) checkMovedReset(old, w Window) *movedReset {
 	if high.Before(deadline) {
 		deadline = high
 	}
+	if !w.ObservedAt.Before(deadline) {
+		return nil
+	}
+	mid := (w.Remaining + old.Remaining) / 2
+	if w.ResetAt.IsZero() {
+		return &movedReset{At: old.ObservedAt, Deadline: deadline, Source: w.Source, Mid: mid, HighRemaining: old.Remaining}
+	}
+	if !w.hasReportedReset() {
+		return nil
+	}
 	// The new period must actually have started since the high. A correction
 	// to the old date alone does not establish a restart.
 	period := time.Duration(w.DurationSeconds) * time.Second
@@ -470,26 +511,27 @@ func (c *Cred) checkMovedReset(old, w Window) *movedReset {
 		period = time.Duration(KindPeriod(w.Kind)) * time.Millisecond
 	}
 	start := w.ResetAt.Add(-period)
-	if !w.ObservedAt.Before(deadline) || start.Before(old.ObservedAt.Add(-jitter)) || start.After(w.ObservedAt.Add(jitter)) {
+	earliest := old.ObservedAt.Add(-jitter - resetRounding(w.ResetAt))
+	if start.Before(earliest) || start.After(w.ObservedAt.Add(jitter)) {
 		return nil
 	}
-	return &movedReset{At: w.ObservedAt, Deadline: deadline, Reset: w.ResetAt, Source: w.Source, Mid: (w.Remaining + old.Remaining) / 2}
+	return &movedReset{At: w.ObservedAt, Deadline: deadline, Reset: w.ResetAt, Source: w.Source, Mid: mid}
 }
 
 func (c *Cred) confirmMoved(w Window, f *movedReset) {
 	c.startedOver = f.At
 	w.ObservedAt, w.Moved = f.At, f
-	c.resetInPlace = &w
+	c.resetInPlace = &confirmedRefill{w, f.Mid}
 	// An agreeing reading may itself have started a smaller, overlapping fall.
 	if k := c.tracks[w.Kind]; k.fall != nil {
 		k.fall.conflict = true
 	}
 }
 
-func confirmedReset(old Window, f *fall[Window]) *Window {
+func confirmedReset(old Window, f *fall[Window]) *confirmedRefill {
 	w := f.tag
 	highReset := fallHighReset(old, w)
-	if f.conflict || highReset.IsZero() {
+	if f.conflict || !w.hasReportedReset() || highReset.IsZero() {
 		return nil
 	}
 	earliest := min(old.ResetAt.UnixMilli(), highReset.UnixMilli(), w.ResetAt.UnixMilli())
@@ -508,7 +550,7 @@ func confirmedReset(old Window, f *fall[Window]) *Window {
 		return nil
 	}
 	w.ResetAt = time.UnixMilli(earliest)
-	return &w
+	return &confirmedRefill{w, (w.Remaining + old.Remaining) / 2}
 }
 
 // apply takes a reading's verdict into the window in force.
@@ -543,6 +585,11 @@ func (c *Cred) apply(w Window, v verdict) {
 			}
 		}
 	default:
+		if old := c.Windows[w.Kind]; old.Moved != nil && old.Moved.Reset.IsZero() && w.Remaining < old.Moved.Mid &&
+			(!w.hasReportedReset() || !c.tracks[w.Kind].earlierWindow(w.ResetAt.UnixMilli())) {
+			old.Moved = nil
+			c.Windows[w.Kind] = old
+		}
 		if fall := c.resetInPlace; fall != nil && fall.Kind == w.Kind {
 			if fall.Moved != nil && w.hasReportedReset() && c.tracks[w.Kind].earlierWindow(w.ResetAt.UnixMilli()) {
 				return
@@ -550,6 +597,9 @@ func (c *Cred) apply(w Window, v verdict) {
 			c.resetInPlace = nil
 		}
 		return
+	}
+	if f := c.Windows[w.Kind].Moved; f != nil && f.Reset.IsZero() && w.Moved == nil {
+		w.Moved = f
 	}
 	c.Windows[w.Kind] = w
 	delete(c.ruledOut, w.Kind)
@@ -560,7 +610,12 @@ func (c *Cred) settle(kind string, now time.Time) {
 	if k := c.tracks[kind]; k != nil {
 		k.settle(now.UnixMilli())
 		w := c.Windows[kind]
-		if f := w.Moved; f != nil && now.Sub(f.At) > lateReading*time.Millisecond {
+		if f := w.Moved; f != nil && f.Reset.IsZero() {
+			if !now.Before(f.Deadline) {
+				w.Moved = nil
+				c.Windows[kind] = w
+			}
+		} else if f != nil && now.Sub(f.At) > lateReading*time.Millisecond {
 			w.Moved = nil
 			c.Windows[kind] = w
 			if !f.Settled && !w.Stale && now.Before(f.Deadline) {

@@ -1879,3 +1879,116 @@ func TestALatePlanChangeKeepsNewerReadings(t *testing.T) {
 		t.Error(a.Plan)
 	}
 }
+
+func TestCooldownAfterUndatedRefill(t *testing.T) {
+	for _, kind := range []string{KindFiveHour, KindWeekly, "7d_fable"} {
+		period := 7 * 24 * time.Hour
+		if kind == KindFiveHour {
+			period = 5 * time.Hour
+		}
+		for _, tc := range []struct {
+			name string
+			want int
+		}{
+			{"once", 1}, {"for hours", 1}, {"never dated", 0}, {"spent again", 0},
+			{"at deadline", 0}, {"past deadline", 0}, {"old date", 0}, {"restart", 1},
+			{"plan changed", 0}, {"account changed", 0}, {"invalidated", 0},
+			{"other method", 0}, {"settles without confirmation", 1}, {"five points", 0},
+			{"dated before settlement", 1}, {"restart before settlement", 1},
+			{"spent before settlement", 0}, {"spent just after settlement", 0},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				s, c := newTestState()
+				s.SetIdentity("a", "claude:first")
+				s.SetPlan("a", "claude", "Pro")
+				deadline := c.t.Add(4 * time.Hour)
+				poll := func(left float64, reset time.Time) {
+					t.Helper()
+					if !s.ReadUsage("a", "claude", claudeUsage(Window{Kind: kind, Remaining: left, ResetAt: reset}), c.t) {
+						t.Fatal("poll rejected")
+					}
+				}
+				check := func(want int) {
+					t.Helper()
+					if got := s.TakeCooldownClears(); len(got) != want {
+						t.Fatalf("clears %v, want %d at %v", got, want, c.t)
+					}
+				}
+				poll(0, deadline)
+				c.add(10 * time.Minute)
+				left := 1.0
+				if tc.name == "five points" {
+					left = 0.05
+				}
+				poll(left, time.Time{})
+				switch tc.name {
+				case "restart before settlement":
+					s = reloadReadings(t, s, c)
+				case "spent before settlement":
+					c.add(30 * time.Second)
+					poll(0, time.Time{})
+				case "spent just after settlement":
+					c.add(time.Minute)
+					poll(1, time.Time{})
+					c.add(time.Minute)
+					poll(0, time.Time{})
+				case "dated before settlement":
+				default:
+					c.add(6 * time.Minute)
+				}
+				check(0)
+				switch tc.name {
+				case "for hours":
+					for range 12 {
+						c.add(10 * time.Minute)
+						poll(1, time.Time{})
+						check(0)
+					}
+					left = 0.96
+				case "never dated":
+					c.t = deadline
+					check(0)
+					return
+				case "restart":
+					s = reloadReadings(t, s, c)
+				case "spent again":
+					poll(0, time.Time{})
+				case "plan changed":
+					s.SetPlan("a", "claude", "Max")
+				case "account changed":
+					s.SetIdentity("a", "claude:second")
+				case "invalidated":
+					s.ReadUsage("a", "claude", []byte("{}"), c.t)
+				case "at deadline":
+					c.t = deadline.Add(-time.Minute)
+				case "past deadline":
+					c.t = deadline
+				}
+				c.add(time.Minute)
+				reset := c.t.Add(period)
+				if tc.name == "old date" {
+					reset = deadline
+				}
+				read := func() {
+					if tc.name == "other method" {
+						s.MergeWindows("a", "claude", []Window{{Kind: kind, Remaining: left, ResetAt: reset,
+							Source: "header", ObservedAt: c.t}})
+					} else {
+						poll(left, reset)
+					}
+				}
+				read()
+				check(0)
+				if tc.name == "settles without confirmation" {
+					c.add(6 * time.Minute)
+				} else {
+					c.add(time.Minute)
+					read()
+				}
+				check(tc.want)
+				c.add(6 * time.Minute)
+				check(0)
+			})
+		}
+	}
+}

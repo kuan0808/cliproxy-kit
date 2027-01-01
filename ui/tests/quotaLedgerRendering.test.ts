@@ -567,6 +567,30 @@ describe('QuotaLedger rendering', () => {
     expect(account()).toContain('Unavailable this week');
   });
 
+  test('an expiring Astra balance names its 30-day blocker and reset', () => {
+    const reset = new Date(NOW_MS + 10 * 86_400_000).toISOString();
+    const live = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        codex: {
+          credentials: [
+            {
+              id: 'codex-month',
+              windows: [
+                { kind: '30d', remaining: 0, reset_at: reset },
+                { kind: '30d@astra', remaining: 0.6, reset_at: reset },
+              ],
+            },
+          ],
+        },
+      },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
+    expect(markup).toContain('30-day Astra </span>60% left');
+    expect(markup).toContain('30-day quota used up · Resets');
+    expect(markup).not.toContain('Unavailable this week');
+  });
+
   test('only the final fresh account limit marks when the account returns', () => {
     const live = structuredClone(snapshot);
     const account = live.providers.claude.credentials[0];
@@ -1057,6 +1081,38 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(weeklyWith({ stale: true, observed_at: '2026-10-03T00:00:00Z' })).toContain(
       'Updated 1\u00a0day\u00a0ago'
     );
+  });
+
+  test.each([
+    ['claude', '7d_fable'],
+    ['codex', '7d@astra'],
+  ])('a spent %s model week shows the pending reset countdown', (provider, kind) => {
+    const live = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        [provider]: {
+          credentials: [
+            {
+              id: 'model-week',
+              windows: [
+                { kind: '7d', remaining: 0.5 },
+                {
+                  kind,
+                  remaining: 0,
+                  reset_at: new Date(NOW_MS + 86_400_000).toISOString(),
+                  scope: 'model',
+                  coverage: 'confirming',
+                  confirming,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    })!;
+    const markup = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
+    expect(markup).toContain('>Reset estimated · ≤ 4\u00a0min<');
+    expect(markup).toContain('Reported use fell to 0%.');
   });
 
   test('a fresh week awaiting confirmation keeps its figure without a stale marker', () => {
