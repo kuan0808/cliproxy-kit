@@ -839,6 +839,42 @@ describe('the choice of accounts', () => {
     expect(html).toContain('>Weekly </span>63% left');
   });
 
+  test('a model total above zero says when the first account returns, not that it is used up', () => {
+    const at = (hours: number) => new Date(NOW_MS + hours * 3_600_000).toISOString();
+    const total = (fable: number) => {
+      const windows = (week: number, model: number, modelIn: number) => [
+        { kind: '7d', remaining: week, reset_at: at(96) },
+        { kind: '7d_fable', remaining: model, reset_at: at(modelIn) },
+      ];
+      const snapshot = normalizeQuotaPilotSnapshot({
+        ...rawSnapshot,
+        providers: {
+          claude: {
+            credentials: [
+              { id: 'claude-a', label: 'a•••', windows: windows(0.4, 0, 2) },
+              { id: 'claude-b', label: 'b•••', windows: windows(0, fable, 120) },
+            ],
+          },
+        },
+      })!;
+      return poolRow(page(snapshot)).split('/ 200%')[2];
+    };
+    expect(total(0.5)).toContain('Resets today 02:00');
+    expect(total(0.5)).not.toContain('sed up');
+    expect(total(0)).toContain('Used up · Resets today 02:00');
+  });
+
+  test('a search that shows only an unused account does not call the provider unused', () => {
+    const some = chosen(on, { use: 'off' }, [1, 2]);
+    some.providers.claude.health = 'exhausted';
+    const searched = page(some, { search: 'bob@' });
+    expect(searched).toContain('b•••');
+    expect(searched).not.toContain('No accounts in use');
+    expect(searched).toContain('data-tone="exhausted">Used up<');
+    const unused = chosen({ use: 'off' }, { use: 'off' }, [0, 2]);
+    expect(page(unused)).toContain('No accounts in use');
+  });
+
   test('nobody in use gives no pool or estimate', () => {
     const html = page(chosen({ use: 'off' }, { use: 'off' }, [0, 2]));
     expect(html).toContain('No accounts in use');

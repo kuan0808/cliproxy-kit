@@ -889,6 +889,11 @@ export interface QuotaPilotTimelinePace {
   /** Per hour, in parts of one account's window. */
   burn: number;
   /**
+   * On a model's view, what each account used per hour of the limit the model draws on there.
+   * `burn` measures the lesser of that limit and the shared week. An older plugin names none.
+   */
+  modelUsePerHour?: Map<string, number>;
+  /**
    * First interruption, which a 5-hour limit can cause while weekly quota remains.
    * A projection that starts after now leaves all four interruption and recovery times null.
    */

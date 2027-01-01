@@ -1045,7 +1045,10 @@ An account has `id`, `label`, `plan`, `counted` (false without a reading of the 
 (`{t, mark, before, after}`). A pace
 has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at`, `points`
 (`[t, left, then each forecast account's left]`) and, without a forecast, `unknown` and
-`unknown_accounts` (ids). Times are unix milliseconds, instants the page shows in the reader's
+`unknown_accounts` (ids). On a model view, whose `burn` and points follow the lesser of the week
+and the model's own limit, a pace also has `model_use_per_hour`: by account id, the use per hour of
+the model's own limit, or of the shared week on an account without that limit. An account with no
+reading of it is left out. Times are unix milliseconds, instants the page shows in the reader's
 time zone.
 
 ### Serving accounts
@@ -2352,6 +2355,8 @@ work at the full measured pace, even if they were idle. Accounts removed before 
 period affect history alone.
 Codex and a Claude week whose membership changed during the pace period use each account's
 last active pace in turn. Claude model weeks require measured model use in the selected period.
+The model's pace comes from `model_use_per_hour` alone, never from the week's use. An account the
+plugin names no use for, and every account with an older plugin, gets no model projection.
 When membership changes, the model pace omits the use of accounts removed or switched off.
 The timeline identifies the accounts eligible to serve a model. When an eligible account
 reports that it has no separate model limit, its shared week supplies its balance. Details

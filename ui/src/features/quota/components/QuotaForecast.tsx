@@ -95,6 +95,7 @@ import {
   formatTime,
   formatShare,
   kindLabel,
+  poolStopText,
   windowStopText,
   modelOf,
   planLabel,
@@ -509,7 +510,9 @@ function ProviderForecast({
           </button>
           {stopped ? (
             <p className={styles.pace}>
-              {stop ? windowStopText(t, stop, view.kind, now, locale) : t('quota_ledger.health_exhausted')}
+              {stop
+                ? poolStopText(t, stop, pool.left, view.kind, now, locale)
+                : t('quota_ledger.health_exhausted')}
             </p>
           ) : run && (view.forecast.length > 0 || run.unknown) && (
             <p className={styles.pace}>

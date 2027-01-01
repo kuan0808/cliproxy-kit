@@ -1191,6 +1191,11 @@ const normalizePace = (value: unknown): QuotaPilotTimelinePace | null => {
   return {
     pace: pace as QuotaPilotPace,
     burn: Math.max(0, asNumber(value.burn)),
+    ...(isRecord(value.model_use_per_hour) && {
+      modelUsePerHour: new Map(
+        Object.entries(value.model_use_per_hour).map(([id, use]) => [id, Math.max(0, asNumber(use))])
+      ),
+    }),
     emptyAtMs: at(value.empty_at),
     backAtMs: at(value.back_at),
     weekEmptyAtMs: at(value.week_empty_at),

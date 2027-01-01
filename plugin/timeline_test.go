@@ -633,6 +633,88 @@ func TestAModelsViewCountsOnlyAccountsThatServeIt(t *testing.T) {
 	}
 }
 
+// modelUse reads from the response what each account used of a view's model per hour over the last day,
+// and that pace's burn.
+func modelUse(t *testing.T, kind string) (map[string]float64, float64) {
+	t.Helper()
+	body, err := json.Marshal(buildTimeline(time.Now().UnixMilli(), ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Providers []struct {
+			Views []struct {
+				Kind  string
+				Paces []struct {
+					Pace string
+					Burn float64
+					Use  map[string]float64 `json:"model_use_per_hour"`
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range doc.Providers[0].Views {
+		for _, p := range v.Paces {
+			if v.Kind == kind && p.Pace == "24h" {
+				return p.Use, p.Burn
+			}
+		}
+	}
+	t.Fatalf("no %s view at 24h in %+v", kind, doc)
+	return nil, 0
+}
+
+// One account's week fell from 60% to 50% within a day and its Fable week from 80% to 60%. The week is
+// the lesser figure, so the burn of Fable's view is the week's 10 points; Fable's own 20 are named
+// beside it, and the week's view names none.
+func TestAModelsPaceCarriesItsOwnUseWhileTheWeekIsLesser(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	read := func(h, week, fable float64) core.LogEntry {
+		e := weekRead(a, "claude", now, h, week)
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fable, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{read(-23, 0.4, 0.2), read(-1, 0.5, 0.4)})
+	use, burn := modelUse(t, "7d_fable")
+	if len(use) != 1 || math.Abs(use[a]-0.2/24) > 1e-9 || math.Abs(burn-0.1/24) > 5e-5 {
+		t.Fatalf("Fable's own use %v beside a burn of %v", use, burn)
+	}
+	if use, _ := modelUse(t, "7d"); use != nil {
+		t.Fatalf("the week's view names a model's use: %v", use)
+	}
+}
+
+// Claude says b has no Fable week, so Fable draws on b's shared week there: b's use of Fable's view is
+// its week's 10 points, beside a's own 20.
+func TestAnAccountWithoutTheModelsLimitCarriesItsSharedUse(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	state.Import(core.Persisted{SchemaVersion: core.SchemaVersion, Accounts: map[string]core.SavedAccount{
+		b: {Provider: "claude", Absent: []string{"7d_fable"}, Windows: map[string]core.Window{
+			core.KindWeekly: {Remaining: 0.7, ResetAt: now.Add(120 * time.Hour), ObservedAt: now, Source: "poll"},
+		}},
+	}})
+	fable := func(e core.LogEntry, used float64) core.LogEntry {
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: used, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{
+		fable(weekRead(a, "claude", now, -23, 0.4), 0.2), weekRead(b, "claude", now, -22, 0.2),
+		weekRead(b, "claude", now, -2, 0.3), fable(weekRead(a, "claude", now, -1, 0.5), 0.4),
+	})
+	use, _ := modelUse(t, "7d_fable")
+	if len(use) != 2 || math.Abs(use[a]-0.2/24) > 1e-9 || math.Abs(use[b]-0.1/24) > 1e-9 {
+		t.Fatalf("use of Fable's limits %v", use)
+	}
+}
+
 // Claude names a week of its own, Ember, that no model the registry lists is known to draw on: which
 // accounts serve it is not known, so its view keeps the accounts read on it.
 func TestAWeekNoModelIsKnownToDrawOnKeepsItsAccounts(t *testing.T) {

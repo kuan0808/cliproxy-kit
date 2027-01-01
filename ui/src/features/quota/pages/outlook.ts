@@ -272,17 +272,12 @@ export function projectedTimeline(
           i > 0 && at > since && at <= now
             ? sum + Math.max(0, all[i - 1][1] - value)
             : sum, 0) / hours;
-      const idle = !model && samePool && measured?.burn === 0 && !reason;
-      let combined =
-        provider === 'claude' && (samePool || model) && measured && (measured.burn > 0 || idle)
-          ? measured.burn
-          : null;
-      if (combined && !samePool) {
-        combined = included.reduce((sum, { id }) => {
-          const limit = lastChange(id);
-          const readings = members.get(id)?.points.filter(([at]) => at >= limit) ?? [];
-          return sum + observedRate(readings);
-        }, 0);
+      const modelUse = measured?.modelUsePerHour;
+      let combined: number | null = null;
+      if (provider === 'claude' && model) {
+        combined = included.reduce((sum, { id }) => sum + (modelUse?.get(id) ?? 0), 0) || null;
+      } else if (provider === 'claude' && samePool && measured && (measured.burn > 0 || !reason)) {
+        combined = measured.burn;
       }
       const sims: Sim[] = [];
       const scopes = new Set<string>();
@@ -353,9 +348,11 @@ export function projectedTimeline(
           return 'limit_changed';
         }
         if (!sharedWeek) return 'no_week';
-        if (model && provider === 'claude' && combined === null) return 'no_reading';
+        const use = modelUse?.get(id);
+        if (model && ((!scheduled && use === undefined) || (provider === 'claude' && combined === null)))
+          return 'no_reading';
         const readings = (account?.points ?? []).filter(([at]) => at >= lastLimit);
-        const rate = combined ?? paceOf(readings, now, hours);
+        const rate = combined ?? (model ? use ?? null : paceOf(readings, now, hours));
         if (rate === null || (model && rate === 0)) return 'no_pace';
         let points = account?.points ?? [];
         if (account && !scheduled && (observedAtMs > recorded || rolled)) {
@@ -379,14 +376,17 @@ export function projectedTimeline(
         if (scheduled && from >= now + WEEK) return 'paused';
         if (scheduled) returns.set(id, { at: from, label: cred.label });
         scopes.add(scope);
-        if (readings.length) rates.set(id, combined === null ? rate : observedRate(readings));
+        const observed = observedRate(readings);
+        if (readings.length) rates.set(id, combined === null ? rate : use ?? observed);
+        const perWeek = fivePerWeek(five, points.filter(([at]) => at >= lastLimit));
+        const weekPerOwn = ownLeft > weekLeft && use && observed ? observed / use : 1;
         sims.push({
           id,
           pace: rate,
           week: sharedWeek,
           starts: scheduled ? from : now,
           until,
-          ratio: fivePerWeek(five, points.filter(([at]) => at >= lastLimit)),
+          ratio: perWeek && perWeek * weekPerOwn,
           left: ownLeft,
           resetAt: reset ?? Infinity,
           five: five?.remaining ?? 1,

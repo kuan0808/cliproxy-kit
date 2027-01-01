@@ -64,6 +64,7 @@ import {
   formatTime,
   kindLabel,
   ledgerReset,
+  poolStopText,
   windowStopText,
   modelName,
   asTitle,
@@ -463,6 +464,7 @@ function ProviderCard({
   const accounts = accountRows(group.rows);
   const part = usedOfShown(group);
   const none = !accounts.some(inUse);
+  const unused = none && accounts.length === group.accounts;
   const totals = !pick && accounts.length > 1 && !none && groupKinds.size > 0;
   const excluded = new Set(Object.values(group.pools).flatMap((pool) => pool?.excluded ?? []));
   const noteId = useId();
@@ -477,8 +479,8 @@ function ProviderCard({
     >
       <header className={styles.cardHead}>
         <ProviderName provider={group.provider} resolvedTheme={resolvedTheme} />
-        {none && <span className={styles.plan}>{t('quota_ledger.none_on')}</span>}
-        {!none && group.health === 'exhausted' && (
+        {unused && <span className={styles.plan}>{t('quota_ledger.none_on')}</span>}
+        {!unused && group.health === 'exhausted' && (
           <span className={styles.pill} data-tone="exhausted">
             {t('quota_ledger.health_exhausted')}
           </span>
@@ -668,7 +670,7 @@ function PoolCell({
           kind={kind}
           contributors={pool.contributors}
           now={now}
-          stop={pool.stop}
+          stop={pool.stop && poolStopText(t, pool.stop, pool.left, kind, now, locale)}
           lasting={lasting}
           locale={locale}
           onOpenForecast={onOpenForecast}
@@ -693,7 +695,8 @@ function RunsOut({
   kind: string;
   contributors: string[];
   now: number;
-  stop?: WindowStop;
+  /** What a block of every account says. */
+  stop?: string;
   lasting?: Lasting;
   locale?: string;
   onOpenForecast?: (kind: string, provider?: string) => void;
@@ -704,11 +707,11 @@ function RunsOut({
   const at = lasting && !lasting.unknown ? lasting.weekEmptyAtMs ?? lasting.untilMs : null;
   if (!stop && (!at || at <= now)) return null;
   const when = at ? `${formatDay(at, locale)} ${formatTime(at, locale)}` : '';
-  const text = stop
-    ? windowStopText(t, stop, kind, now, locale)
-    : lasting?.temporary && !lasting.weekEmptyAtMs
+  const text =
+    stop ??
+    (lasting?.temporary && !lasting.weekEmptyAtMs
       ? t('quota_forecast.access_ends', { when })
-      : t(lasting?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', { when });
+      : t(lasting?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', { when }));
   if (!lasting || !onOpenForecast) return <span className={styles.stop}>{text}</span>;
   return (
     <button

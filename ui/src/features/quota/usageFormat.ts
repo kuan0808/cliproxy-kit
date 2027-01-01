@@ -109,7 +109,7 @@ export const ledgerReset = (t: TFunction, atMs: number | null, now: number, loca
   return { text, inline: text, title };
 };
 
-export function resetText(t: TFunction, atMs: number, now: number, locale?: string) {
+export function resetText(t: TFunction, atMs: number | null, now: number, locale?: string) {
   const when = ledgerReset(t, atMs, now, locale)?.inline;
   return when ? t('quota_usage.resets_at', { when }) : t('quota_ledger.reset_unknown');
 }
@@ -127,6 +127,18 @@ export function windowStopText(
     : t('quota_ledger.blocked_by', { window: kindLabel(t, stop.kind, locale) });
   return when ? `${why} · ${t('quota_usage.resets_at', { when })}` : why;
 }
+
+export const poolStopText = (
+  t: TFunction,
+  stop: WindowStop,
+  left: number,
+  kind: string,
+  now: number,
+  locale?: string
+) =>
+  left > 0 && stop.kind === kind
+    ? resetText(t, stop.resetAtMs, now, locale)
+    : windowStopText(t, stop, kind, now, locale);
 
 /** "08:40". */
 export function formatTime(ms: number, locale?: string): string {

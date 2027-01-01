@@ -78,6 +78,17 @@ const timelineOf = (accounts: { name: string; left: number; perHour: number }[])
     ],
   }) as unknown as QuotaPilotTimeline;
 
+type View = QuotaPilotTimeline['providers'][number]['views'][number];
+/** A view's Fable counterpart, with each account's own use of Fable per hour as the plugin sends it. */
+const fableOf = (
+  view: View,
+  use: Record<string, number> = Object.fromEntries(view.accounts.map((a) => [a.id, 0.02]))
+): View => ({
+  ...view,
+  kind: '7d_fable',
+  paces: view.paces.map((p) => ({ ...p, modelUsePerHour: new Map(Object.entries(use)) })),
+});
+
 describe('projecting measured demand across plans', () => {
   const scenario = () => {
     const snapshot = snapshotOf([cred('a', 0.48, 96), cred('b', 0.24, 100)]);
@@ -231,7 +242,7 @@ describe('projecting measured demand across plans', () => {
       a.absent.push('7d_fable');
       b.absent.push('7d_fable');
       const { views } = trial.history.providers[0];
-      views.push({ ...views[0], kind: '7d_fable' });
+      views.push(fableOf(views[0]));
       for (const view of timeline(trial).providers[0].views) {
         expect(view.forecast).toEqual([a.id, b.id]);
         expect(view.paces[0].points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
@@ -256,7 +267,7 @@ describe('projecting measured demand across plans', () => {
       a.windows.push({ ...week, kind: '7d_fable', resetAtMs: week.resetAtMs! + offset });
       b.absent.push('7d_fable');
       const { views } = trial.history.providers[0];
-      views.unshift({ ...views[0], kind: '7d_fable' });
+      views.unshift(fableOf(views[0]));
       const result = timeline(trial);
       const run = result.providers[0].views[0].paces[0];
       expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
@@ -273,9 +284,7 @@ describe('projecting measured demand across plans', () => {
     views[0].accounts.pop();
     const model = { ...a.windows[0], kind: '7d_fable', remaining: 0, resetAtMs: null as number | null };
     a.windows.push(model);
-    views.unshift({
-      ...views[0], kind: model.kind, accounts: [{ ...views[0].accounts[0], left: 0 }],
-    });
+    views.unshift({ ...fableOf(views[0]), accounts: [{ ...views[0].accounts[0], left: 0 }] });
     const at = (hours: number) => NOW_MS + hours * HOUR;
     expect(project(trial).weekBackAtMs).toBe(at(96));
     model.resetAtMs = at(112);
@@ -297,7 +306,7 @@ describe('projecting measured demand across plans', () => {
     // The plugin includes both accounts for Fable. Its current balance on a is
     // capped by the shared 48%, and b can still contribute its shared 24%.
     const { views } = trial.history.providers[0];
-    views.unshift({ ...views[0], kind: '7d_fable' });
+    views.unshift(fableOf(views[0]));
     const run = project(trial);
     expect(run.projection?.basis).toBe('combined');
     expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
@@ -335,25 +344,23 @@ describe('projecting measured demand across plans', () => {
     const { views } = trial.history.providers[0];
     const [first, other] = views[0].accounts;
     views.push({
-      ...views[0],
-      kind: '7d_fable',
+      ...fableOf(views[0]),
       accounts: [{ ...first, left: 0, points: [[NOW_MS, 0]] }, other],
       pooled: [[NOW_MS, 0.24, 2]],
       left: 0.24,
-      paces: [{ ...views[0].paces[0] }],
     });
     const html = render(trial, '7d_fable');
     expect(html).toContain('class="bigValue">24%');
     expect(html).toContain('Runs out around');
     expect(html).toContain('class="forecastLine"');
     expect(html).toContain('For b•••, Fable uses only');
-    views[1].paces[0].burn = 0;
+    views[1].paces = fableOf(views[1], { [a.id]: 0, [b.id]: 0 }).paces;
     const idle = render(trial, '7d_fable');
     expect(idle).toContain('class="bigValue">24%');
     expect(idle).toContain('Not enough history');
     expect(idle).not.toContain('class="forecastLine"');
 
-    views[1].paces[0].burn = 0.01;
+    views[1].paces = fableOf(views[1], { [a.id]: 0, [b.id]: 0.01 }).paces;
     b.windows[1].remaining = 0;
     const blocked = render(trial, '7d_fable');
     expect(blocked).toContain('class="bigValue">24%');
@@ -374,8 +381,7 @@ describe('projecting measured demand across plans', () => {
     const trial = scenario();
     const rows = trial.snapshot.providers.claude.credentials;
     const { views } = trial.history.providers[0];
-    const model = structuredClone(views[0]);
-    model.kind = '7d_fable';
+    const model = fableOf(structuredClone(views[0]), { 'claude-a.json': 0, 'claude-b.json': 0 });
     model.left = 0;
     model.pooled = [[NOW_MS, 0, 2]];
     model.paces[0].burn = 0;
@@ -406,6 +412,22 @@ describe('projecting measured demand across plans', () => {
     for (const row of rows) Object.assign(row, { readFailure: 'refused', readStatus: 401 });
     expect(card()).toContain('Signed out · a•••, b•••');
     expect(card()).not.toContain('class="bigValue"');
+  });
+
+  test('a Fable total above zero says when the first account returns, not that it is used up', () => {
+    const { rows, model, headline } = idleFable();
+    const [a, b] = rows;
+    // a has used up Fable; b's week is used up and comes back before its 50% of Fable resets.
+    b.windows[0].remaining = 0;
+    Object.assign(b.windows[2], { remaining: 0.5, resetAtMs: NOW_MS + 120 * HOUR });
+    a.windows[2].resetAtMs = NOW_MS + 2 * HOUR;
+    model.paces[0].unknown = 'flat';
+    const above = headline();
+    expect(above).toContain('class="bigValue">50%');
+    expect(above).toContain(`Resets today ${formatTime(NOW_MS + 2 * HOUR, 'en')}`);
+    expect(above).not.toContain('sed up');
+    b.windows[2].remaining = 0;
+    expect(headline()).toContain('Used up · Resets');
   });
 
   test.each(['login', 'paused'])('idle Fable ignores the earlier reset during %s', (why) => {
@@ -467,7 +489,7 @@ describe('projecting measured demand across plans', () => {
     week.left = 0.48;
     a.absent.push('7d_fable');
     b.windows.push({ ...b.windows[0], kind: '7d_fable', remaining: 0.12 });
-    views.push({ ...week, kind: '7d_fable' });
+    views.push(fableOf(week, { [a.id]: 0.04 }));
     return trial;
   };
 
@@ -707,7 +729,7 @@ describe('projecting measured demand across plans', () => {
     const [a, b] = trial.snapshot.providers[provider].credentials;
     for (const c of [a, b]) c.absent.push('7d_fable');
     const { views } = trial.history.providers[0];
-    views.push({ ...views[0], kind: '7d_fable' });
+    views.push(fableOf(views[0]));
     Object.assign(a.windows[1], { remaining: 0, resetAtMs: NOW_MS });
     Object.assign(b.windows[1], { remaining: 0, resetAtMs: NOW_MS - 1, stale: true });
     for (const view of timeline(trial).providers[0].views) {
@@ -741,7 +763,7 @@ describe('projecting measured demand across plans', () => {
     a.absent.push('7d_fable');
     b.windows[0].resetAtMs = NOW_MS - 8 * DAY;
     b.windows.push({ ...b.windows[0], kind: '7d_fable', resetAtMs: NOW_MS - 2 * DAY });
-    views.push({ ...views[0], kind: '7d_fable' });
+    views.push(fableOf(views[0]));
     const [week, model] = timeline(trial).providers[0].views;
     expect(week.accounts[1].resetAtMs).toBe(NOW_MS + 6 * DAY);
     expect(model.accounts[1].resetAtMs).toBe(NOW_MS + 5 * DAY);
@@ -823,7 +845,7 @@ describe('projecting measured demand across plans', () => {
     const trial = scenario();
     const { views } = trial.history.providers[0];
     for (const c of trial.snapshot.providers.claude.credentials) c.absent.push('7d_fable');
-    views.push({ ...views[0], kind: '7d_fable' });
+    views.push(fableOf(views[0]));
     const short = timeline(trial);
     trial.history.range = '38d';
     trial.history.fromMs = NOW_MS - 38 * DAY;
@@ -847,7 +869,7 @@ describe('projecting measured demand across plans', () => {
     const { views } = trial.history.providers[0];
     a.absent.push('7d_fable');
     b.absent.push('7d_fable');
-    views.push({ ...views[0], kind: '7d_fable' });
+    views.push(fableOf(views[0]));
     expectOnly(trial, 'a', 0.48, provider === 'claude' ? 12 : 24);
     if (provider === 'claude') {
       const html = render(trial, '7d_fable');
@@ -874,7 +896,7 @@ describe('projecting measured demand across plans', () => {
     trial.snapshot.providers[provider] = trial.snapshot.providers.claude;
     const { views } = trial.history.providers[0];
     for (const c of trial.snapshot.providers[provider].credentials) c.absent.push('7d_fable');
-    views.push({ ...structuredClone(views[0]), kind: '7d_fable' });
+    views.push(fableOf(structuredClone(views[0])));
     const change = { atMs: NOW_MS - HOUR, mark: 'limit' as const, before: 0.9, after: 0.48 };
     views[0].accounts[1].marks.push(change);
     expectOnly(trial, 'a', 0.48, provider === 'claude' ? 12 : 24);
@@ -891,7 +913,7 @@ describe('projecting measured demand across plans', () => {
     const [a, b] = trial.snapshot.providers.claude.credentials;
     for (const c of [a, b]) c.absent.push('7d_fable');
     const { views } = trial.history.providers[0];
-    views.push({ ...views[0], kind: '7d_fable' });
+    views.push(fableOf(views[0]));
     if (pause === 'cooling') {
       a.reason = 'cooling down on some model';
       a.heldUntilMs = NOW_MS + HOUR;
@@ -956,7 +978,7 @@ describe('projecting measured demand across plans', () => {
     week.pooled = [[NOW_MS - DAY, 0.96 + before, 2], [NOW_MS, 1.38, 2]];
     week.left = 1.38;
     week.paces[0].burn = burn;
-    views.push({ ...week, kind: '7d_fable' });
+    views.push(fableOf(week, { [a.id]: burn - (before - 0.9) / 24, [b.id]: (before - 0.9) / 24 }));
     expectOnly(trial, 'b', 0.9, hours);
     for (const view of timeline(trial).providers[0].views) {
       const run = view.paces[0];
@@ -971,9 +993,8 @@ describe('projecting measured demand across plans', () => {
     Object.assign(a, { readFailure: 'refused', readStatus: 401 });
     for (const c of [a, b]) c.absent.push('7d_fable');
     const { views } = trial.history.providers[0];
-    const model = structuredClone(views[0]);
-    model.kind = '7d_fable';
-    model.accounts.push({ ...model.accounts[0], id: 'former', removed: true });
+    const former = { ...views[0].accounts[0], id: 'former', removed: true };
+    const model = fableOf({ ...views[0], accounts: [...views[0].accounts, former] });
     model.paces[0].burn = 0.06;
     views.push(model);
     const result = timeline(trial).providers[0].views[1];
@@ -1058,7 +1079,7 @@ describe('projecting measured demand across plans', () => {
     const week = views[0];
     const [a, b] = trial.snapshot.providers.claude.credentials;
     for (const account of [a, b]) account.absent.push('7d_fable');
-    views.unshift({ ...week, kind: '7d_fable', accounts: [...week.accounts] });
+    views.unshift({ ...fableOf(week), accounts: [...week.accounts] });
     week.accounts[1].points = [[NOW_MS, 0.24]];
     week.accounts.push({ ...week.accounts[0], id: 'former', removed: true });
     expectOnly(trial, 'a', 0.48, 24, 12);
@@ -1072,7 +1093,7 @@ describe('projecting measured demand across plans', () => {
       a.absent.push('7d_fable');
       b.use = 'off';
       views[0].accounts[1].removed = removed;
-      views.unshift({ ...views[0], kind: '7d_fable' });
+      views.unshift(fableOf(views[0]));
       const [model] = timeline(trial).providers[0].views;
       expect(last(model.accounts[0].points)).toEqual([NOW_MS, 0.48]);
       expect(model.pooled).toEqual([[NOW_MS, 0.48, 1]]);
@@ -1117,7 +1138,12 @@ describe('a model shares the Claude week', () => {
       kind: '7d_fable',
       accounts: [{ ...week.accounts[0], left, points }],
       pooled: [[NOW_MS, left, 1]],
-      paces: [{ ...week.paces[0], burn, unknown: burn ? null : 'flat' }],
+      paces: [{
+        ...week.paces[0],
+        burn,
+        modelUsePerHour: new Map([[account.id, burn]]),
+        unknown: burn ? null : 'flat',
+      }],
     });
     setSystemTime(NOW_MS);
     try {
@@ -1173,5 +1199,88 @@ describe('a model shares the Claude week', () => {
     expect(model.forecast).toHaveLength(0);
     expect(model.pooled).toEqual([[NOW_MS, 0.24, 1]]);
     expect(ledger['7d_fable']).toMatchObject({ unknown: true, weekEmptyAtMs: null });
+  });
+
+  /**
+   * What the plugin sends for one account with 50% of its week and 60% of Fable left, both until
+   * six days from now: the line and `burn` of Fable's view are those of the lesser figure, the week.
+   */
+  const weekIsLesser = (fableUse: number | null, five = 1, fiveIn = 5) => {
+    const account = cred('a', 0.5, 144, five, fiveIn);
+    account.windows.push({ ...account.windows[0], kind: '7d_fable', remaining: 0.6 });
+    const pace = { pace: '24h', burn: 0.1 / 24, points: [] };
+    const view = {
+      since: NOW_MS - DAY,
+      left: 0.5,
+      capacity: 1,
+      pooled: [[NOW_MS - DAY, 0.6, 1], [NOW_MS, 0.5, 1]],
+      forecast: [account.id],
+      accounts: [{
+        id: account.id,
+        label: account.label,
+        plan: account.plan,
+        counted: true,
+        left: 0.5,
+        observed_at: NOW_MS - 60_000,
+        reset_at: NOW_MS + 144 * HOUR,
+        points: Array.from({ length: 145 }, (_, i) => [
+          NOW_MS - (144 - i) * (HOUR / 6),
+          0.5 + (0.1 * (144 - i)) / 144,
+        ]),
+      }],
+    };
+    const own = fableUse === null ? {} : { model_use_per_hour: { [account.id]: fableUse } };
+    const history = normalizeQuotaPilotTimeline({
+      range: '7d',
+      from: NOW_MS - 7 * DAY,
+      to: NOW_MS,
+      until: NOW_MS + 7 * DAY,
+      providers: [{
+        provider: 'claude',
+        views: [
+          { ...view, kind: '7d', paces: [pace] },
+          { ...view, kind: '7d_fable', paces: [{ ...pace, ...own }] },
+        ],
+      }],
+    })!;
+    setSystemTime(NOW_MS);
+    try {
+      const result = projectedTimeline(snapshotOf([account]), history, '24h')!;
+      const [week, model] = result.providers[0].views;
+      return { id: account.id, week: week.paces[0], model, run: model.paces[0], ledger: lastingOf(result).claude };
+    } finally {
+      setSystemTime();
+    }
+  };
+  const hoursAhead = (at: number | null) => ((at ?? 0) - NOW_MS) / HOUR;
+
+  test('Fable spends its own balance at its own pace while the week is the lesser figure', () => {
+    // Fable fell from 80% to 60% in the day: its 60 points last 72 hours, the week's 50 last 120.
+    const { id, week, run, ledger } = weekIsLesser(0.2 / 24);
+    expect(hoursAhead(week.weekEmptyAtMs)).toBeCloseTo(120, 0);
+    expect(Math.abs(hoursAhead(run.weekEmptyAtMs) - 72)).toBeLessThanOrEqual(1 / 3);
+    expect(ledger['7d_fable'].weekEmptyAtMs).toBe(run.weekEmptyAtMs);
+    expect(run.projection?.rates.get(id)).toBeCloseTo(0.2 / 24, 8);
+    expect(week.projection?.rates.get(id)).toBeCloseTo(0.1 / 24, 8);
+  });
+
+  test("Fable's own pace does not spend the five-hour quota faster than the account does", () => {
+    // 45% of the five hours in three: 75% in a whole window, so no window runs out.
+    const { week, run } = weekIsLesser(0.2 / 24, 0.55, 2);
+    expect(week.projection?.pauses).toEqual([]);
+    expect(run.projection?.pauses).toEqual([]);
+    expect(Math.abs(hoursAhead(run.weekEmptyAtMs) - 72)).toBeLessThanOrEqual(1 / 3);
+  });
+
+  test.each([
+    ['Fable was not used', 0],
+    ['the plugin does not name its use', null],
+  ])("the week's use gives Fable no date when %s", (_, use) => {
+    const { week, model, run, ledger } = weekIsLesser(use);
+    expect(week.weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+    expect(run).toMatchObject({ unknown: 'no_reading', points: [], weekEmptyAtMs: null });
+    expect(model.forecast).toEqual([]);
+    expect(ledger['7d'].weekEmptyAtMs).toBe(week.weekEmptyAtMs);
+    expect(ledger['7d_fable']).toBeUndefined();
   });
 });

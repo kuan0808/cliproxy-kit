@@ -104,6 +104,9 @@ type timelineMark struct {
 type timelinePace struct {
 	Pace string  `json:"pace"`
 	Burn float64 `json:"burn"` // per hour
+	// ModelUse is, on a model's view, what each account used per hour of the limit the model draws on
+	// there: its own week, or the shared one on an account without it. An account not read has none.
+	ModelUse map[string]float64 `json:"model_use_per_hour,omitempty"`
 	core.Outage
 	Points [][]float64 `json:"points"` // [t, left, then each forecast account's left]
 	// Unknown is why the pace forecasts nothing (unknown*), "" when it forecasts; UnknownAccounts
@@ -424,10 +427,19 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	}
 	for _, pace := range timelinePaces {
 		h := pace.hours * 3600 * 1000
-		p := timelinePace{Pace: pace.name, Points: [][]float64{}}
+		p := timelinePace{Pace: pace.name, Points: [][]float64{}, ModelUse: map[string]float64{}}
 		rate := map[string]float64{}
 		for _, m := range members {
 			p.Burn += core.Burn(shown[m.id], now, h)
+			if model {
+				limit := kind
+				if m.absent[kind] {
+					limit = core.KindWeekly
+				}
+				if own := m.of(limit); len(own.Points) > 0 {
+					p.ModelUse[m.id] = fine(core.Burn(own, now, h)) / float64(pace.hours)
+				}
+			}
 			for _, k := range drawn {
 				if !m.absent[k] {
 					rate[k] += core.Burn(m.of(k), now, h) / float64(h)
