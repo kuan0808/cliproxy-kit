@@ -90,7 +90,13 @@
   overflow-y: auto;
   border-radius: 14px;
   border: 1px solid var(--border-color);
-  background: var(--bg-primary);
+  // A shade over the lower edge while rows wait below it. The cover moves with the rows, and hides
+  // the shade at the end of the list.
+  background:
+    linear-gradient(to top, var(--bg-primary) 10px, transparent) bottom / 100% 28px no-repeat local,
+    linear-gradient(to top, color-mix(in srgb, var(--text-primary) 18%, transparent), transparent)
+      bottom / 100% 18px no-repeat,
+    var(--bg-primary);
   box-shadow: 0 6px 20px rgb(0 0 0 / 12%);
   padding: 8px;
 
