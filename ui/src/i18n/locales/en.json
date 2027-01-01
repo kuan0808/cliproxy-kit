@@ -344,7 +344,7 @@
     "available": "Available",
     "left_label": "Left",
     "expires_blocked": "Unavailable this week",
-    "method_note": "Each independent limit counts as 100% regardless of plan. A balance that expires before the account can serve again is excluded.",
+    "method_note": "Each independent limit counts as 100% regardless of plan. A model balance that expires before the account can serve again is excluded.",
     "time_today": "Today {{time}}",
     "time_today_inline": "today {{time}}",
     "manage": "Manage {{account}}",

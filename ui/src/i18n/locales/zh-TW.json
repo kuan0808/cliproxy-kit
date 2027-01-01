@@ -329,7 +329,7 @@
     "available": "可用",
     "left_label": "剩",
     "expires_blocked": "這週用不到",
-    "method_note": "每份獨立額度算 100%，不分方案。共用額度只算一次，帳號恢復使用前就會重設的餘額不計入。",
+    "method_note": "每份獨立額度算 100%，不分方案。共用額度只算一次，帳號恢復使用前就會重設的模型額度不計入。",
     "time_today": "今天 {{time}}",
     "time_today_inline": "今天 {{time}}",
     "manage": "管理 {{account}}",
