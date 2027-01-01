@@ -12,7 +12,9 @@ import { pathToFileURL } from 'node:url';
 import { compileString } from 'sass';
 import { refreshMessage, refreshUsage, useUsageVersion } from '@/features/quota/usageRefresh';
 import {
+  formatCalendarDay,
   formatDate,
+  formatDay,
   formatDayTime,
   formatRate,
   formatShare,
@@ -361,6 +363,12 @@ describe('usage report', () => {
     const dots = ['<0.1%', '4.2%', '52%', '1234%', '99.4%', '4.2k', '16.4M', '35.1B'];
     for (const locale of ['en', 'zh-TW', 'zh-CN']) expect(said(locale)).toEqual(dots);
     expect(said('ru')).toEqual(dots.map((text) => text.replace('.', ',')));
+  });
+
+  test('a deadline rounded up to midnight shows the following date', () => {
+    const reset = new Date(2026, 9, 5, 23, 59, 59, 800).getTime();
+    expect(formatCalendarDay(reset, 'en')).toBe('10/5');
+    expect(`${formatDay(reset, 'en')} ${formatTime(reset, 'en')}`).toBe('10/6 00:00');
   });
 
   test('formats shares, rates, tokens and model names', () => {

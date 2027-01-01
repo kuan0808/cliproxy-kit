@@ -557,6 +557,10 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
     });
   }) as unknown as typeof fetch;
   const page = await mount(<App />);
+  const lastUsage = () => {
+    const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
+    return usage[usage.length - 1]?.searchParams;
+  };
   return {
     page,
     carol,
@@ -565,10 +569,8 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
       expect(button, name).toBeDefined();
       await page.run(() => button!.click());
     },
-    lastAccount: () => {
-      const usage = calls.filter((url) => url.pathname.endsWith('/usage'));
-      return usage[usage.length - 1]?.searchParams.get('account');
-    },
+    lastAccount: () => lastUsage()?.get('account'),
+    lastRange: () => lastUsage()?.get('range'),
     pressedScopes: () =>
       [
         ...page.host.querySelectorAll(
@@ -604,16 +606,20 @@ test('Usage starts on Claude without changing All on Ledger, Forecast or reload'
   }
 });
 
-test("a Ledger meter opens Usage with that account selected", async () => {
+test("a Ledger meter opens the account's current window despite a saved period", async () => {
   const original = globalThis.fetch;
-  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
+  const { page, carol, click, lastAccount, lastRange, pressedScopes } = await mountOneCodexAccount();
   try {
+    await click((b) => b.id === 'view-usage', 'Usage');
+    await click((b) => b.textContent === '30 days', '30 days');
+    expect(lastRange()).toBe('30d');
     await click((b) => b.id === 'view-ledger', 'the Ledger tab');
     await click(
       (b) => (b.getAttribute('aria-label') ?? '').startsWith('Usage · c••• · '),
       "the Codex card's Usage link"
     );
     expect(lastAccount()).toBe(carol.id);
+    expect(lastRange()).toBe('week');
     expect(pressedScopes()).toEqual([carol.label]);
     expect(JSON.stringify(history.state)).not.toContain('carol');
     expect(localStorage.getItem('quota-pilot.uiState') ?? '').not.toContain('carol');
@@ -623,24 +629,31 @@ test("a Ledger meter opens Usage with that account selected", async () => {
   }
 });
 
-test("under All providers, a one-account provider's window card selects that account", async () => {
-  const original = globalThis.fetch;
-  const { page, carol, click, lastAccount, pressedScopes } = await mountOneCodexAccount();
-  try {
-    await click((b) => b.id === 'view-usage', 'the Usage tab');
-    await click((b) => /^All\s*\(\d+\)$/.test(b.textContent ?? ''), 'the All filter');
-    expect(pressedScopes()).toEqual([]);
-    await click(
-      (b) => b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex '),
-      'the Codex window card'
-    );
-    expect(lastAccount()).toBe(carol.id);
-    expect(pressedScopes()).toEqual([carol.label]);
-  } finally {
-    page.unmount();
-    globalThis.fetch = original;
-  }
-});
+for (const pick of ['window card', 'account chip']) {
+  test(`under All providers, the ${pick} keeps the period and selects the sole account`, async () => {
+    const original = globalThis.fetch;
+    const { page, carol, click, lastAccount, lastRange, pressedScopes } = await mountOneCodexAccount();
+    try {
+      await click((b) => b.id === 'view-usage', 'the Usage tab');
+      await click((b) => /^All\s*\(\d+\)$/.test(b.textContent ?? ''), 'the All filter');
+      await click((b) => b.textContent === '30 days', '30 days');
+      expect(pressedScopes()).toEqual([]);
+      await click(
+        (b) =>
+          pick === 'window card'
+            ? b.matches('.lensCard') && (b.textContent ?? '').startsWith('Codex ')
+            : b.matches('.scopeChip') && b.textContent === carol.label,
+        `the Codex ${pick}`
+      );
+      expect(lastAccount()).toBe(carol.id);
+      expect(lastRange()).toBe('30d');
+      expect(pressedScopes()).toEqual([carol.label]);
+    } finally {
+      page.unmount();
+      globalThis.fetch = original;
+    }
+  });
+}
 
 test("a provider total that holds a removed account's usage stays selectable", async () => {
   const original = globalThis.fetch;

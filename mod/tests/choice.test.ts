@@ -46,7 +46,7 @@ const snapOf = ({ creds = {}, choice, on = 'a', session, stop, more }: State = {
 const stop = (code: string, more: Partial<SnapStop> = {}): SnapStop => ({ code, reason: 'the plugin sentence', provider: 'claude', model: 'claude-opus-5-5', qualified: true, ...more })
 
 const OFF = { use: 'off', use_until: FRIDAY }
-const until: State = { creds: { a: { use: 'on' }, b: { use: 'on' }, c: OFF }, choice: [2, 3], session: { blocked: ['claude-c'] } }
+const until: State = { creds: { a: { use: 'on' }, b: { use: 'on' }, c: OFF }, choice: [2, 3], session: { blocked: ['claude-c'], takeover: 'claude-b' } }
 const only: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: OFF }, choice: [1, 3], session: { blocked: ['claude-b', 'claude-c'] } }
 const leaving: State = { ...until, on: 'c', session: { blocked: ['claude-c'], switch_imminent: true, switch_reason: 'not in use', next_auth_id: 'claude-a' } }
 /** a••• has used up this model alone, and c••• serves it meanwhile: the plugin still counts it as off. */
@@ -137,6 +137,14 @@ describe('each state, on both surfaces', () => {
         return found.join(' | ')
       }
       expect(await card()).toMatch(/^Weekly total \| .*140% \/ 200% left.*2 of 3 accounts in use$/) // 80% and 60% left
+      const folded = await mount(220)
+      await folded.press({ key: 'view-line' })
+      expect((await folded.find({ key: 'session' }))?.text).toContain('b••• can take over')
+      await folded.press({ key: 'view-cards' })
+      await folded.unmount()
+      live.snap = snapOf({ ...until, creds: { ...until.creds, c: { ...OFF, same_as: 'claude-b' } }, choice: [2, 2] })
+      await clock.advance(10_000)
+      expect(await card()).toMatch(/140% \/ 200% left.*b••• can take over$/)
       live.snap = snapOf(only)
       await clock.advance(10_000)
       expect(await card()).toMatch(/80% \/ 100% left.*Only a••• is used$/)
@@ -146,7 +154,7 @@ describe('each state, on both surfaces', () => {
       // A reading that is missing says why there is no total, among those in use.
       live.snap = snapOf({ ...until, creds: { ...until.creds, b: { use: 'on', windows: [] } } })
       await clock.advance(10_000)
-      expect(await card()).toMatch(/^Weekly total \| incomplete.*$/)
+      expect(await card()).toMatch(/^Weekly total \| incomplete.*2 of 3 accounts in use$/)
     })
 
     test(`${surface}: a conversation on an account that is left out says so, above and in the card`, async ($, on) => {

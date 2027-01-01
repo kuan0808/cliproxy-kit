@@ -31,7 +31,7 @@ import {
 } from '../uiState';
 import { ALL_SCOPE, hasHistory, lensCards, providerScope, usageQuery, type LensCard } from '../usageLens';
 import {
-  formatDay,
+  formatCalendarDay,
   isWindowRange,
   windowKey,
   kindLabel,
@@ -106,7 +106,7 @@ export function QuotaUsage({
   );
   const [period, setPeriod] = useVisitState<UsagePeriod>(
     'period',
-    () => (target ? 'now' : readQuotaUiState()?.usagePeriod ?? 'now')
+    () => (target ? target.usagePeriod : readQuotaUiState()?.usagePeriod) ?? 'now'
   );
   // Cross-provider sessions are available in All when the report has multiple providers.
   const [view, setView] = useVisitState<UsageView>('usageView', () =>
@@ -179,6 +179,7 @@ export function QuotaUsage({
             kind: '7d',
             provider,
             usageScope: next,
+            usagePeriod: period,
           });
         } else {
           setPicked({ scope: next, provider });
@@ -384,7 +385,8 @@ export function QuotaUsageView({
       {usage && !loading && crossing && (
         <span className={styles.muted}>
           {t('quota_usage.activity', {
-            from: formatDay(usage.fromMs, locale), to: formatDay(usage.toMs, locale),
+            from: formatCalendarDay(usage.fromMs, locale),
+            to: formatCalendarDay(usage.toMs, locale),
           })}
         </span>
       )}
@@ -424,8 +426,8 @@ export function QuotaUsageView({
                 {activityOnly && !observed && <strong>{t('quota_usage.no_history')}</strong>}
                 <span>
                   {t('quota_usage.activity', {
-                    from: formatDay(usage.fromMs, locale),
-                    to: formatDay(usage.toMs, locale),
+                    from: formatCalendarDay(usage.fromMs, locale),
+                    to: formatCalendarDay(usage.toMs, locale),
                   })}
                 </span>
                 <strong>
@@ -446,8 +448,8 @@ export function QuotaUsageView({
                     {!activityOnly && (
                       <p>
                         {t('quota_usage.activity', {
-                          from: formatDay(usage.fromMs, locale),
-                          to: formatDay(usage.toMs, locale),
+                          from: formatCalendarDay(usage.fromMs, locale),
+                          to: formatCalendarDay(usage.toMs, locale),
                         })} · {t('quota_usage.observed_attempts', { count: usage.attempts.total })} ·{' '}
                         {t('quota_usage.observed_failed', { count: usage.attempts.failed })} ·{' '}
                         {t('quota_usage.crossing_replies', {

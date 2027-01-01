@@ -260,7 +260,7 @@ export function missingText(cred: SnapCred | undefined, kind: string) {
 export type Alert = { level: 'warn' | 'info'; text: string; short?: string; detail?: string; action?: 'handoff' | 'dismiss'; key?: string; back?: string; stop?: boolean }
 
 /** Whether the session's move is certain at its next turn: its account rests, or its retry got no answer. */
-const movesNextTurn = (s: SnapSession | undefined): boolean =>
+export const movesNextTurn = (s: SnapSession | undefined): boolean =>
   Boolean(s?.switch_imminent && (s.switch_reason?.startsWith('resting') || s.switch_reason === 'got no answer'))
 
 /**

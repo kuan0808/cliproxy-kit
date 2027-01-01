@@ -79,8 +79,12 @@ export function formatQuotaDeadline(ms: number, locale?: string): string {
 }
 
 /** "10/5" or "Oct 5", for chart axes. */
-export function formatDay(ms: number, locale?: string): string {
+export function formatCalendarDay(ms: number, locale?: string): string {
   return new Intl.DateTimeFormat(locale, { month: 'numeric', day: 'numeric' }).format(ms);
+}
+
+export function formatDay(ms: number, locale?: string): string {
+  return formatCalendarDay(nearestMinute(ms), locale);
 }
 
 /** A reset has a clock today and a date later. The tooltip gives the time until it resets. */
@@ -91,7 +95,7 @@ export const ledgerReset = (t: TFunction, atMs: number | null, now: number, loca
     ? t('quota_ledger.time_today', { time: formatTime(atMs, locale) })
     : locale?.startsWith('zh')
       ? formatQuotaDeadline(atMs, locale)
-      : `${formatDay(nearestMinute(atMs), locale)} ${formatTime(atMs, locale)}`;
+      : `${formatDay(atMs, locale)} ${formatTime(atMs, locale)}`;
   return { text, title: formatRelativeInstant(atMs, now, locale) };
 };
 

@@ -97,7 +97,7 @@ elif [[ $OSTYPE != msys* ]]; then
   echo '{}' > "$settings"
 fi
 # shellcheck disable=SC2016 # a jq filter, not shell
-KEY=$key edit --arg base "$base" '.env += {
+MSYS2_ENV_CONV_EXCL=KEY KEY=$key edit --arg base "$base" '.env += {
   ANTHROPIC_BASE_URL: $base,
   ANTHROPIC_AUTH_TOKEN: env.KEY,
   CLAUDE_CODE_PROMPT_CACHE_TTL: "1h",

@@ -23,7 +23,7 @@ python3 scripts/test_connect_claude_code.py
 
 - On Windows, in Git Bash, `python scripts/test_windows_commands.py` checks the commands in PowerShell, cmd
   and a real console (`pip install pywinpty`), and all but `test_quota_session.py`,
-  `test_quota_session_setup.py`, `test_manual_routes.py` and `test_client_gate.py` run there too.
+  `test_quota_session_setup.py`, `test_band_tiles.py`, `test_manual_routes.py` and `test_client_gate.py` run there too.
 - `scripts/test_released_proxy.py` starts a real released CLIProxyAPI, so it runs only in CI
   ([ci.yml](../.github/workflows/ci.yml)), on Linux, macOS and Windows.
 - To build a Windows DLL on Linux or macOS, put [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)

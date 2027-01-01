@@ -36,7 +36,7 @@ func replaceFile(tmp, path string) error {
 	}
 }
 
-// kitDirs are the folders whose access list this process has set, or tried to.
+// kitDirs are the folders whose access list this process has set.
 var kitDirs = struct {
 	sync.Mutex
 	done map[string]bool
@@ -62,9 +62,12 @@ func makeKitDir(dir string) string {
 		if kitDirs.done[dir] {
 			return dir
 		}
-	} else if !os.IsNotExist(err) {
-		state.NoteError(kitDirOpen + err.Error())
-		return unusableDir
+	} else {
+		delete(kitDirs.done, dir)
+		if !os.IsNotExist(err) {
+			state.NoteError(kitDirOpen + err.Error())
+			return unusableDir
+		}
 	}
 	_ = os.MkdirAll(filepath.Dir(dir), 0o700)
 	if err := makePrivate(name); err != nil {
@@ -74,9 +77,9 @@ func makeKitDir(dir string) string {
 			return unusableDir
 		}
 	} else {
+		kitDirs.done[dir] = true
 		state.ClearError(kitDirOpen)
 	}
-	kitDirs.done[dir] = true
 	return dir
 }
 

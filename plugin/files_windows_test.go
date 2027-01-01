@@ -164,6 +164,14 @@ func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
 	if got := state.Build().LastError; !strings.HasPrefix(got, kitDirOpen) {
 		t.Errorf("the plugin says %q", got)
 	}
+	state.NoteError("usage log: unavailable")
+	state.ClearError("usage log: ")
+	if dir := kitDir(); dir != data {
+		t.Fatalf("data folder changed to %q", dir)
+	}
+	if got := state.Build().LastError; !strings.HasPrefix(got, kitDirOpen) {
+		t.Errorf("missing folder warning after the next lookup: %q", got)
+	}
 }
 
 func TestDataFolderJunctionIsNotUsed(t *testing.T) {

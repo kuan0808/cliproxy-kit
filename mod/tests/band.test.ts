@@ -3549,6 +3549,15 @@ describe('a notice and the warnings', () => {
     expect(above({ confirm: 'switch', busy: true })).toMatchObject({ top: { key: 'ask' }, under: { key: 'notice', busy: true } })
   })
 
+  test('a route ending on the same account changes only the model', () => {
+    const facts = bandFacts({
+      snap: SNAP, bandError: null, now: NOW, sess: SESSION, ui: { ...ui, notice: '' },
+      cache: { ...cache, route: 'claude-sonnet-5-5', prompt: 100_000, lastAt: NOW - 60_000 },
+      models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 },
+    }, act)
+    expect(facts.top?.title).toBe('Model changed')
+  })
+
   test('a cold spell while Claude works is told only for a move that waits for the next turn', () => {
     const step = { startedAt: NOW - 10_000, contentAt: 0 }
     const spell = (session: Partial<Snap['sessions'][string]>, on = step) => above({ notice: '' }, {

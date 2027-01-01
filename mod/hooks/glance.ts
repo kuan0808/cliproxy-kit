@@ -94,9 +94,9 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const announced = next && [f.top, f.under].some(row =>
     row?.key === 'alert' && row.title.includes(next.label) && (!row.short || row.short.includes(next.label)))
   const caption = i.bandError ? t('stale')
+    : pool?.choice ? pool.choice
     : next ? t('{0} can take over', next.label)
     : pool?.stale ? t('stale')
-    : pool?.choice ? pool.choice
     : !others.length ? t('Single account')
     : back && others.every(c => c.unavailable || c.tier >= 3 || restingNow(c, i.now) || s?.blocked?.includes(c.id))
       ? t('{0} back {1}', back.c.label, resetTime(back.at, i.now, locale))
@@ -112,9 +112,8 @@ function poolTile(i: BandInput, f: Facts): Tile {
 // time and the segmented total belong to the open cards.
 export function foldedReadings(data: Tile[], f: Facts) {
   const quotas = data.slice(0, f.quota.length)
-  const pool = data.find(x => x.key === 'all')
-  const label = pool?.takeoverLabel
-  return { quotas, takeover: label ? pool?.caption : undefined, backup: label && f.t('Backup: {0}', label) }
+  const label = data.find(x => x.key === 'all')?.takeoverLabel
+  return { quotas, takeover: label && f.t('{0} can take over', label), backup: label && f.t('Backup: {0}', label) }
 }
 
 export function modelLine(f: Facts, short = false) {

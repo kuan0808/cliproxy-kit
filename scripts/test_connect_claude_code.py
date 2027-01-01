@@ -86,7 +86,7 @@ if unix_shell.WINDOWS:
     subprocess.run([os.path.join(os.environ['SYSTEMROOT'], 'System32', 'icacls.exe'), folder,
                     '/grant', f'*{guests}:(OI)(CI)R'], check=True, capture_output=True)
     assert guests in windows_access.outsiders([folder])[1][folder]
-    for key in (KEY, KEY + '2'):
+    for key in (KEY, '/' + KEY):
         p = subprocess.run([unix_shell.BASH, SCRIPT, f'http://127.0.0.1:{port}'], env={**env, 'HOME': home},
                            input=(key + '\n').encode(), capture_output=True, timeout=60)
         assert p.returncode == 0, (p.returncode, p.stderr)

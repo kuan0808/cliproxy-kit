@@ -1,5 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import type { QuotaView } from './constants';
+import type { UsagePeriod } from './uiState';
 
 export type Destination = {
   view: QuotaView;
@@ -9,6 +10,7 @@ export type Destination = {
   session?: string;
   /** An explicit Usage total can include accounts no longer in the current snapshot. */
   usageScope?: string;
+  usagePeriod?: UsagePeriod;
 };
 
 /** The place in Settings that a link of the Ledger leads to. */

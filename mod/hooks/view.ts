@@ -24,7 +24,9 @@ import {
   latestModels,
   likelyAccount,
   missingText,
+  movesNextTurn,
   moveWaits,
+  nextTurnMoves,
   otherAccounts,
   pickAlert,
   pooled,
@@ -309,7 +311,8 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const poolView = sess.proxied ? acct?.view ?? snap?.providers[providerOfModel(sess.model)] : undefined
   const all = poolView && poolView.credentials.length ? pooled(poolView) : null
   if (all && bandError) all.stale = true
-  const chosen = all && poolView && all.parts.every(p => p !== null) ? choiceText(poolView, sess.clientLocale) : ''
+  const chosen = poolView?.choice && poolView.choice.in_use < poolView.choice.total
+    ? choiceText(poolView, sess.clientLocale) : ''
 
   const cs = cold ? { state: 'cold' as const, leftMs: 0, frac: 0 } : cacheState(cache, now)
 
@@ -545,7 +548,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
   if (cold && (!working || moveWaits(cold, acct, i.live)) && cold.tokens >= COLD_NOTICE_FLOOR && !coldConfirmed(cold, ui.coldDismissed)) {
     const cause = cold.reason === 'expired'
       ? t('Cache expired {0} ago', duration(fmtDuration(Math.max(1, now - i.cache.lastAt - i.cache.ttlMs)), f.locale))
-      : cold.reason === 'model' ? t('Model changed') : t('Account changed')
+      : nextTurnMoves(acct) || movesNextTurn(acct?.session) ? t('Account changed') : t('Model changed')
     return {
       key: 'alert', tone: 'warn', title: cause, detail: [t('Next turn rebuilds the cache'), rewriteEstimate(f, cold.tokens, c.cost)].join(' · '),
       acts: handoff, close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },

@@ -39,7 +39,7 @@ const SNAP = {
   sessions: {
     s1: {
       provider: 'claude', model: 'claude-opus-5-5', auth_id: 'claude-a', auth_label: 'a•••',
-      binding_reason: 'weekly quota resets soonest', switch_imminent: false,
+      binding_reason: 'weekly quota resets soonest', switch_imminent: false, takeover: 'claude-c',
       totals: { input: 0, output: 0, cache_read: 0, cache_creation: 0 },
       last: { input: 10, output: 5, cache_read: 115_000, cache_creation: 2_000 }, last_seen: iso(-10_000),
     },

@@ -19,7 +19,7 @@ python3 scripts/test_install_plugin.py
 python3 scripts/test_connect_claude_code.py
 ```
 
-- 在 Windows 的 Git Bash 執行 `python scripts/test_windows_commands.py`，會在 PowerShell、cmd 和真正的主控台檢查各個指令（需要 `pip install pywinpty`）。除了 `test_quota_session.py`、`test_quota_session_setup.py`、`test_manual_routes.py` 和 `test_client_gate.py`，其他測試在 Windows 上也能執行。
+- 在 Windows 的 Git Bash 執行 `python scripts/test_windows_commands.py`，會在 PowerShell、cmd 和真正的主控台檢查各個指令（需要 `pip install pywinpty`）。除了 `test_quota_session.py`、`test_quota_session_setup.py`、`test_band_tiles.py`、`test_manual_routes.py` 和 `test_client_gate.py`，其他測試在 Windows 上也能執行。
 - `scripts/test_released_proxy.py` 會啟動真正的 CLIProxyAPI 正式版，所以只在 CI 執行（[ci.yml](../.github/workflows/ci.yml)），涵蓋 Linux、macOS 和 Windows。
 - 在 Linux 或 macOS 上建置 Windows DLL 時，先把 [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) 加入 `PATH`，用 `(cd ui && bun install --frozen-lockfile && bun run build)` 建置內嵌頁面。要在本機建置開發版，請執行 `GOOS=windows scripts/build-plugin.sh dev amd64`。若要建置 ARM 版，請把 `amd64` 換成 `arm64`。
 - `scripts/install-plugin.sh` 會[安裝本機建置的版本](install.zh-TW.md#外掛)。
