@@ -432,13 +432,18 @@ func fallHighReset(old, w Window) time.Time {
 	return old.highReset(w.Source)
 }
 
+// An unused window can keep reporting a full period from the time of each read.
+func (f *movedReset) matchesReset(w Window) bool {
+	const jitter = WindowJitter * time.Millisecond
+	drift := w.ResetAt.Sub(f.Reset)
+	return drift >= -jitter && drift <= w.ObservedAt.Sub(f.At)+jitter
+}
+
 func (c *Cred) checkMovedReset(old, w Window) *movedReset {
 	const jitter = WindowJitter * time.Millisecond
 	if f := old.Moved; f != nil {
-		// An unused window can keep reporting a full period from the time of each read.
-		drift := w.ResetAt.Sub(f.Reset)
 		if w.Stale || w.Remaining < f.Mid || !w.ObservedAt.Before(f.Deadline) ||
-			w.hasReportedReset() && (drift < -jitter || drift > w.ObservedAt.Sub(f.At)+jitter) {
+			w.hasReportedReset() && !f.matchesReset(w) {
 			return nil
 		}
 		if w.Source != f.Source || !w.hasReportedReset() || w.ObservedAt.Sub(f.At) < confirmAfter*time.Millisecond {

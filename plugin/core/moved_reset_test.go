@@ -13,6 +13,7 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 	}{
 		{"unused week", 1}, {"fixed new date", 1}, {"headers", 1}, {"implicit week", 1},
 		{"restart after high", 1}, {"restart after fall", 1}, {"late older reply", 1},
+		{"settled before advancing poll", 1}, {"excess drift after settlement", 0},
 		{"at old deadline", 0}, {"after old deadline", 0}, {"deadline before dispatch", 0},
 		{"no fall", 0}, {"too soon", 0}, {"stale fall", 0}, {"stale high", 0},
 		{"invalidated", 0}, {"contradiction", 0}, {"old date returns", 1}, {"wrong new date", 0},
@@ -111,12 +112,17 @@ func TestCooldownWhenTheResetMoves(t *testing.T) {
 				c.add(-time.Second)
 			case "mixed confirmation":
 				w.Source = "header"
+			case "settled before advancing poll", "excess drift after settlement":
+				c.add(5 * time.Minute)
+				if got := s.StartedOver("a"); !got.Equal(w.ObservedAt) {
+					t.Fatalf("settled at %v, want refill at %v", got, w.ObservedAt)
+				}
 			}
 			w.ObservedAt = c.t
 			switch tc.name {
 			case "older confirmation":
 				w.ObservedAt = c.t.Add(-2 * time.Minute)
-			case "wrong new date":
+			case "wrong new date", "excess drift after settlement":
 				w.ResetAt = c.t.Add(week + time.Hour)
 			case "no confirmation reset":
 				w.ResetAt = time.Time{}
