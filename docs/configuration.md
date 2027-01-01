@@ -193,8 +193,8 @@ and when to pay: **Only when I press** (`manual`) or **Automatically when used u
 It counts only for Claude Code with one client key (`payer_scope`), which the page knows after one
 successful main turn. With several keys, tell yours by when it was last used. **Allow paying**
 writes the rule to `claude_extra_usage` with `mode: standard`. **Stop paying** removes it, even
-while a lookup fails. For a rule in the file, get the reference with **Identify this client** in the
-band's **Switch account** or **Change model** menu, or with
+while a lookup fails. For a rule in the file, get the reference with
+[**Identify this client** on the band](band.md#in-claude-code) or with
 `quota-session identify --session claude:ID`.
 
 [Prefer](clients.md#in-a-terminal) reserves one turn for up to ten minutes. Both permissions

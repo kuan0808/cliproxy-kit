@@ -92,9 +92,10 @@ The last successful figures stay visible with a warning when available.
   The dot marks when quota runs out. If the week lasts, it can mark an interruption or the
   end of temporary access instead.
   Pick any point, or step with the arrow keys, to see
-  the accounts, resets and source behind it. **Details** on a card adds each account's line, every
-  account full, resets in place, limit changes and the accounts' list, and fades the line where no
-  reading came; the page remembers it. On Claude's card, switch between the shared week
+  the accounts, resets and source behind it. **Details** adds the account list, a line per account,
+  the full capacity line and [reset and limit change marks](architecture.md#quota-left-over-time).
+  The line fades where readings are missing. The page remembers your choice.
+  On Claude's card, switch between the shared week
   and model weeks. The lower of the shared and model-specific balances limits use on each account.
   Forecast names accounts it leaves out and continues with the others. A gap before the
   dashed line means an account may still serve, but Forecast can only estimate quota from

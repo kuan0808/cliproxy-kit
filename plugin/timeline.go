@@ -89,8 +89,8 @@ type timelineAccount struct {
 	Marks   []timelineMark `json:"marks"`
 }
 
-// timelineMark is a reset in place seen in the chart's stretch: "reset" (one asked for, to nothing
-// used) or "limit" (a changed limit), with what was left before and after it.
+// timelineMark carries the balances around a drop within one window. A later reset starts
+// a new window in core.AccountSeries, even when the drop qualifies for a cooldown clear.
 type timelineMark struct {
 	T      int64   `json:"t"`
 	Mark   string  `json:"mark"`

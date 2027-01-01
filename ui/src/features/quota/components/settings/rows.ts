@@ -48,7 +48,7 @@ export interface RowLine {
   label: string;
   /** The same in a sentence. */
   name: string;
-  /** Percent as the Ledger rounds it; null when it was not read yet. */
+  /** Keep the unrounded percentage for colour thresholds. Null means no reading yet. */
   left: number | null;
   level?: ReturnType<typeof levelOf>;
   stale: boolean;

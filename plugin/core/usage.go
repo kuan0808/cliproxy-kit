@@ -740,8 +740,7 @@ func Attribute(entries []LogEntry, account string, s Span) Attribution {
 
 // startsOver runs the window rules (window.go) over the account's readings in the span: the readings
 // at which a window starts over in place, and the late ones the walk passes over. A plan change
-// comes as a line of its own. A fall read within lateReading of the span's end still waits, as it
-// does in the live state.
+// comes as a line of its own. Only a pending fall within the same window waits at the span's end.
 func startsOver(ordered []LogEntry, account string, s Span) (over, stale map[int]bool) {
 	over, stale = map[int]bool{}, map[int]bool{}
 	k := track[int]{emit: func(i int, v verdict) {

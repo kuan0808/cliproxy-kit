@@ -880,7 +880,9 @@ sign-in, a 429 or a Cloudflare challenge, as the proxy leaves the account alone 
 
 The report applies the [window rules](#reading-quota) to logged readings. A plan change has
 its own log line, after which a request's use is learned anew and the current week counts from
-where it started over. A fall within 5 minutes of the report's end waits unless confirmed early.
+where it started over. In the report's last 5 minutes, a drop within the same window
+waits unless confirmed early. A later reset starts a new window immediately, even while
+the [cooldown check](#the-proxys-cooldown-after-a-reset-in-place) is pending.
 Days are the page's: it sends its time zone, and days, ranges and session
 timelines follow it. Use read across midnight counts in the total, on no day, and the days it may
 lie on say their figure is a floor, or not known.
@@ -2385,16 +2387,16 @@ change. Unrecognized codes give a generic message. The chart keeps the historica
 including Fable readings from accounts since removed, and the Ledger omits the date. Picking the point
 where no account can serve, or where the week runs out, tells when one can again (`back_at`,
 `week_back_at`). A **Details** switch on each card,
-off at first and kept in the browser like the page's other choices, adds each account's thin line,
-every account full, resets in place and limit changes, and draws the pooled line faded and dashed
-where some account was not read and dotted where it is estimated, with a legend of only what is
-drawn; those fainter lines break around the words. A search keeps only the accounts it matches, in
+off at first and kept in the browser like the page's other choices, adds a thin line per account,
+the full capacity line and [reset and limit change marks](#quota-left-over-time). The pooled line
+is faded and dashed where some readings are missing and dotted where estimated. The legend
+lists only visible lines and marks. Fainter lines break around the words. A search keeps only the accounts it matches, in
 the list and, with Details on, as stronger lines. The chart is one keyboard stop (a slider): the
 arrow keys step a reading, Page Up and Page Down a day, Home and End the ends; a point picked stays
 on its time as the chart refreshes. A point's figures show in a card while it is pointed at or has
 the keyboard's focus, floating over what follows so nothing moves, and stay in the page while it is
-picked; Escape, or picking it again, lets it go. The accounts and how often each reset in place or
-changed its limit are listed with Details on, or to answer a search. The pace opens on 24 hours and
+picked; Escape, or picking it again, lets it go. The accounts and their counts of each mark
+are listed with Details on, or to answer a search. The pace opens on 24 hours and
 the range on 7 days, for each opening of the page.
 
 Settings requires a saved policy and the full account snapshot before showing any choices.
@@ -2410,9 +2412,10 @@ Settings shows every account of both providers, one row each, and changes count 
 [rules](#the-accounts-a-pick-may-use): a component decides nothing about it.
 
 - **A row** has the masked name, what the account does now (first for new sessions, next, resting,
-  used up and until when, off, off until a time, new), its weekly and 5-hour limits, and when each
-  resets on one line of time: the next five hours, then seven days. The limit that decides now is
-  larger. An old reading is marked stale, an unknown one is a dash, and a limit nobody has used
+  used up and until when, off, off until a time, new), its 5-hour and weekly limits and their
+  reset times. Wide rows share a timeline for the next week with the first five hours shown
+  separately. Narrow rows keep the reset times without the timeline. The limiting figure
+  is larger. An old reading is marked stale, an unknown one is a dash, and a limit nobody has used
   since its reset has no reset pending. The order always uses masked labels. The model check has a folded list of references.
 - **On the plate** lie the accounts in use, in the order they are tried; below it the others. A row
   is dragged by mouse or finger, moved with the arrow keys, Home and End, switched, or pressed for

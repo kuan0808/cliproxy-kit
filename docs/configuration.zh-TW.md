@@ -115,7 +115,7 @@ policy:
 
 #### Claude 額外用量
 
-在設定打開「額外用量」，選一個帳號（`account_reference`）、一個模型，以及什麼時候付費：「我按了才付費」（`manual`）或「用完就自動付費」（`automatic`）。這項許可只限用一把用戶端金鑰的 Claude Code（`payer_scope`）。成功完成一輪主要對話後，頁面就會認得這把金鑰。有好幾把時，請用上次使用的時間分辨。直接編輯檔案時，可以在額度列的「切換帳號」或「變更模型」選擇「辨識這個用戶端」，或執行 `quota-session identify --session claude:ID` 取得代號。按「允許付費」會在 `claude_extra_usage` 寫入 `mode: standard` 的規則。按「不再付費」就會移除，查詢失敗時也可以。
+在設定打開「額外用量」，選一個帳號（`account_reference`）、一個模型，以及什麼時候付費：「我按了才付費」（`manual`）或「用完就自動付費」（`automatic`）。這項許可只限用一把用戶端金鑰的 Claude Code（`payer_scope`）。成功完成一輪主要對話後，頁面就會認得這把金鑰。有好幾把時，請用上次使用的時間分辨。直接編輯檔案時，可以在[額度列選擇「辨識這個用戶端」](band.zh-TW.md#在-claude-code-裡)，或執行 `quota-session identify --session claude:ID` 取得代號。按「允許付費」會在 `claude_extra_usage` 寫入 `mode: standard` 的規則。按「不再付費」就會移除，查詢失敗時也可以。
 
 [單次指定](clients.zh-TW.md#在終端機裡)只限下一輪，10 分鐘後失效。兩項權限都需要最新讀數確認所有[可以使用](#使用哪些帳號)的候選帳號方案額度都已用完，且指定帳號還有額外用量。即使兩項權限都關閉，Claude 仍可能收費。重新載入遭拒時，Claude 額外用量規則會暫停到下次成功套用為止。設定頁會保留這些規則，下次修改或按**修正設定**時一併寫回。
 

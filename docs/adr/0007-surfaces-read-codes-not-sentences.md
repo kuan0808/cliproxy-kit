@@ -3,8 +3,8 @@
 Status: accepted.
 
 Quota Pilot decides which account or model to use and records why. A surface can
-translate a decision without making the same decision again. The Ledger reads the
-preview's `reason_code` and `reason_params`. The band reads a switch's `kind` and
+translate a decision without making the same decision again. The [model preview](../panel.md#in-the-management-panel)
+reads `reason_code` and `reason_params`. The band reads a switch's `kind` and
 `cause` and the stop attached to each replacement step. A change of wording cannot
 change a decision. A missing reason stays unknown.
 

@@ -7,7 +7,7 @@ status: accepted
 A scheduler refusal can make a client send the request again. No path yet
 qualifies for a terminal stop. Keep the [current ranking](../architecture.md#when-an-account-fails)
 on every unqualified path. A new session may still get a resting account when nothing else can
-serve. Verify that outcome and say so in Ledger, preview and help. The stop can stay disabled
+serve. Verify that outcome and say so in the model preview and help. The stop can stay disabled
 everywhere without blocking other features or raising the CLIProxyAPI minimum of 8.0.66.
 [ADR-0021](0021-accounts-in-use.md) changes this for a provider with an account that is off.
 
@@ -17,7 +17,7 @@ everywhere without blocking other features or raising the CLIProxyAPI minimum of
 same provider. Default to the soonest applicable reset. Alternatives are most quota left and
 a list of verified account references. Keep unlisted peers in default order after listed peers.
 Derive references from verified provider identities so they survive re-login and local state loss.
-Show full references only in management Ledger and Settings. An order cannot override the
+Keep [full references](../panel.md#serving-accounts) private to management. An order cannot override the
 host's offers, a rest or a healthy binding. Keep the
 [move on successful failover](0001-failover-moves-the-session.md) and never move back
 automatically. A safe, offered resting binding can continue when no viable non-resting peer
@@ -33,8 +33,8 @@ host's and client's own retry budgets intact.
 
 ## Read-only preflight
 
-Before a new session, check the chosen model in the Ledger or the pool. Use
-the same [advisory](../architecture.md#stop-reasons) in the draft preview, band and
+Before a new session, check the chosen model in the [Settings preview](../panel.md#in-the-management-panel)
+or the pool. Use the same [advisory](../architecture.md#stop-reasons) in the preview, band and
 owned session. The check submits no inference request and cannot stop other clients.
 
 When every otherwise eligible account rests, or some rest beside accounts held for other causes

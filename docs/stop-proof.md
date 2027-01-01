@@ -54,8 +54,9 @@ alone cannot establish a complete fresh inventory or protect the rest of the tur
 cases through the actual plugin pick handler. With one resting account it served once. With
 all resting, the resting account with the sooner weekly reset served once. With one ready,
 that account served once. Each of the 36 runs recorded one submission, dial, write and
-provider request, and displayed `hi`. The Ledger snapshot reported the rests. The READMEs
-disclose the last resort. The [stop reasons](architecture.md#stop-reasons) explain what Ledger and preview now show.
+provider request, and displayed `hi`. The Ledger snapshot reported the rests. The
+[model preview in Settings](panel.md#in-the-management-panel) warns about this last resort
+using the plugin's [stop reasons](architecture.md#stop-reasons).
 
 ## What the clients did with a choice of accounts
 

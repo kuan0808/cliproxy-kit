@@ -840,10 +840,7 @@ export interface QuotaPilotUnreadStretch extends QuotaPilotStretch {
   of: number;
 }
 
-/**
- * A reset in place seen in the chart's stretch: `reset` (one asked for, to nothing used) or
- * `limit` (a changed limit), with the part of the window left before and after it.
- */
+/** The plugin classifies drops within a window. See core.AccountSeries for the mark rules. */
 export interface QuotaPilotTimelineMark {
   atMs: number;
   mark: 'reset' | 'limit';

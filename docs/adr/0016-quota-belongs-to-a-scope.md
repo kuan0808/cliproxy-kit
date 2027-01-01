@@ -9,8 +9,8 @@ The snapshot and Ledger now report actual window durations, scopes and freshness
 answers at `/pool` and the full window pool at `/pool-v2`. The [report](../architecture.md#where-quota-went) separates served paths and
 [Forecast](../architecture.md#quota-left-over-time) requires comparable readings. Neither view
 projects every duration reported in the Ledger. A current limit can still link to dated
-proxy activity without historical quota. Use a mean over comparable, independently measured
-limits and state coverage. Keep attribution in shares of one account's limit. A missing
+proxy activity without historical quota. State coverage for [provider totals](../architecture.md#the-page).
+Keep attribution in shares of one account's limit. A missing
 reading gives no share and a measured zero remains zero.
 
 Two accounts may share a project's limit, and one account may have
@@ -56,5 +56,5 @@ common Gemini limit. No observation can authorize a pick, a route, a charge, a c
 
 The band and owned session share a masked projection of the applicable limiting window,
 including extended durations. Use that window's observation time and coverage. A newer unrelated
-window cannot refresh it. Only independent seats on comparable plans can contribute to a
-displayed mean, with explicit coverage. Missing data stays unknown.
+window cannot refresh it. The [weekly total](../band.md#in-claude-code) counts independent
+seats across plans. Missing data stays unknown.

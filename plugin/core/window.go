@@ -22,7 +22,8 @@ import (
 //   - during planChange, even a smaller fall can start the window over.
 //
 // Only the same method can confirm a fall early. If the fall named a reset, the confirmation
-// must also name one. Settling the figure alone does not prove a cooldown clear (confirmedReset).
+// must also name one. For cooldown evidence, see confirmedReset for the same window and
+// checkMovedReset when a later reset has already replaced the old reading.
 
 // lateReading is how far readings trail each other: the usage endpoint and the response headers by
 // seconds, a reading in flight across a reset by a request's length.
