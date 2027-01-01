@@ -13,7 +13,7 @@ export const sharedWords = {
   "Signed out": ["登入失效", "登录失效", "Вход истёк"],
   "Sign in again on the proxy": ["請在 proxy 重新登入", "请在代理重新登录", "Войдите снова на прокси"],
   "All accounts are off": ["帳號全部先不用了", "账号全部先不用了", "Все аккаунты выключены"],
-  "{0} back {1}": ["{0} 在 {1} 恢復", "{0} 在 {1} 恢复", "{0} вернётся {1}"],
+  "{0} back {1}": ["{0} {1} 恢復", "{0} {1} 恢复", "{0} вернётся {1}"],
   "Change it in Quota Pilot, Settings": ["到 Quota Pilot 的「設定」更改", "到 Quota Pilot 的“设置”更改", "Изменить: Quota Pilot, «Настройки»"],
   "Your choice of accounts could not be read. Every account is used.": ["讀不到你選的帳號，現在每個帳號都會用。", "读不到你选的账号，现在每个账号都会用。", "Не удалось прочитать ваш выбор аккаунтов. Сейчас используются все."],
   "Rate limited": ["請求頻率受限", "请求频率受限", "Ограничена частота"],

@@ -3,7 +3,7 @@
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 
 import type { Snap } from '../types'
-import { translate, duration, cells, linesOf, windowName, type Locale } from './copy'
+import { translate, duration, cells, linesOf, wrapped, windowName, type Locale } from './copy'
 import { choiceText, fmtDuration, fmtPercent, inUse, missingText, planLabel, restingNow, standingText, type Palette, type SessionAccount } from './logic'
 import { quotaTone, resetCaption } from './glance'
 import { leftFigure, phrases } from './phrases'
@@ -59,7 +59,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       .sort((a, b) => (a === '5h' ? -1 : b === '5h' ? 1 : a === '7d' ? -1 : b === '7d' ? 1 : a.localeCompare(b)))
     const accounts = view.credentials.map(c => ({
       c,
-      meters: kinds.filter(kind => !c.absent?.includes(kind)).map(kind => {
+      meters: kinds.map(kind => {
         const w = c.windows.find(x => x.kind === kind)
         const m = w && meterOf(w, c, now, locale, failed)
         return { kind, w, m, label: windowName(kind, locale), caption: m ? resetCaption(m, now, { locale, t }) : t(missingText(c, kind)) }
@@ -107,7 +107,7 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
     for (const { c, meters } of accounts) {
       const mine = acct?.session.auth_id === c.id
       const first = snap.expected?.[provider] === c.id && view.credentials.length > 1
-      const blocked = c.tier === 3 || acct?.session.blocked?.includes(c.id)
+      const blocked = c.unavailable || acct?.session.blocked?.includes(c.id)
       // A resting account, in the form of a limited one: why, and when it is tried again.
       const rest = restingNow(c, now) ? t('back in {0}', duration(fmtDuration(Date.parse(c.rest!.until) - now), locale)) : ''
       const same = c.same_as ? view.credentials.find(x => x.id === c.same_as)?.label : undefined
@@ -116,7 +116,6 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
       const status = [
         c.disabled ? '' : standingText(view, c, now, locale), planLabel(provider, c.plan), c.incomplete ? t('incomplete') : '', same ? t('same account as {0}', same) : '',
         ...(out ? [] : [blocked ? t(c.disabled ? 'disabled' : 'unavailable') : rest, c.sessions ? `${t('Sessions')} · ${c.sessions}` : '']),
-        ...(c.absent?.includes('5h') ? [t('No 5-hour limit')] : []),
       ].filter(Boolean)
       rows.push(
         <Box key={`c-${c.id}`} marginTop={1} width={cols} justifyContent="space-between">
@@ -128,9 +127,11 @@ export function accountsPart(els: Els, P: Palette, snap: Snap, acct: SessionAcco
         </Box>,
       )
       for (const { kind, w, m, label, caption } of meters) {
-        const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || c.disabled)] : P.dim
+        const tone = m ? P[quotaTone(m.remaining, m.stale || m.incomplete || m.confirming || !!m.blocker || out || c.disabled || blocked)] : P.dim
         const meter = [
-          <Box key="label" width={LABEL} flexShrink={0}><Text color={P.dim}>{label}</Text></Box>,
+          <Box key="label" width={LABEL} flexShrink={0} flexDirection="column">
+            {wrapped(label, LABEL - 1).map((part, n) => <Text key={String(n)} color={P.dim}>{part}</Text>)}
+          </Box>,
           <Box key="left" width={PCT} flexShrink={0} justifyContent="flex-end"><Text bold color={tone === P.dim ? P.dim : P.fg}>{m ? t('{0} left', leftFigure(m.remaining)) : '—'}</Text></Box>,
           <Box key="bar" width={barCells + 2} paddingX={1} flexShrink={0}>{bar(w?.remaining ?? 0, barCells, tone)}</Box>,
         ]

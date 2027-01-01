@@ -422,8 +422,8 @@ describe('accounts', () => {
     const key = 'fallback:claude-fable-5-2:claude-opus-5-5'
     expect(pickAlert(fell, sessionAccount(fell, 's1'), NOW)).toEqual({
       level: 'info',
-      text: 'fable-5-2 used up · on opus-5-5',
-      short: 'fable-5-2 used up · on opus-5-5',
+      text: 'Fable 5.2 used up · on Opus 5.5',
+      short: 'Fable 5.2 used up · on Opus 5.5',
       action: 'dismiss',
       key,
     })
@@ -456,7 +456,7 @@ describe('accounts', () => {
     }
     const fallback = 'fallback:claude-fable-5-2:claude-opus-5-5'
     const note = (dismissed?: string[]) => pickAlert(snap, sessionAccount(snap, 's1'), NOW, dismissed)?.short ?? ''
-    const [fell, kept, left] = ['fable-5-2 used up · on opus-5-5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• quota used up']
+    const [fell, kept, left] = ['Fable 5.2 used up · on Opus 5.5', 'Stayed on k••• · Retry succeeded', 'Switched d••• → k••• · d••• quota used up']
     expect(note()).toBe(fell)
     expect(note([fallback])).toBe(kept)
     expect(note([fallback, stayed])).toBe(left)

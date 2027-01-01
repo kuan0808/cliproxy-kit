@@ -190,7 +190,7 @@ answers[BASE + 'session'] = (200, lambda key, session: (200, owned(session)))
 seen[:] = [(BASE + 'session', KEY, f'codex:{T1}', None)]
 # Exercise the actual UI tree, including the amber boundary and the unknown reading.
 for fraction, figure, colour in [(0, '0%', 'status-metadata'), (.001, '<1%', 'red'),
-                                 (.299, '29%', 'red'), (.3, '30%', 'yellow'), (.59, '59%', 'yellow'),
+                                 (.299, '30%', 'red'), (.699, '70%', 'yellow'), (.3, '30%', 'yellow'), (.59, '59%', 'yellow'),
                                  (.7, '70%', 'green')]:
     doc = json.loads(json.dumps(owned('codex:' + T1)))
     doc['pool']['codex']['credentials'][0]['windows'][1].update(remaining=fraction, reset_at=iso(2025))
@@ -267,12 +267,26 @@ warning['session'].update(next_auth_id=Y, reminder=dict(episode='low', window='3
 answers[BASE + 'session'] = (200, warning)
 low_tree = qs.Statusline(ENV, Clock()).tree(snapshot())
 alert, times = low_tree['children'][2]['children']
-check(alert['props']['color'] == 'red', 'low quota uses the same level as Ledger')
+check(alert.get('props') == {'weight': 'bold'}, 'fresh reminder uses the terminal foreground')
+cached = qs.draw(warning, 'Connection failed', time.time() - 20, 'gpt-6.3-astra', time.time(), None)
+cached_alert = cached['children'][4]['children'][0]
+check(cached_alert.get('props') == {'color': 'status-metadata'}, 'cached reminder is muted')
 check(isinstance(times, str) and '13m ago' in times and 'resets' in times,
       'reminder age and reset use the default foreground')
 words = flat(low_tree)
 reset = qs.reset_label(warning['session']['reminder']['reset_at'], time.time())
 check(words.startswith(f'Quota Pilot Low quota · 30-day · 12% left · 13m ago · {reset}'), f'low before prediction: {words}')
+# The proxy ranks a still usable account below the five-hour floor at tier 3.
+low = dict(limiting_window='5h', tier=3, unavailable=False,
+           windows=[dict(kind='5h', remaining=.08, observed_at=iso(-30))])
+check(qs.reading(low, time.time(), footer=True)['children'][1]['props']['color'] == 'red',
+      'a low but available account still has a red gauge')
+# Blocked by the session model even when this account has a positive balance.
+blocked = json.loads(json.dumps(owned('codex:' + T1)))
+blocked['session']['blocked'] = [X]
+meter = qs.draw(blocked, None, time.time(), 'gpt-6.3-astra', time.time(), None)['children'][-1]
+check(all(meter['children'][n]['props']['color'] == 'status-metadata' for n in (1, 4)),
+      'a blocked account keeps its reading without a level colour')
 # A certain move off a resting account outranks low quota, as in the band, and says why and until when.
 warning['session'].update(switch_imminent=True, switch_reason='resting after 2 failures')
 warning['pool'] = json.loads(json.dumps(POOL))

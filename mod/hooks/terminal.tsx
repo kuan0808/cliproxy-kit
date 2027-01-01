@@ -1,9 +1,9 @@
 // The terminal drawing shares the same data across width changes. Each track represents one
 // complete window, or an equal part of the weekly total. A positive fraction always leaves ink.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
-import { cells, wrapped } from './copy'
+import { cells, linesOf, wrapped } from './copy'
 import { controls, foldedReadings, modelLine, tiles, type Part, type Tile, type Tone } from './glance'
-import { C } from './logic'
+import { C, isFable } from './logic'
 import { modelTitle } from './phrases'
 import type { Act, BandInput, Do, Facts, Row } from './view'
 
@@ -61,7 +61,10 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const room = width - 4
     const text = [row.title, row.detail].filter(Boolean).join(' · ')
     const inline = !ask && !row.busy && cells(text) + sizeOf(buttons) + buttons.length + 3 <= room
-    const message = inline ? text : row.title
+    const need = row.busy ? cells(t('working…')) + 4 : sizeOf(buttons) + buttons.length + 6
+    const brief = !row.wrap && !ask && row.short && cells(text) + need > room ? row.short : ''
+    const message = brief || (inline ? text : row.title)
+    const lines = brief ? linesOf(brief.split(' · '), room).flatMap(s => wrapped(s, room)) : wrapped(message, room)
     const press = (a: Act) => a.run
       ? <Button key={a.key} label={a.label} variant={a.main ? 'primary' : undefined} onPress={a.run} />
       : <Text key={a.key} color={C.fg}>{a.label}</Text>
@@ -69,18 +72,18 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       <Box key={row.key} width={width} paddingX={1} backgroundColor={C.row} flexDirection="column">
         <Box justifyContent="space-between" gap={1}>
           <Box flexDirection="column">
-            {wrapped(message, room).map((text, n) => (
+            {lines.map((text, n) => (
               <Text key={String(n)} color={C.fg}>{n ? '  ' : <Text bold color={markTone}>{mark}</Text>}{text}</Text>
             ))}
           </Box>
           {inline ? <Box gap={2}>{buttons.map(link)}</Box> : null}
         </Box>
-        {!inline && row.detail ? <Box paddingLeft={2} flexDirection="column">{line(row.detail, room, C.fg)}</Box> : null}
+        {!brief && !inline && row.detail ? <Box paddingLeft={2} flexDirection="column">{line(row.detail, room, C.fg)}</Box> : null}
         {row.busy ? dim(t('working…')) : null}
         {!inline && buttons.length ? (
           <Box paddingLeft={2} flexDirection={menu ? 'column' : 'row'} columnGap={2} flexWrap="wrap" alignItems="flex-start">
             {buttons.map(a => a.parts && a.run
-              ? <Box key={a.key} columnGap={2} flexWrap="wrap">{press({ ...a, label: a.parts[0] })}<Text color={C.fg}>{a.parts[1]}</Text></Box>
+              ? <Box key={`${a.key}-row`} columnGap={2} flexWrap="wrap">{press({ ...a, label: a.parts[0] })}<Box flexDirection="column">{line(a.parts[1], room, C.fg)}</Box></Box>
               : ask ? press(a) : link(a))}
           </Box>
         ) : null}
@@ -113,7 +116,8 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       </Box>
     )
     if (room <= 1 || f.empty) {
-      const lead = quotas.find(x => x.key === 'limit') ?? quotas.reduce((a, b) =>
+      const applicable = quotas.filter(x => x.key !== 'fable' || isFable(f.model))
+      const lead = quotas.find(x => x.limiting) ?? applicable.reduce((a, b) =>
         (a.parts[0]?.fill ?? 2) <= (b.parts[0]?.fill ?? 2) ? a : b)
       const spare = width - cells(f.account + lead.label + lead.value) - sizeOf(compact) - 4
       const line = row('short', 1, [
@@ -129,8 +133,16 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const fixed = cells(f.account + (takeover ?? ''))
     const span = (keys: Act[], gap: number) =>
       fixed + keys.reduce((sum, a) => sum + cells(a.label) + gap, 0) + gap * (takeover ? 2 : 1)
-    const gap = span(compact, 3) + cells(title) <= width ? 3 : 1
-    const keys = canExpand && span(buttons, gap) + cells(modelLine(f, true)) <= width ? buttons : compact
+    // A change of serving account can make Last, Next and the model a full line.
+    // Keep the controls together beside the balances when that leaves enough room.
+    const minimum = (windows: Tile[]) => windows.reduce((n, x) =>
+      n + cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0), 0)
+    const belowWidth = sizeOf(compact) + 2
+    const moveControls = span(compact, 1) + cells(title) > width &&
+      minimum(quotas) + quotas.length - 1 + belowWidth <= width
+    const gap = span(moveControls ? [] : compact, 3) + cells(title) <= width ? 3 : 1
+    const keys = moveControls ? [] :
+      canExpand && span(buttons, gap) + cells(modelLine(f, true)) <= width ? buttons : compact
     const roomForModel = width - span(keys, gap)
     const model = [modelLine(f), modelLine(f, true)].find(s => cells(s) <= roomForModel) ?? title
     const plan = f.note && cells(f.note + ' ' + model) <= roomForModel
@@ -143,14 +155,25 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     // Dates appear together or stay in the cards. Never spend a cell on a bar
     // unless every window has the same length. Status text outranks the bars.
     const count = quotas.length
-    const free = width - (count - 1) * 3 - quotas.reduce((n, x) =>
-      n + cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0), 0)
+    const roomForMeters = width - (moveControls ? belowWidth : 0)
+    const tight = minimum(quotas) + (count - 1) * 3 > roomForMeters
+    const gutter = tight ? 1 : 3
+    const windows = tight ? quotas.map(x => {
+      // Abbreviate the period first. The balance still says what is left.
+      const label = x.label.replace(t('5-hour'), t('5h')).replace(t('Weekly'), t('7d')).replace(t('30-day'), t('30d'))
+      const status = x.status === t('Weekly quota used up') ? t('Week exhausted') : x.status
+      return { ...x, label, status }
+    }) : quotas
+    const free = roomForMeters - (count - 1) * gutter - minimum(windows)
     const dates = quotas.reduce((n, x) => n + 1 + cells(x.caption), 0)
     const dated = free >= dates + count * 5 && quotas.every(x => x.caption && !x.status)
     const length = Math.floor((free - (dated ? dates : 0)) / count) - 1
     const track = length >= 4 ? Math.min(length, 10) : 0
     // A row that fits exactly in terminal cells can wrap on subpixel font rounding.
-    const readings = row('balances', 3, quotas.map(x => balance(x, track, dated)), free < 0)
+    const meters = windows.map(x => balance(x, track, dated))
+    const readings = moveControls
+      ? row('balances', 2, [<Box gap={gutter}>{meters}</Box>, actions(compact)])
+      : row('balances', gutter, meters, free < 0)
     return <Box flexDirection="column">{notices}{identity}{readings}{below}</Box>
   }
 
@@ -236,5 +259,5 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       </Box>,
     )
   }
-  return <Box flexDirection="column">{notices}<Box flexDirection="column" gap={room >= rowsNeeded + rows.length - 1 ? 1 : 0}>{rows}</Box>{below}</Box>
+  return <Box flexDirection="column">{notices}<Box key="tiles" flexDirection="column" gap={room >= rowsNeeded + rows.length - 1 ? 1 : 0}>{rows}</Box>{below}</Box>
 }

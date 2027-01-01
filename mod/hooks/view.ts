@@ -1,7 +1,7 @@
 // What the band shows, whichever surface draws it: the terminal's cells and the desktop app's
 // cards read the same facts and the same rows above them, with the same actions behind them.
 import { cells, translate, duration, windowName, type Translate } from './copy'
-import { clockTime, leftFigure, modelTitle, phrases } from './phrases'
+import { clockTime, leftFigure, modelTitle, phrases, usedFigure } from './phrases'
 import { recoveryAt, resetCaption } from './glance'
 import { offerRow, offerWords } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Move, SessionInfo, Snap, SnapCred, SnapWindow, UiState } from '../types'
@@ -62,7 +62,7 @@ export type Meter = { blocker?: SnapWindow; resetAt?: string; age?: string; inco
  * A quota window the band shows: its reading, or in `missing` why it has none. `label` names its
  * tile until a reading names it, `short` its meter on one line.
  */
-export type Quota = { key: 'five' | 'week' | 'fable' | 'limit'; short: string; label: string; meter?: Meter; missing: string }
+export type Quota = { limiting?: boolean; key: 'five' | 'week' | 'fable' | 'limit'; short: string; label: string; meter?: Meter; missing: string }
 
 /**
  * A control: pressed, it runs `run`; one without `run` is a note in its place, drawn dim. A
@@ -316,6 +316,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     quota.unshift({ key: 'limit', short: primary.label, label: primary.label, meter: primary, missing: '' })
   }
   for (const q of quota) {
+    if (primary && q.meter?.label === primary.label) q.limiting = true
     if (q.key !== 'limit') q.label = windowName(q.key === 'five' ? '5h' : q.key === 'week' ? '7d' : '7d_fable', sess.clientLocale)
     if (q.key !== 'fable' && sess.clientLocale && sess.clientLocale !== 'en') q.short = q.label
     if (q.meter && !sess.proxied) q.meter.label = q.label
@@ -384,18 +385,21 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     controls: {
       switch: canSwitch
         ? { key: 'switch', label: hasOther ? t('switch account') : t('change model'),
-          run: () => act.ui({ confirm: ui.confirm === 'switch' ? '' : 'switch', switchStep: '' }) }
+          run: () => act.ui({ confirm: 'switch', switchStep: '' }) }
         : identify ? { key: 'identify', label: identify.label, run: () => act.ui({ confirm: 'identify' }) } : undefined,
       unroute: saved && canSend ? { key: 'unroute', label: phrases(sess.clientLocale)('back', modelTitle(saved.from || acct?.session.requested_model || original)), run: () => pick(unroute) } : undefined,
       quota: sess.proxied && (shownCred || poolView?.credentials.length) ? { key: 'quota', label: t('quota'), run: act.quota } : { key: 'settings', label: t('settings'), run: act.settings },
     },
-    extra: extraRow(i, act, acct, model),
+    extra: null,
     confirmCold: asks,
     top: null,
     under: null,
   }
   const [top = null, under = null] = rowsAbove(i, facts, act, notice, { pick, unroute, switchProviders, original })
-  return { ...facts, top, under }
+  // A policy refresh can close a question before the user presses Cancel.
+  // Only a visible question may suppress other actions.
+  const asking = top?.key === 'ask' || under?.key === 'ask'
+  return { ...facts, top, under, extra: extraRow(i, act, acct, model, asking) }
 }
 
 type Menu = { pick: (move: Move) => void; unroute: Move; switchProviders: string[]; original: string }
@@ -456,6 +460,7 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   if (bandError) return null
   if (ui.confirm === 'move' && ui.move && acct) {
     const move = ui.move
+    if (move.action === 'route' && i.snap?.config.transfer === 'off') return null
     const target = move.action === 'route' ? move.fields.model ?? f.model
       : move.action === 'unroute' ? acct.session.route?.from || acct.session.requested_model || f.model : f.model
     const cost = turnCost(target, cache.prompt, cache.ttlMs)
@@ -499,7 +504,7 @@ function questionRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
       const gauges = windows.flatMap((w, n) => {
         if (!w || windows.indexOf(w) !== n) return []
         const m = meterOf(w, x, now, f.locale, false)
-        const tail = m.stale || m.incomplete || m.confirming ? resetCaption(m, now, f) : ''
+        const tail = resetCaption(m, now, f)
         return [[m.label, say('left', leftFigure(m.remaining)), tail].filter(Boolean).join(' ')]
       })
       const reading = [planLabel(acct.provider, x.plan), restText(x, now, f.locale),
@@ -559,7 +564,7 @@ function warningRow(i: BandInput, f: Facts, act: Do, offer: Row | null): Row | n
       ? t('Expired {0} ago', duration(fmtDuration(Math.max(1, now - i.cache.lastAt - i.cache.ttlMs)), f.locale))
       : cold.reason === 'model' ? t('Model changed') : t('Account changed')
     return {
-      key: 'alert', tone: 'warn', title: cause, detail: [t('Next turn rebuilds the cache'), c.cost && t('{0} warm', 'API ' + fmtUsd(c.cost.warm, f.locale))].filter(Boolean).join(' · '),
+      key: 'alert', tone: 'warn', title: cause, detail: [t('Next turn rebuilds the cache'), rewriteEstimate(f, cold.tokens, c.cost)].join(' · '),
       acts: handoff, close: { key: 'cold-ok', label: t('ok'), run: () => act.ui({ coldDismissed: cold.key }) },
     }
   }
@@ -596,7 +601,7 @@ function noteRow(i: BandInput, f: Facts, act: Do, menu: Menu): Row | null {
   const used = f.ctx ? Math.round(100 - f.ctx.left) : 0
   if (settings.handoffAt > 0 && used >= settings.handoffAt && !working && (!ui.handoffDismissedAt || used >= ui.handoffDismissedAt + 10)) {
     return {
-      key: 'alert', tone: 'info', title: t('Create a summary for a new conversation?'), detail: '',
+      key: 'alert', tone: 'info', title: [t('Context'), usedFigure(100 - used, t)].join(' '), detail: t('Create a summary for a new conversation?'),
       acts: [handoffAct(t, act)], close: { key: 'handoff-ok', label: t('ok'), run: () => act.ui({ handoffDismissedAt: used }) },
     }
   }

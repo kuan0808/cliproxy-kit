@@ -22,7 +22,7 @@ try {
   const scenes = await Bun.file(`${import.meta.dir}/scenes.ts`).text()
   const old = scenes.replace(/fallback_map: \{.*\},\n/, "fallback_map: { claude: 'codex:gpt-6.3-astra' } as any,\n").replace(/ *fallback: \{.*'accepted' \},\n/, '')
   await Bun.write(`${mod}/tests/scenes.ts`, /^0\.[0-5]\./.test(version) ? old : scenes)
-  cpSync(`${import.meta.dir}/draw.test.ts`, `${mod}/tests/draw.test.ts`)
+  cpSync(`${import.meta.dir}/draw.ts`, `${mod}/tests/draw.test.ts`)
   await Bun.write(`${mod}/tests/jobs.ts`, `export const jobs: any[] = ${JSON.stringify(jobs)}\n`)
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ANTHROPIC|CLAUDE|CODEX|QUOTA)_/.test(name)))
   mkdirSync(`${tmp}/home/.claude`, { recursive: true })

@@ -69,7 +69,7 @@ the account, model and controls on one line and the remaining quota below.
   </picture>
 </p>
 
-1. **Switch account.** Check the remaining quota before choosing an account.
+1. **Switch account.** Compare remaining quota and reset times before choosing an account.
 2. **Change model.** Choose a model under `Codex ›` and review what OpenAI will receive before confirming.
 3. **Hand off.** Claude writes a note and a new session starts from it. The band offers this when the context fills up, or when the next turn has to rebuild the cache, with the cost at API prices.
 

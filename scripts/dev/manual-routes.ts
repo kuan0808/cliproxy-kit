@@ -104,7 +104,7 @@ for (const entry of ['alert', 'menu'] as const) {
         expect(action?.text).toBe(entry === 'alert' ? 'Use gpt-5-sol' : undefined)
         if (entry === 'alert') {
           const text = await row('alert')
-          for (const part of ['Codex', 'full history', 'side requests', 'cache', '“Back to requested model”', 'Keep current model']) expect(text).toContain(part)
+          for (const part of ['Codex', 'full history', 'side requests', 'cache', '“Back to Opus 5.5”', 'Keep Opus 5.5', 'OpenAI', 'tool data']) expect(text).toContain(part)
         }
       }
       // First fetch fails. The alert still works, but there is no menu inventory.
@@ -154,9 +154,13 @@ for (const entry of ['alert', 'menu'] as const) {
           await menu(choices)
           await press('model-' + target)
         }
-        if (warm && entry === 'menu') expect(await row('ask')).toContain('The next turn then starts cold')
+        if (entry === 'menu') {
+          const consent = await row('ask')
+          for (const part of ['OpenAI', 'full history', 'tool data', 'side requests', 'Back to Opus 5.5']) expect(consent).toContain(part)
+          if (warm) expect(consent).toContain('rewrites')
+        }
       }
-      if (warm && entry === 'menu') {
+      if (entry === 'menu') {
         await choose()
         await press('no')
       }
@@ -182,7 +186,7 @@ for (const entry of ['alert', 'menu'] as const) {
       const accept = async () => {
         const count = sent.length
         await choose()
-        if (warm && entry === 'menu') {
+        if (entry === 'menu') {
           expect(sent).toHaveLength(count)
           await press('yes-move')
         }

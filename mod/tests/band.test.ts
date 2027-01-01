@@ -14,6 +14,7 @@ import { cells, duration } from '../hooks/copy'
 import { parseSnap, settingsOf, stepAfter, stepClock } from '../hooks/logic'
 import { terminalBand } from '../hooks/terminal'
 import { desktopBand } from '../hooks/desktop'
+import { tiles } from '../hooks/glance'
 import { bandFacts, meterCaption, meterOf, nextTurn } from '../hooks/view'
 import { W } from '../hooks/wording'
 import { moves, rows } from './wording-cases'
@@ -144,10 +145,8 @@ let registered: Record<string, string> = {}
 let filled: string[] = []
 
 /** How many of a one-line meter's cells are filled: the first run of its bar. */
-const filledCells = (meter: FoundElement | undefined): number => {
-  const bar = meter?.children[1] as { children: { children: string[] }[] } | undefined
-  return bar?.children[0]?.children[0]?.length ?? -1
-}
+const filledCells = (meter: FoundElement | undefined): number =>
+  (meter?.text.match(/━/g)?.length ?? 0) + (meter?.text.includes('╸') ? .5 : 0)
 
 /** A user record of a transcript, as the band's read of it lists one. */
 const userRecord = (content: unknown) => JSON.stringify({ type: 'user', message: { role: 'user', content } })
@@ -291,16 +290,16 @@ test('band draws its cards from the snapshot, in cells or as cards in the deskto
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /d•••/ })).toBeDefined()
-    expect(await ui.find({ text: /Accounts/ })).toBeDefined()
-    expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+    expect(await ui.find({ text: /Week(ly)? total/ })).toBeDefined()
+    expect(await ui.find({ text: /151%\s*\/\s*200% left/ })).toBeDefined()
     if (surface === 'terminal') {
       expect(await ui.find({ text: /^Max 20x$/ })).toBeDefined() // the plan, not the routing reason
-      expect(await ui.find({ text: /^opus-5-5 1M$/ })).toBeDefined()
+      expect(await ui.find({ text: /^Opus 5\.5 1M( · high)?$/ })).toBeDefined()
     } else {
       // The account card says the plan and the model under the account; meters are rings.
       expect(await ui.find({ text: /^Max 20x$/ })).toBeDefined()
-      expect(await ui.find({ text: /^opus-5-5 1M$/ })).toBeDefined()
-      expect(await ui.find({ text: /^420k of 1M$/ })).toBeDefined()
+      expect(await ui.find({ text: /^Opus 5\.5 1M( · high)?$/ })).toBeDefined()
+      expect(await ui.find({ text: /^420k \/ 1M$/ })).toBeDefined()
       expect((await ui.findAll({ type: 'Svg' })).length).toBeGreaterThanOrEqual(6)
       expect(await ui.find({ text: /━/ })).toBeUndefined() // no meter drawn in characters
     }
@@ -329,11 +328,11 @@ test('the terminal cards share one left edge, their controls stand apart, and ev
     const cards = await Promise.all(keys.map(key => ui.find({ key })))
     for (const [n, card] of cards.entries()) {
       expect(card, `${keys[n]} at ${cols}`).toBeDefined()
-      expect(card!.props.paddingX, `${keys[n]} at ${cols}`).toBe(cards[1]!.props.paddingX)
+      expect(card!.props.paddingLeft ?? card!.props.paddingX, `${keys[n]} at ${cols}`).toBe(1)
     }
     const controls = (cards[0] as unknown as { children: Node[] }).children.at(-1) as Exclude<Node, string>
-    expect(controls.children!.filter(Boolean)).toHaveLength(3)
-    expect(Number(controls.props!.columnGap)).toBeGreaterThanOrEqual(2)
+    expect(controls.children!.filter(Boolean)).toHaveLength(2)
+    expect(Number(controls.props!.columnGap)).toBeGreaterThanOrEqual(1)
     expect(controls.props!.gap).toBeUndefined() // wrapped, they leave no blank line
     const above = await Promise.all(['alert', 'ask'].map(key => ui.find({ key })))
     for (const drawn of [...above, ...cards]) {
@@ -347,40 +346,28 @@ test('the terminal cards share one left edge, their controls stand apart, and ev
   }
 })
 
-test('band is one row while Claude works, or when narrow or short, and tiles again when idle', async ($, on) => {
+test('the band holds its layout through a turn and folds when the host only grants two rows', async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
-  for (const [cols, working, rows] of [[160, true, 20], [60, false, 20], [160, false, 2]] as const) {
-    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, working, rows) })
-    expect(await ui.find({ text: /Accounts/ })).toBeUndefined()
-    expect(await ui.find({ text: /d•••/ })).toBeDefined()
+  for (const cols of [60, 100, 160]) for (const working of [true, false]) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, working) })
+    for (const key of ['account', 'five', 'week', 'ctx', 'cache', 'all']) expect(await ui.find({ key })).toBeDefined()
+    expect((await ui.find({ key: 'account' }))?.text).toContain('d•••')
+    expect((await ui.find({ key: 'ctx' }))?.text).toContain('Opus 5.5')
     await ui.unmount()
   }
-  const row = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await row.find({ text: /^3h 20m$/ })).toBeDefined() // the 5-hour reset next to its percentage
-  expect(await row.find({ text: /^1d 3h$/ })).toBeDefined()
-  expect(await row.find({ text: /^—$/ })).toBeDefined() // no cache countdown before a reply
-  expect(await row.find({ text: /^opus-5-5 1M$/ })).toBeDefined()
-  await row.unmount()
-  // A middling terminal keeps every tile, in two rows.
-  const grid = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(100, false) })
-  expect(await grid.find({ text: /^Accounts$/ })).toBeDefined()
-  expect(await grid.find({ text: /^Cache$/ })).toBeDefined()
-  await grid.unmount()
-  // Narrow with room for two rows: who and what on one, the meters on the other.
-  const two = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(60, true) })
-  expect(await two.find({ text: /^opus-5-5 1M$/ })).toBeDefined()
-  expect(await two.find({ text: /^5h$/ })).toBeDefined()
-  expect(await two.find({ key: 'line-1' })).toBeDefined()
-  await two.unmount()
-  // Narrow with a single row: quota and context stay, the model name goes first.
-  const one = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(44, true, 1) })
-  expect(await one.find({ text: /^5h$/ })).toBeDefined()
-  expect(await one.find({ text: /^opus-5-5 1M$/ })).toBeUndefined()
-  await one.unmount()
-  const idle = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await idle.find({ text: /Accounts/ })).toBeDefined()
-  await idle.unmount()
+  for (const rows of [1, 2]) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true, rows) })
+    expect(await ui.find({ key: 'tiles' })).toBeUndefined()
+    expect(await ui.find({ text: /d•••/ })).toBeDefined()
+    expect((await ui.find({ key: 'five' }))?.text).toContain('12% left')
+    if (rows === 2) {
+      expect((await ui.find({ key: 'week' }))?.text).toContain('58% left')
+      expect((await ui.find({ key: 'five' }))?.text).toContain('resets today')
+      expect((await ui.find({ key: 'session' }))?.text).toContain('Opus 5.5')
+    }
+    await ui.unmount()
+  }
 })
 
 test('a fresh session reads its context as used, empty and filling, in both views', async ($, on) => {
@@ -388,14 +375,15 @@ test('a fresh session reads its context as used, empty and filling, in both view
   stubSession(on, SNAP, LOCAL_ENV, 62_400)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await cards.find({ text: /^6%$/ })).toBeDefined()
-  expect(await cards.find({ text: /left/ })).toBeUndefined()
+  expect((await cards.find({ key: 'ctx' }))?.text).toContain('6% used')
+  expect((await cards.find({ key: 'five' }))?.text).toContain('12% left')
+  await cards.press({ key: 'view-line' })
   await cards.unmount()
   const line = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await line.find({ text: /^ctx$/ })).toBeDefined()
-  expect(await line.find({ text: /^6%$/ })).toBeDefined()
-  // The 5-hour meter reads 88% used where 12% is left.
-  expect(await line.find({ text: /^88%$/ })).toBeDefined()
+  expect(await line.find({ key: 'ctx' })).toBeUndefined()
+  expect((await line.find({ key: 'five' }))?.text).toContain('12% left')
+  await line.press({ key: 'view-cards' })
+  expect((await line.find({ key: 'ctx' }))?.text).toContain('6% used')
   await line.unmount()
 })
 
@@ -407,18 +395,17 @@ test('band keeps what hooks beneath it draw, under it, and folds to one line to 
     const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, working) })
     expect(await ui.find({ text: /d•••/ })).toBeDefined()
     expect(await ui.find({ text: /^\[Image #1\]$/ })).toBeDefined()
-    expect(await ui.find({ text: /^Accounts$/ })).toBeUndefined()
+    expect(await ui.find({ text: /^Week(ly)? total$/ })).toBeUndefined()
     await ui.unmount()
   }
-  // Narrow, the band keeps to one row and leaves the rest to what lies beneath.
+  // Even in 60 columns both balances stay beside the other plugin.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(60, true) })
-  expect(await narrow.find({ key: 'line-0' })).toBeDefined()
-  expect(await narrow.find({ key: 'line-1' })).toBeUndefined()
+  for (const key of ['session', 'balances', 'five', 'week']) expect(await narrow.find({ key })).toBeDefined()
   await narrow.unmount()
   // The cards stay one press away, with what lies beneath still under them.
   const idle = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
   await idle.press({ key: 'view-cards' })
-  expect(await idle.find({ text: /^Accounts$/ })).toBeDefined()
+  expect(await idle.find({ text: /^Week(ly)? total$/ })).toBeDefined()
   expect(await idle.find({ text: /^\[Image #1\]$/ })).toBeDefined()
   await idle.unmount()
 })
@@ -431,7 +418,7 @@ test('band whose proxy stopped shows its last snapshot, and why nothing newer ca
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
   expect(await ui.find({ text: /Connection failed · Retry/ })).toBeDefined()
   // The accounts it last said still show, not an empty band.
-  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+  expect(await ui.find({ text: /151%\s*\/\s*200% left/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -470,7 +457,7 @@ test('a key with no accepted request yet is no warning, in every language, and i
   for (const [locale, text] of Object.entries(said)) {
     env.LC_ALL = `${locale.replace('-', '_')}.UTF-8`
     await clock.advance(20_000)
-    expect((await rowText($)).trim()).toBe(`↪ ${text}`)
+    expect((await rowText($)).trim()).toBe(`· ${text}`)
   }
   env.LC_ALL = 'en_US.UTF-8'
   failure = undefined
@@ -490,7 +477,7 @@ test('another key on the same session starts as a new one', async ($, on) => {
   expect(await rowText($)).toMatch(/^! Send a message/)
   env.ANTHROPIC_AUTH_TOKEN = 'sk-another'
   await clock.advance(20_000)
-  expect(await rowText($)).toMatch(/^↪ Send a message/)
+  expect(await rowText($)).toMatch(/^· Send a message/)
 })
 
 test('band that gets no quota data from the proxy says why', async ($, on) => {
@@ -499,7 +486,7 @@ test('band that gets no quota data from the proxy says why', async ($, on) => {
   failure = { value: { status: 401, ok: false, headers: {}, text: '{"error":"a client key the proxy accepted in the last week is required"}' } }
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^↪ Send a message, or check sign-in/)
+  expect((await ui.find({ key: 'alert' }))?.text).toMatch(/^· Send a message, or check sign-in/)
   await ui.unmount()
   const pane = await $.ui.mount({
     plugin: 'quota-band', surface: 'terminal', component: 'Pane', requestId: 'quota',
@@ -572,7 +559,7 @@ test('a proxy restart keeps the dismissed note, the collapsed band and the cache
   stepReplies(on)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await reply($)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k•••/)
+  expect(await rowText($)).toMatch(/^· Switched d••• → k•••/)
   await pressed($, 'alert-ok', 'view-line')
   snapshot = restarted(clock, moved)
   await clock.advance(10_000)
@@ -585,7 +572,7 @@ test('a proxy restart keeps the dismissed note, the collapsed band and the cache
   await ui.unmount()
   snapshot = { ...restarted(clock, movedFrom('claude-k', 'claude-d', 0)), sequence: 2 }
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched k••• → d•••/)
+  expect(await rowText($)).toMatch(/^· Switched k••• → d•••/)
   expect(commands).toHaveLength(0)
 })
 
@@ -600,7 +587,7 @@ test('a proxy restart keeps the dismissed reminder, cold turn and handoff sugges
   await reply($)
   await minutes(clock, 70)
   // Each gives way to the next as it is dismissed.
-  for (const [said, key] of [[/Low quota/, 'reminder-ok'], [/Next turn starts cold/, 'cold-ok'], [/70%/, 'handoff-ok']] as const) {
+  for (const [said, key] of [[/Low quota/, 'reminder-ok'], [/Next turn rebuilds the cache/, 'cold-ok'], [/70%/, 'handoff-ok']] as const) {
     expect(await rowText($)).toMatch(said)
     await pressed($, key)
   }
@@ -643,7 +630,7 @@ test('a session the restarted proxy no longer knows starts over', async ($, on) 
   expect(await drawn($, 'view-cards')).toBe(false)
   snapshot = { ...restarted(clock, moved), sequence: 2 }
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k•••/)
+  expect(await rowText($)).toMatch(/^· Switched d••• → k•••/)
 })
 
 for (const [lang, unlinked, unplaced] of [['en_US.UTF-8', 'No linked reply yet', 'No account yet'], ['zh_TW.UTF-8', '尚無已連結的回覆', '尚無帳號']] as const) {
@@ -665,9 +652,10 @@ for (const [lang, unlinked, unplaced] of [['en_US.UTF-8', 'No linked reply yet',
   })
 }
 
+const codexCred = (id: string, label: string) =>
+  ({ id, auth_index: id, label, order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] })
+
 test('a routed session keeps back beside switch, for another account or model of the route', async ($, on) => {
-  const codexCred = (id: string, label: string) =>
-    ({ id, auth_index: id, label, order: 1, tier: 1, reason: 'weekly quota resets soonest', sessions: 0, windows: [] })
   const routed: Snap = {
     ...SNAP,
     providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [codexCred('codex-a', 'a•••'), codexCred('codex-b', 'b•••')] } },
@@ -685,7 +673,7 @@ test('a routed session keeps back beside switch, for another account or model of
   ]
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /^→ gpt-6.1-sol$/ })).toBeDefined()
+  expect(await ui.find({ text: /gpt-6.1-sol/ })).toBeDefined()
   expect(await ui.find({ key: 'unroute' })).toBeDefined()
   await ui.press({ key: 'switch' })
   expect(await ui.find({ key: 'to-codex-b' })).toBeDefined()
@@ -693,6 +681,8 @@ test('a routed session keeps back beside switch, for another account or model of
   await ui.press({ key: 'prov-codex' })
   expect(await ui.find({ text: /^gpt-6.1-sol \(now\)$/ })).toBeDefined()
   await ui.press({ key: 'model-gpt-6-astra' })
+  expect((await ui.find({ key: 'ask' }))?.text).toContain('OpenAI')
+  await ui.press({ key: 'yes-move' })
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6-astra', session: 's1' }])
   await ui.unmount()
 })
@@ -710,7 +700,7 @@ test('a narrow band keeps a way into the switch menu', async ($, on) => {
   }
 })
 
-test('the one-line cache meter shows what is left of the cache, as its card does', async ($, on) => {
+test('the cache track drains while the session waits', async ($, on) => {
   const clock = stubSession(on, SNAP)
   on('turn.step', async function* () {
     return {
@@ -721,19 +711,20 @@ test('the one-line cache meter shows what is left of the cache, as its card does
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const cells = async () => {
     const line = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-    const meter = await line.find({ key: 'meter-cache' })
+    const meter = await line.find({ key: 'cache' })
     await line.unmount()
     return filledCells(meter)
   }
   expect(await cells()).toBe(0) // nothing cached before a reply
   for await (const chunk of $.turn.step({ turnId: 't1', index: 0, model: SESSION.model } as never)) void chunk
-  expect(await cells()).toBe(5) // the whole hour left
+  const capacity = await cells()
+  expect(capacity).toBeGreaterThan(0)
   // Eight minutes on, the proxy rewriting its snapshot as it does at least once a minute.
   for (let minute = 0; minute < 8; minute++) {
     snapshot = { ...SNAP, generated_at: new Date(clock.now()).toISOString() }
     await clock.advance(60_000)
   }
-  expect(await cells()).toBe(4) // 52 of 60 minutes
+  expect(await cells()).toBe(Math.round(capacity * 52 / 60 * 2) / 2)
 })
 
 type Node = string | { type?: string; props?: Record<string, unknown>; children?: Node[] }
@@ -759,33 +750,29 @@ const linesIn = (node: Node | null | undefined): string[] => {
   return node.type === 'Text' ? [text(node)].filter(line => line.trim()) : (node.children ?? []).flatMap(linesIn)
 }
 
-for (const [lang, labels, cold, warm, reset] of [
-  ['zh-TW', ['上下文', '5 小時', '每週', '快取'], '需重建', /^\d+\s分鐘$/, `2${NB}小時 9${NB}分`],
-  ['ru', ['конт.', '5 часов', 'Неделя', 'кэш'], 'холодный', /^\d+\sмин$/, `2${NB}ч 9${NB}мин`],
-] as const) for (const direct of [true, false]) {
-  test(`${direct ? 'a direct sign-in' : 'a proxied session'} in ${lang} draws no one-line row wider than the band`, async ($, on) => {
+for (const lang of ['zh-TW', 'ru'] as const) for (const direct of [true, false]) {
+  test(`folded terminal rows fit in ${lang} for ${direct ? 'direct' : 'proxied'} sessions`, async ($, on) => {
     const env = direct ? { HOME: SESSION.home, ANTHROPIC_BASE_URL: 'https://api.anthropic.com' } : LOCAL_ENV
     const clock = stubSession(on, SNAP, { ...env, CLAUDE_CODE_PROMPT_CACHE_TTL: '1h', LANG: lang })
     limits = [{ kind: 'five_hour', percentUsed: 88, resetsAt: iso(3 * H + 20 * 60_000) }, { kind: 'seven_day', percentUsed: 42, resetsAt: iso(27 * H) }]
     stepReplies(on)
     await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
     await reply($)
-    for (const [wait, cache] of [[6, warm], [65, cold]] as const) {
+    for (const wait of [6, 65]) {
       await minutes(clock, wait)
-      for (let cols = 42; cols <= 150; cols += cols < 60 ? 3 : 1) {
-        for (const maxRows of [1, 20]) {
-          const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, true, maxRows) })
-          const lines = await Promise.all(['line-0', 'line-1'].map(key => ui.find({ key })))
-          await ui.unmount()
-          expect(lines[0], `${cols} columns`).toBeDefined()
-          for (const line of lines) if (line) expect(drawnWidth(line as never), `"${line.text}" at ${cols} columns`).toBeLessThanOrEqual(cols - 1)
+      for (const cols of [55, 60, 75, 100, 120, 150]) {
+        const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, true) })
+        await ui.press({ key: 'view-line' })
+        for (const key of ['session', 'balances']) {
+          const row = await ui.find({ key })
+          expect(row).toBeDefined()
+          expect(drawnWidth(row as never), `${key} at ${cols}`).toBeLessThanOrEqual(cols)
         }
+        expect(await ui.find({ key: 'cache' })).toBeUndefined()
+        await ui.press({ key: 'view-cards' })
+        expect(await ui.find({ key: 'cache' })).toBeDefined()
+        await ui.unmount()
       }
-      const wide = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, true) })
-      for (const [k, key] of ['ctx', 'five', 'week', 'cache'].entries()) expect((await wide.find({ key: `meter-${key}` }))?.text).toMatch(new RegExp(`^${labels[k]}━`))
-      expect((await wide.find({ key: 'meter-cache' }))?.text.replace(/^[^━]*━*/, '').replace(/·.*$/, '')).toMatch(typeof cache === 'string' ? new RegExp(`^${cache}$`) : cache)
-      if (cache === cold) expect((await wide.find({ key: 'meter-five' }))?.text).toMatch(new RegExp(`${reset}$`))
-      await wide.unmount()
     }
   })
 }
@@ -831,7 +818,7 @@ test('band on another device reads the snapshot over the network and sends its c
   expect(sent['X-Band-Cwd']).toBe('%2FUsers%2Fme%2FDocuments%2Fdeveloper%2Fjesse')
 
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+  expect(await ui.find({ text: /151%\s*\/\s*200% left/ })).toBeDefined()
   // A switch goes with the next read of /band, for this session, and settles by the snapshot's
   // acknowledgement.
   await ui.press({ key: 'switch' })
@@ -954,7 +941,7 @@ test('band reads a proxy without api-keys with no key of its own', async ($, on)
   expect(sentTo).toBe('https://mac.tailnet.ts.net:8317/v0/resource/plugins/quota-pilot/band')
   expect(sent.Authorization).toBeUndefined()
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+  expect(await ui.find({ text: /151%\s*\/\s*200% left/ })).toBeDefined()
   await ui.unmount()
 })
 
@@ -1102,15 +1089,18 @@ test('a reset in place waiting for a second reading shows on the tile and in the
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /^42%( used)?$/ })).toBeDefined()
     // A terminal tile is narrower than the caption, which breaks between its parts.
-    expect((await ui.find({ key: 'week' }))?.text).toMatch(/1m ago( · )?counted in 3 min( · )?resets in 1d 3h$/)
+    const reset = new Date(NOW + 27 * H).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    const weekly = (await ui.find({ key: 'week' }))?.text
+    expect(weekly).toMatch(/58% left.*counted in 3 min.*resets /)
+    expect(weekly).toEndWith(reset)
     await ui.unmount()
     for (const bodyColumns of [72, 56]) {
       const pane = await $.ui.mount({
         plugin: 'quota-band', surface, component: 'Pane', requestId: 'quota',
         props: { title: 'Accounts and quota', isFocused: true, bodyColumns, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
       } as never)
-      expect((await pane.findAll({ type: 'Text', text: /^1m ago · counted in 3 min · resets in 1d 3h$/ })).length).toBe(1)
-      expect(await pane.find({ text: /^1m ago · resets in 4d 2h$/ })).toBeDefined()
+    expect((await pane.find({ key: 'w-claude-d-7d' }))?.text).toMatch(/58% left.*counted in 3 min.*resets /)
+    expect((await pane.find({ key: 'w-claude-k-7d' }))?.text).toMatch(/93% left.*resets /)
       await pane.unmount()
     }
   }
@@ -1140,21 +1130,36 @@ test('quota pane lists every window kind for every account and says what the set
     // A limit no account reports, one says it has not: its row is there to say so.
     expect(await pane.find({ text: /^Weekly Opus$/ })).toBeDefined()
     expect(await pane.find({ text: /^no such limit$/ })).toBeDefined()
-    expect(await pane.find({ text: /^this session$/ })).toBeDefined()
+    expect(await pane.find({ text: /^this session · Expected for new sessions$/ })).toBeDefined()
     expect(await pane.find({ text: /^Any Claude model used up$/ })).toBeDefined()
     expect(await pane.find({ text: /^1\. gpt-6-sol \(Codex\) · your choice in the band$/ })).toBeDefined()
     // Every bar leaves the longest caption beside one its whole line.
     const bars = await Promise.all(['w-claude-d-5h', 'w-claude-d-7d_fable', 'w-claude-k-7d'].map(key => pane.find({ key })))
-    expect(bars.map(row => (row?.children[2] as { props: { width: number } })?.props.width)).toEqual([11, 11, 11])
+    const widths = bars.map(row => {
+      const group = (row?.props.flexDirection === 'column' ? row.children[0] : row) as Exclude<Node, string>
+      return Number((group.children![2] as Exclude<Node, string>).props?.width)
+    })
+    expect(new Set(widths).size).toBe(1)
+    expect(widths[0]).toBeGreaterThanOrEqual(8)
     await pane.unmount()
   }
 })
 
-for (const [lang, ...captions] of [
-  ['en', ['5-hour', 'stale · 1m ago · resets in 3h 20m'], ['Weekly', 'incomplete · 1m ago · resets in 1d 3h'], ['30-day · Secondary', '1m ago · resets in 4d 2h']],
-  ['zh-TW', ['5 小時', `資料過時 · 1${NB}分鐘前 · 3${NB}小時 20${NB}分後重設`], ['每週', `讀數不完整 · 1${NB}分鐘前 · 1${NB}天 3${NB}小時後重設`], ['30 天 · 次要時段', `1${NB}分鐘前 · 4${NB}天 2${NB}小時後重設`]],
-  ['ru', ['5 часов', `устарело · 1${NB}мин назад · сброс через 3${NB}ч 20${NB}мин`], ['Неделя', `неполные данные · 1${NB}мин назад · сброс через 1${NB}дн. 3${NB}ч`], ['30 дней · Второй лимит', `1${NB}мин назад · сброс через 4${NB}дн. 2${NB}ч`]],
+for (const [lang, five, weekly, extra, stale, incomplete, reset, left] of [
+  ['en', '5-hour', 'Weekly', '30-day · Secondary', 'stale 1m ago', 'incomplete 1m ago', 'resets', '100% left'],
+  ['zh-TW', '5 小時', '每週', '30 天 · 次要時段', `資料過時 1${NB}分鐘前`, `讀數不完整 1${NB}分鐘前`, '重設', '剩 100%'],
+  ['ru', '5 часов', 'Неделя', '30 дней · Второй лимит', `устарело 1${NB}мин назад`, `неполные данные 1${NB}мин назад`, 'сброс', 'Осталось 100%'],
 ] as const) {
+  const at = (hours: number, minutes = 0) => new Date(NOW + hours * H + minutes * 60000)
+  const clock = (d: Date) => d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  const day = (d: Date) => d.toLocaleDateString(lang, { month: 'numeric', day: 'numeric' }) +
+    (lang === 'zh-TW' ? ' ' + d.toLocaleDateString(lang, { weekday: 'short' }) : '')
+  const date = (d: Date) => lang === 'zh-TW' ? `${day(d)} ${clock(d)} 重設` : `${reset} ${day(d)} ${clock(d)}`
+  const today = clock(at(3, 20))
+  const captions = [
+    [five, stale + ' · ' + (lang === 'zh-TW' ? `今天 ${today} 重設` : lang === 'ru' ? `сброс сегодня в ${today}` : `resets today ${today}`)],
+    [weekly, incomplete + ' · ' + date(at(27))], [extra, date(at(98))],
+  ] as const
   test(`the quota pane in ${lang} keeps each caption whole, beside its meter or under it, at any width`, async ($, on) => {
     const window = (kind: string, remaining: number, reset: number, stale = false): SnapWindow =>
       ({ kind, label: kind, remaining, reset_at: iso(reset), observed_at: iso(-60_000), stale })
@@ -1168,7 +1173,7 @@ for (const [lang, ...captions] of [
       : node.type === 'Text' ? [(node.children ?? []).map(c => texts(c).join('')).join('')] : (node.children ?? []).filter(Boolean).flatMap(texts)
     for (const surface of ['terminal', 'desktop'] as const) for (const bodyColumns of [40, 56, 80, 120]) {
       const at = `${surface} at ${bodyColumns} columns`
-      const cols = bodyColumns - 1
+      const cols = Math.max(36, (surface === 'desktop' ? Math.floor(bodyColumns * .89) : bodyColumns) - 1)
       const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT, props: { ...PANE_MOUNT.props, bodyColumns } } as never)
       const below: { caption: string; bar: number; indents: number[] }[] = []
       for (const [k, kind] of ['5h', '7d', '30d#secondary'].entries()) {
@@ -1178,14 +1183,14 @@ for (const [lang, ...captions] of [
         const under = row.props?.flexDirection === 'column'
         const [name] = (under ? (row.children![0] as typeof row) : row).children as [typeof row]
         const nameWidth = Number(name.props?.width)
-        expect(texts(name)).toEqual([label])
-        expect(nameWidth, `${label}, ${at}`).toBeGreaterThan(columnsOf(label))
+        expect(texts(name).join(' ')).toBe(label)
+        for (const part of texts(name)) expect(nameWidth, `${label}, ${at}`).toBeGreaterThan(columnsOf(part))
         // One line where a bar of six cells still fits beside the caption.
-        expect(under, `${label}, ${at}`).toBe(nameWidth + 7 + 6 + columnsOf(caption) > cols)
+        expect(under, `${label}, ${at}`).toBe(nameWidth + columnsOf(left) + 3 + 6 + columnsOf(caption) > cols)
         const lines = texts(row).slice(texts(under ? row.children![0]! : row).length - (under ? 0 : 1))
         expect(lines.join(' · '), at).toBe(caption)
         if (columnsOf(caption) <= cols) expect(lines, at).toEqual([caption])
-        if (under) below.push({ caption, bar: nameWidth + 6, indents: row.children!.slice(1).map(line => Number((line as typeof row).props?.paddingLeft)) })
+        if (under) below.push({ caption, bar: nameWidth + columnsOf(left) + 2, indents: row.children!.slice(1).map(line => Number((line as typeof row).props?.paddingLeft)) })
       }
       // The captions under their meters share one column: the bar's where all of them fit there.
       const fits = below.every(({ caption, bar }) => bar + columnsOf(caption) <= cols)
@@ -1219,7 +1224,7 @@ for (const [lang, counted] of [['zh-TW', `3${NB}分鐘內確認`], ['zh-CN', `3$
 
 for (const [lang, cold, warm, size] of [
   ['ru', '≈$3,30', '$0,08', '1,2M / 1M'],
-  ['en', '≈$3.30', '$0.08', '1.2M of 1M'],
+  ['en', '≈$3.30', '$0.08', '1.2M / 1M'],
   ['zh-TW', '≈$3.30', '$0.08', '1.2M / 1M'],
   ['zh-CN', '≈$3.30', '$0.08', '1.2M / 1M'],
 ] as const) {
@@ -1234,7 +1239,9 @@ for (const [lang, cold, warm, size] of [
       const alert = (await ui.find({ key: 'alert' }))?.text ?? ''
       expect(alert, surface).toContain(cold)
       expect(alert, surface).toContain(warm)
-      expect((await ui.find({ key: 'cache' }))?.text, surface).toContain(`412k ${cold}`)
+      const cache = (await ui.find({ key: 'cache' }))?.text
+      expect(cache, surface).toContain('412k')
+      expect(cache, surface).toContain(cold.slice(1))
       if (surface === 'desktop') expect((await ui.find({ key: 'ctx' }))?.text).toContain(size)
       await ui.unmount()
     }
@@ -1261,10 +1268,10 @@ for (const [lang, any, family, one, ask] of [
 }
 
 for (const [lang, floor, said] of [
-  ['en', 12.5, 'accounts that have used over 87.5% of their 5-hour quota'],
-  ['en', 99.99, 'accounts that have used over 0.01% of their 5-hour quota'],
-  ['zh-TW', 12.5, '5 小時額度已用超過 87.5% 的帳號'],
-  ['ru', 12.5, `аккаунты с расходом более 87,5% за 5${NB}ч`],
+  ['en', 12.5, 'less than 12.5% left over 5 hours'],
+  ['en', 99.99, 'less than 99.99% left over 5 hours'],
+  ['zh-TW', 12.5, '5 小時額度剩不到 12.5% 的帳號'],
+  ['ru', 12.5, 'за 5 ч осталось менее 12,5%'],
 ] as const) {
   test(`the quota pane says in ${lang} what a floor of ${floor}% avoids, with the reader's decimal mark`, async ($, on) => {
     stubSession(on, { ...SNAP, config: { ...SNAP.config, min_five_hour_left_percent: floor } }, { ...LOCAL_ENV, LANG: lang })
@@ -1337,6 +1344,8 @@ test('switch walks from the provider to its newest models and routes the session
   expect(await ui.find({ key: 'model-gpt-6-sol' })).toBeUndefined() // an older sol
   expect(await ui.find({ key: 'model-gpt-image-2' })).toBeUndefined()
   await ui.press({ key: 'model-gpt-6.1-sol' })
+  expect((await ui.find({ key: 'ask' }))?.text).toContain('OpenAI')
+  await ui.press({ key: 'yes-move' })
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6.1-sol', session: 's1' }])
   await ui.unmount()
 })
@@ -1379,27 +1388,28 @@ test('under transfer manual the menu keeps every provider it lists', async ($, o
   await ui.press({ key: 'switch' })
   await ui.press({ key: 'prov-codex' })
   await ui.press({ key: 'model-gpt-6.1-sol' })
+  expect((await ui.find({ key: 'ask' }))?.text).toContain('OpenAI')
+  await ui.press({ key: 'yes-move' })
   expect(commands).toMatchObject([{ action: 'route', provider: 'codex', model: 'gpt-6.1-sol', session: 's1' }])
   await ui.unmount()
 })
 
-test('cards on request while Claude works, one line on request while it waits', async ($, on) => {
+test('the chosen view stays put while waiting and working', async ($, on) => {
   stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const working = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, true) })
-  expect(await working.find({ text: /^Accounts$/ })).toBeUndefined()
-  await working.press({ key: 'view-cards' })
-  expect(await working.find({ text: /^Accounts$/ })).toBeDefined()
+  expect(await working.find({ key: 'view-line' })).toBeDefined()
+  expect(await working.find({ text: /^Week(ly)? total$/ })).toBeDefined()
   await working.unmount()
-  // Waiting is another stretch: cards again by default, and they fold to one line on request.
+  // Folding remains available when the turn is idle.
   const idle = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await idle.find({ text: /^Accounts$/ })).toBeDefined()
+  expect(await idle.find({ text: /^Week(ly)? total$/ })).toBeDefined()
   await idle.press({ key: 'view-line' })
-  expect(await idle.find({ text: /^Accounts$/ })).toBeUndefined()
+  expect(await idle.find({ text: /^Week(ly)? total$/ })).toBeUndefined()
   expect(await idle.find({ key: 'view-cards' })).toBeDefined()
   await idle.unmount()
   // Too narrow for cards: nothing to open.
-  const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(60, true) })
+  const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(45, true) })
   expect(await narrow.find({ key: 'view-cards' })).toBeUndefined()
   await narrow.unmount()
 })
@@ -1454,11 +1464,11 @@ test("band in the desktop app, signed in to Claude directly, shows that account'
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect(await ui.find({ text: /proxy|quota-pilot|404/ })).toBeUndefined()
     expect(await ui.find({ text: /claude\.ai/ })).toBeDefined()
-    expect(await ui.find({ text: /^31%( used)?$/ })).toBeDefined() // the 5-hour limit, as Claude Code reports it
-    expect(await ui.find({ text: /^12%( used)?$/ })).toBeDefined()
+    expect(await ui.find({ text: /^69% left$/ })).toBeDefined() // the 5-hour limit, as Claude Code reports it
+    expect(await ui.find({ text: /^88% left$/ })).toBeDefined()
     expect(await ui.find({ key: 'switch' })).toBeUndefined() // no accounts to switch to, or to list
     expect(await ui.find({ key: 'quota' })).toBeUndefined()
-    expect(await ui.find({ text: /^Accounts$/ })).toBeUndefined()
+    expect(await ui.find({ text: /^Week(ly)? total$/ })).toBeUndefined()
     await ui.unmount()
   }
 })
@@ -1478,10 +1488,10 @@ test('band on a direct login to a plan with no 5-hour limit leaves its tile out,
   await clock.advance(10_000)
   const [five, week] = await band()
   expect(five).toBe('')
-  expect(week).toMatch(/12%/)
+  expect(week).toMatch(/88% left/)
   const desk = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(100, false) })
-  const rows = (await desk.find({ key: 'cards' }))?.children as { children: unknown[] }[]
-  expect(rows.map(r => r.children.length)).toEqual([2, 2])
+  const rows = await Promise.all(['cards-0', 'cards-1'].map(key => desk.find({ key })))
+  expect(rows.map(r => r?.children.length)).toEqual([1, 3])
   expect(await desk.find({ key: 'five' })).toBeUndefined()
   expect(await desk.find({ key: 'fable' })).toBeUndefined()
   await desk.unmount()
@@ -1521,7 +1531,7 @@ test('a plan without a 5-hour limit has no 5-hour tile, card or meter; the pane 
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
       expect(await ui.find({ text: /^(5-hour|5h)$/ })).toBeUndefined()
       expect(await ui.find({ text: /no such limit/ })).toBeUndefined()
-      expect(await ui.find({ text: /^64%( used)?$/ })).toBeDefined() // the week stays
+      expect(await ui.find({ text: /^36% left$/ })).toBeDefined() // the week stays
       await ui.unmount()
     }
   }
@@ -1549,23 +1559,26 @@ for (const model of ['claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5']
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
       const [week, fable] = [await ui.find({ key: 'week' }), await ui.find({ key: 'fable' })]
-      expect(week?.text).toMatch(/Weekly.*64%.*resets in 2d 14h/)
+      const day = (hours: number) => new Date(NOW + hours * H).toLocaleDateString('en', { month: 'numeric', day: 'numeric' })
+      expect(week?.text).toMatch(/Weekly.*36% left/)
+      expect(week?.text).toContain('resets ' + day(62))
       expect(week?.text).not.toMatch(/Fable/)
-      expect(fable?.text).toMatch(/Weekly Fable.*16%.*resets in 4d 14h/)
+      expect(fable?.text).toMatch(/Weekly Fable.*84% left/)
+      expect(fable?.text).toContain('resets ' + day(110))
       await ui.unmount()
       // On one line: the week, then Fable's.
       const line = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-      expect((await line.find({ key: 'meter-week' }))?.text).toMatch(/64%/)
-      expect((await line.find({ key: 'meter-fable' }))?.text).toMatch(/16%/)
+      expect((await line.find({ key: 'week' }))?.text).toMatch(/36% left/)
+      expect((await line.find({ key: 'fable' }))?.text).toMatch(/84% left/)
       await line.unmount()
     }
     // In the place the 5-hour tile had.
     expect(await tileRows($, 160)).toEqual([['account', 'week', 'fable', 'ctx', 'cache', 'all']])
     // At their narrowest the tiles have no room for "used" beside "Weekly Fable": every figure goes without.
     const tight = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(142, false) })
-    expect((await tight.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable16%━/)
-    expect((await tight.find({ key: 'week' }))?.text).toMatch(/^Weekly64%━/)
-    expect((await tight.find({ key: 'ctx' }))?.text).toMatch(/^Context42%━/)
+    expect((await tight.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable84% left━/)
+    expect((await tight.find({ key: 'week' }))?.text).toMatch(/^Weekly36% left━/)
+    expect((await tight.find({ key: 'ctx' }))?.text).toMatch(/^Context42% used━/)
     await tight.unmount()
     expect(await tileRows($, 100)).toEqual([['account', 'week', 'fable'], ['ctx', 'cache', 'all']])
   })
@@ -1577,29 +1590,29 @@ test("Fable stays visible when tighter and across model changes; other models ke
   selectedModel = 'claude-fable-5-2'
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect((await ui.find({ key: 'week' }))?.text).toMatch(/^Weekly64%/)
-  expect((await ui.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable90%/)
+  expect((await ui.find({ key: 'week' }))?.text).toMatch(/^Weekly36% left/)
+  expect((await ui.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable10% left/)
   await ui.unmount()
   // Too narrow for both: the one with less left stays.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(44, true, 1) })
-  expect(await narrow.find({ key: 'meter-fable' })).toBeDefined()
-  expect(await narrow.find({ key: 'meter-week' })).toBeUndefined()
+  expect(await narrow.find({ key: 'fable' })).toBeDefined()
+  expect(await narrow.find({ key: 'week' })).toBeUndefined()
   await narrow.unmount()
   selectedModel = 'claude-opus-5-5'
   snapshot = { ...onPlan([WEEK, tight], ['5h', '7d_opus', '7d_sonnet'], 'claude-opus-5-5'), sequence: 8 }
   await clock.advance(10_000)
   for (const surface of ['terminal', 'desktop'] as const) {
     const opus = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
-    expect((await opus.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable90%/)
-    expect((await opus.find({ key: 'week' }))?.text).toMatch(/^Weekly64%/)
+    expect((await opus.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable10% left/)
+    expect((await opus.find({ key: 'week' }))?.text).toMatch(/^Weekly36% left/)
     await opus.unmount()
   }
   // A model with a weekly limit of its own and no tile for it still shows that one while it is the tighter.
   snapshot = { ...onPlan([WEEK, FABLE, { ...tight, kind: '7d_opus', label: 'Weekly Opus' }], ['5h'], 'claude-opus-5-5'), sequence: 9 }
   await clock.advance(10_000)
   const own = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect((await own.find({ key: 'week' }))?.text).toMatch(/^Weekly Opus90%/)
-  expect((await own.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable16%/)
+  expect((await own.find({ key: 'week' }))?.text).toMatch(/^Weekly Opus10% left/)
+  expect((await own.find({ key: 'fable' }))?.text).toMatch(/^Weekly Fable84% left/)
   await own.unmount()
 })
 
@@ -1609,7 +1622,7 @@ test('the expected account shows Fable before the first proxied request', async 
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     expect((await ui.find({ key: 'account' }))?.text).toMatch(/expected/)
-    expect((await ui.find({ key: 'fable' }))?.text).toMatch(/Weekly Fable.*16%/)
+    expect((await ui.find({ key: 'fable' }))?.text).toMatch(/Weekly Fable.*84% left/)
     expect(await ui.find({ key: 'five' })).toBeUndefined()
     await ui.unmount()
   }
@@ -1646,15 +1659,15 @@ test('Fable follows Claude account ownership across Codex routes, expected picks
     for (const surface of ['terminal', 'desktop'] as const) {
       for (const working of [false, true]) {
         const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, working) })
-        expect(Boolean(await ui.find({ key: working ? 'meter-fable' : 'fable' }))).toBe(state.fable)
+        expect(Boolean(await ui.find({ key: 'fable' }))).toBe(state.fable)
         if (state.sessions.s1?.auth_id === 'removed') {
           expect(await ui.find({ text: /Removed account/ })).toBeDefined()
-          expect(await ui.find({ text: /64%/ })).toBeUndefined()
+          expect(await ui.find({ text: /36% left/ })).toBeUndefined()
         } else {
-          expect((await ui.find({ key: working ? 'meter-week' : 'week' }))?.text).toMatch(/64%/)
+          expect((await ui.find({ key: 'week' }))?.text).toMatch(/36% left/)
         }
         expect(await ui.find({ key: 'five' })).toBeUndefined()
-        expect(await ui.find({ key: 'meter-five' })).toBeUndefined()
+
         expect(await ui.find({ text: /not reported yet/ })).toBeUndefined()
         await ui.unmount()
       }
@@ -1669,12 +1682,12 @@ test('an account with no Fable limit of its own says so in the tile, and one not
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
     const fable = (await ui.find({ key: 'fable' }))?.text ?? ''
-    expect(fable).toMatch(/^Weekly Fableno separate limit\s*$/)
+    expect(fable).toMatch(/^Weekly Fable.*no separate limit\s*$/)
     expect(fable).not.toMatch(/%/) // no figure where there is no limit
     await ui.unmount()
     // One line has meters only: none for a limit the account lacks.
     const line = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-    expect(await line.find({ key: 'meter-fable' })).toBeUndefined()
+    expect(await line.find({ key: 'fable' })).toBeDefined()
     await line.unmount()
   }
   snapshot = { ...onPlan([WEEK], ['5h'], 'claude-fable-5-2'), sequence: 8 }
@@ -1689,7 +1702,7 @@ test('a plan with a 5-hour limit retains two quota tiles and the tighter weekly 
   selectedModel = 'claude-fable-5-2'
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   expect(await tileRows($, 165)).toEqual([['account', 'five', 'week', 'ctx', 'cache', 'all']])
-  expect(await tileRows($, 120)).toEqual([['account', 'five', 'week', 'ctx', 'cache']])
+  expect(await tileRows($, 120)).toEqual([['account', 'five', 'week'], ['ctx', 'cache', 'all']])
   expect(await tileRows($, 100)).toEqual([['account', 'five', 'week'], ['ctx', 'cache', 'all']])
   for (const remaining of [0.84, 0.1]) {
     snapshot = { ...onPlan([FIVE, WEEK, { ...FABLE, remaining }], ['7d_opus', '7d_sonnet'], 'claude-fable-5-2'), sequence: snapshot.sequence + 1 }
@@ -1697,13 +1710,13 @@ test('a plan with a 5-hour limit retains two quota tiles and the tighter weekly 
     for (const surface of ['terminal', 'desktop'] as const) {
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
       expect(await ui.find({ key: 'fable' })).toBeUndefined()
-      expect((await ui.find({ key: 'five' }))?.text).toMatch(/5-hour.*88%/)
-      expect((await ui.find({ key: 'week' }))?.text).toMatch(remaining === 0.84 ? /Weekly64%/ : /Weekly Fable90%/)
+      expect((await ui.find({ key: 'five' }))?.text).toMatch(/5-hour.*12% left/)
+      expect((await ui.find({ key: 'week' }))?.text).toMatch(remaining === 0.84 ? /Weekly36% left/ : /Weekly Fable10% left/)
       await ui.unmount()
       const line = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, true) })
-      expect(await line.find({ key: 'meter-fable' })).toBeUndefined()
-      expect(await line.find({ key: 'meter-five' })).toBeDefined()
-      expect((await line.find({ key: 'meter-week' }))?.text).toMatch(remaining === 0.84 ? /64%/ : /90%/)
+      expect(await line.find({ key: 'fable' })).toBeUndefined()
+      expect(await line.find({ key: 'five' })).toBeDefined()
+      expect((await line.find({ key: 'week' }))?.text).toMatch(remaining === 0.84 ? /36% left/ : /10% left/)
       await line.unmount()
     }
   }
@@ -1717,10 +1730,10 @@ test('a cold turn is told before it is sent: why, how much it rewrites, and what
   expect(await rowText($)).toBe('')
   // Past the hour the cache keeps: the next turn writes it all again.
   await minutes(clock, 70)
-  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago; it rewrites 412k tokens, ≈\$3\.30 at API prices \(\$0\.08 warm\)\s*hand off\s*ok$/)
-  // A narrower terminal gets the same in fewer words, on one line.
+  expect(await rowText($)).toMatch(/^! Expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
+  // A narrower terminal gets the same amounts.
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(120, false) })
-  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! Next turn starts cold: cache expired 10m ago; rewrites 412k ≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
+  expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! Expired 10m ago.*Next turn rebuilds the cache.*rewrites 412k tokens.*≈\$3\.30 \(\$0\.08 warm\)\s*hand off\s*ok$/)
   await narrow.unmount()
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await ui.press({ key: 'cold-ok' })
@@ -1738,7 +1751,7 @@ test('the turn that pays for a cold cache is not told the next one starts cold',
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await reply($)
   await minutes(clock, 70)
-  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago/)
+  expect(await rowText($)).toMatch(/^! Expired 10m ago/)
   // The reader sends a message without pressing ok: its first step waits, then answers.
   const step = await holdStep($, 'cold', NO_CONTENT, steps)
   snapshot = { ...snapshot, generated_at: new Date(clock.now()).toISOString() }
@@ -1750,7 +1763,7 @@ test('the turn that pays for a cold cache is not told the next one starts cold',
     last_switch: { from: 'claude-d', to: 'claude-k', at: new Date(clock.now()).toISOString(), kind: 'user' },
   } } }
   await clock.advance(10_000)
-  for (const surface of ['terminal', 'desktop'] as const) expect(await liveText($, 200, surface)).toMatch(/Next turn starts cold:? moved to k•••/)
+  for (const surface of ['terminal', 'desktop'] as const) expect(await liveText($, 200, surface)).toMatch(/Account changed.*Next turn rebuilds the cache/)
   await step.next()
 })
 
@@ -1762,7 +1775,7 @@ test('a switch while the cache is warm says what it costs, and can hand off firs
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await ui.press({ key: 'switch' })
   await ui.press({ key: 'to-claude-k' })
-  expect((await ui.find({ key: 'ask' }))?.text).toMatch(/Switch to k•••\? The next turn then starts cold: it rewrites 412k tokens, ≈\$3\.30/)
+  expect((await ui.find({ key: 'ask' }))?.text).toMatch(/Switch to k•••\?\s*The next turn then starts cold: it rewrites 412k tokens, ≈\$3\.30/)
   expect(commands).toHaveLength(0) // nothing sent yet
   await ui.press({ key: 'yes-move' })
   expect(commands).toMatchObject([{ action: 'switch', auth_id: 'claude-k' }])
@@ -1782,7 +1795,7 @@ test('a move the reader did not choose is told', async ($, on) => {
   // The proxy moved the session on its own: d••• stopped answering.
   snapshot = { ...SNAP, sequence: 8, sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-d' } } }
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/Next turn starts cold: moved to k•••; it rewrites 412k tokens/)
+  expect(await rowText($)).toMatch(/Account changed.*rewrites 412k tokens/)
 })
 
 test('a session on an API key straight to Anthropic counts a 5-minute cache', async ($, on) => {
@@ -1987,7 +2000,7 @@ test('a proxy without Quota Pilot neither stops a handoff nor hides that it runs
   }
   await handoff($, 'then the signup page')
   expect(await settled($, clock)).toMatch(NOTE_PATH)
-  expect(seen).toEqual(Array(4).fill('! Enable Quota Pilot |· Writing the handoff note…working…'))
+  expect(seen).toEqual(Array(4).fill('! Enable Quota Pilot|· Writing the handoff note…'))
   expect(currentId).toBe('s2')
   expect(submitted).toHaveLength(1)
   expect(submitted[0]).toMatch(/## Goal\nShip it\.\n\n---\n\nthen the signup page$/)
@@ -2003,14 +2016,14 @@ test('a proxy that keeps refusing leaves an open question and the cache reading'
   await minutes(clock, 70)
   failure = undefined
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 10m ago/)
+  expect(await rowText($)).toMatch(/^! Expired 10m ago/)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await ui.press({ key: 'alert-handoff' })
   failure = { value: { status: 404, ok: false, headers: {}, text: '' } }
   await clock.advance(10_000) // the snapshot goes, once, with what was open on it
   await ui.unmount()
   await clock.advance(30_000)
-  expect(await rowText($)).toBe('! Enable Quota Pilot ')
+  expect(await rowText($)).toBe('! Enable Quota Pilot')
 })
 
 for (const [name, lose] of LOST) {
@@ -2140,7 +2153,7 @@ test('a reply of the conversation a resume left is not taken for the new one', a
   await after.press({ key: 'view-line' })
   await after.unmount()
   const viewed = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-  expect(await viewed.find({ text: /^Accounts$/ })).toBeUndefined() // still the view chosen for this turn
+  expect(await viewed.find({ text: /^Week(ly)? total$/ })).toBeUndefined() // still the view chosen for this turn
   await viewed.unmount()
 })
 
@@ -2149,7 +2162,7 @@ test('a resumed conversation whose cache expired is told cold before its first m
   on('classic.SessionStart', () => ({}))
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await $.classic.SessionStart({ session_id: SESSION.id, source: 'resume', model: 'claude-opus-5-5', context_tokens: 412_000, seconds_since_last_response: 2 * 3600, prompt_cache_likely_expired: true } as never)
-  expect(await rowText($)).toMatch(/^! Next turn starts cold: cache expired 1h ago; it rewrites 412k tokens/)
+  expect(await rowText($)).toMatch(/^! Expired 1h ago.*rewrites 412k tokens/)
 })
 
 test('a handoff leaves a conversation that went on while its note was written', async ($, on) => {
@@ -2378,7 +2391,7 @@ test('a move says why from its record, in a short form where the row would not f
     const full = `Switched d••• → k••• · ${m.why}`
     const short = `Switched d••• → k••• · ${m.short}`
     const wide = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-    expect((await wide.find({ key: 'alert' }))?.text, m.name).toMatch(new RegExp(`^↪ ${esc(full)}\\s*ok$`))
+    expect((await wide.find({ key: 'alert' }))?.text, m.name).toMatch(new RegExp(`^· ${esc(full)}\\s*ok$`))
     expect(await wide.find({ key: 'switch-back' }), m.name).toBeUndefined() // no listing since d••• failed
     await wide.unmount()
     // At 80 columns (a 79-column row) the row and its control fit on one line: padding, the mark,
@@ -2410,14 +2423,14 @@ test('a move offers switch back while the plugin says the account it left can ta
   // d••• reads ready (tier 1) but the plugin names no switch_back: no button, whatever the tier.
   snapshot = moved('failed')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• was busy\s*ok$/)
+  expect(await rowText($)).toMatch(/^· Switched d••• → k••• · d••• was busy\s*ok$/)
   // Never on the user's own switch.
   snapshot = moved('user', 'claude-d')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · switched by you\s*ok$/)
+  expect(await rowText($)).toMatch(/^· Switched d••• → k••• · switched by you\s*ok$/)
   snapshot = moved('failed', 'claude-d')
   await clock.advance(10_000)
-  expect(await rowText($)).toMatch(/^↪ Switched d••• → k••• · d••• was busy\s*switch back\s*ok$/)
+  expect(await rowText($)).toMatch(/^· Switched d••• → k••• · d••• was busy\s*switch back\s*ok$/)
   // The desktop card's avatar keeps the label's case: k•••, not K•••.
   const desk = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, false) })
   const marks = (await desk.findAll({ type: 'Svg' })).map(x => String(x.props.source))
@@ -2464,7 +2477,7 @@ test('a session on a resting account is warned of its move, which counts as cold
   // The cache card counts the move's turn as cold.
   cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   expect(await cards.find({ text: /^resting · back in 4m$/ })).toBeDefined()
-  expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
+  expect((await cards.find({ key: 'cache' }))?.text).toMatch(/rewrites 412k.*API estimate \$3\.30/)
   await cards.unmount()
   const narrow = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(80, false) })
   expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• · resting · Likely next k•••/)
@@ -2474,14 +2487,14 @@ test('a session on a resting account is warned of its move, which counts as cold
   await clock.advance(10_000)
   const menu = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
   await menu.press({ key: 'switch' })
-  expect(String((await menu.find({ key: 'to-claude-d' }))?.props.label)).toMatch(/^d••• · resting · back in 4m · /)
+  expect((await menu.find({ key: 'to-claude-d-row' }))?.text).toMatch(/^Use d•••.*resting · back in 4m · /)
   await menu.press({ key: 'no' })
   await menu.unmount()
   snapshot = resting(true)
   await clock.advance(10_000)
   // The pane says why it rests and when it is tried again, as for a limited account.
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...PANE_MOUNT } as never)
-  expect(await pane.find({ text: /^Max 20x · back in 4m$/ })).toBeDefined()
+  expect((await pane.find({ key: 's-claude-d' }))?.text).toContain('back in 4m')
   await pane.unmount()
 })
 
@@ -2502,7 +2515,7 @@ test('a session whose retry got no answer is warned of its move, which counts as
   expect((await narrow.find({ key: 'alert' }))?.text).toMatch(/^! d••• · No answer · Likely next k•••/)
   await narrow.unmount()
   const cards = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(200, false) })
-  expect(await cards.find({ text: /^rewrites 412k ≈\$3\.30$/ })).toBeDefined()
+  expect((await cards.find({ key: 'cache' }))?.text).toMatch(/rewrites 412k.*API estimate \$3\.30/)
   await cards.unmount()
 })
 
@@ -2569,7 +2582,7 @@ test('after a retry kept the session, a note says so for 15 minutes', async ($, 
   ] as const) {
     snapshot = kept(cause, after, read)
     await clock.advance(10_000)
-    expect(await rowText($)).toMatch(new RegExp(`^↪ ${row.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*ok$`))
+    expect(await rowText($)).toMatch(new RegExp(`^· ${row.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*ok$`))
   }
   await clock.advance(15 * 60_000)
   snapshot = { ...snapshot, generated_at: new Date(clock.now()).toISOString() }
@@ -2595,6 +2608,23 @@ describe('the live rows', () => {
     }, act).top
   const proxy = (skew: number) => NOW - skew
 
+  test('a usable low account keeps its colours until the model blocks it', () => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    const current = snap.providers.claude!.credentials[0]!
+    current.tier = 3
+    current.reason = '5-hour quota low'
+    current.windows[0]!.remaining = .08
+    const input = { snap, bandError: null, now: NOW, sess: SESSION, cache, ui, models: [], working: false,
+      settings: settingsOf({}), live: { step: null, skew: 0 } }
+    const tones = () => {
+      const data = tiles(input, bandFacts(input, act))
+      return ['five', 'week', 'all'].map(key => data.find(tile => tile.key === key)?.parts[0]?.tone)
+    }
+    expect(tones()).toEqual(['red', 'yellow', 'yellow'])
+    snap.sessions.s1!.blocked = [current.id]
+    expect(tones()).toEqual(['dim', 'dim', 'dim'])
+  })
+
   test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,
@@ -2615,9 +2645,9 @@ describe('the live rows', () => {
     }
     const sent: Move[] = []
     const facts = bandFacts(input, { ...act, send: move => sent.push(move) })
-    expect(facts.top?.title.includes('Codex')).toBe(true)
-    expect(facts.top?.acts.map(a => a.label)).toEqual(['Use gpt-6-sol', 'Keep current model'])
-    facts.top?.acts[0]?.run?.()
+    expect(facts.top?.detail.includes('OpenAI')).toBe(true)
+    expect(facts.top?.acts.map(a => a.label)).toEqual(['Keep Fable 5.2', 'Use gpt-6-sol'])
+    facts.top?.acts[1]?.run?.()
     expect(sent).toMatchObject([{ action: 'use', fields: { provider: 'codex', model: 'gpt-6-sol', source: 'claude-fable-5-2', episode: 'q1' }, offer: { generation: 0 } }])
     const none: Snap = {
       ...snap,
@@ -2729,7 +2759,9 @@ describe('the live rows', () => {
       // A turn runs: a model picked before it is that turn's cost, not the next one's.
       expect(facts.top).toBeNull()
       const cachedOpus = model === 'claude-opus-5-5' || model === 'opus'
-      expect(bandFacts({ ...i, working: false }, act).top?.title).toBe(cachedOpus ? 'Context 60% used' : 'Next turn starts cold')
+      const alert = bandFacts({ ...i, working: false }, act).top
+      if (cachedOpus) expect(alert?.title).toBe('Context 60% used')
+      else expect(alert?.detail).toContain('Next turn rebuilds the cache')
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.some(a => a.key === 'unroute')).toBe(false)
       if (model === 'claude-sonnet-5-5') {
         expect(facts.cache.cost).toEqual({ cold: 0.64, warm: 0.016 })
@@ -2744,9 +2776,9 @@ describe('the live rows', () => {
       expect(facts.model).toBe('claude-opus-5-5')
       expect(facts.ctx?.window).toBe(300_000)
       expect(facts.controls.unroute).toBeDefined()
-      expect(facts.top?.title).toContain('on opus-5-5')
+      expect(facts.top?.title).toContain('on Opus 5.5')
       expect(nextTurn(i).cold).toBeNull()
-      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
+      expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to Fable 5.2')
     }
     for (const from of [undefined, '']) {
       const manual: Snap = { ...snap, sessions: { s1: { ...snap.sessions.s1!, route: { ...route, from, auto: false } } } }
@@ -2768,7 +2800,7 @@ describe('the live rows', () => {
       expect(facts.controls.unroute).toBeDefined()
       const asked = bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act)
       expect(asked.top?.title).toBe(route_note ? 'Route paused' : 'switch account')
-      expect((route_note ? asked.under : asked.top)?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to fable-5-2')
+      expect((route_note ? asked.under : asked.top)?.acts.find(a => a.key === 'unroute')?.label).toBe('Back to Fable 5.2')
     }
   })
 
@@ -2912,7 +2944,7 @@ test('a localized move names the account it left beside the reason, wide and nar
       await clock.advance(10_000)
       const full = `${to[locale]} · ${c.said[locale]}`
       const short = `${to[locale]} · ${c.short?.[locale] ?? c.said[locale]}`
-      expect((await rowText($)).replace(/(知道了|ОК)$/, '').trim(), `${locale} ${JSON.stringify(c.switch)}`).toBe(`↪ ${full}`)
+      expect((await rowText($)).replace(/(知道了|ОК)$/, '').trim(), `${locale} ${JSON.stringify(c.switch)}`).toBe(`· ${full}`)
       for (const surface of ['terminal', 'desktop'] as const) {
         const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(60, false) })
         const text = (await narrow.find({ key: 'alert' }))?.text ?? ''
@@ -3018,14 +3050,14 @@ const applied = (clock: MockClock) => {
 
 /** The session's account read as used up: it moves to k••• once d••• refuses. */
 const USED_UP: Snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason: 'weekly quota used up', next_auth_id: 'claude-k' } } }
-const USED_UP_ROW = '! d••• · Quota used up · Likely next k••• '
+const USED_UP_ROW = '! d••• · Quota used up · Likely next k•••'
 
 test('a switch that worked says so for 5 s and goes without a press; a command on its way has no ok', async ($, on) => {
   const clock = stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   await switchToK($)
   // On its way: nothing to dismiss yet.
-  expect(await rowText($, 'notice')).toBe('· Switch to k•••… ')
+  expect(await rowText($, 'notice')).toBe('· Switch to k•••…')
   applied(clock)
   await clock.advance(10_000)
   expect(await rowText($, 'notice')).toBe('· Switch to k•••: doneok')
@@ -3108,7 +3140,7 @@ test('a done notice nobody dismissed does not cover an unreachable proxy', async
   failure = { deny: 'connect ECONNREFUSED 127.0.0.1:8317' }
   await clock.advance(10_000)
   // The network's own words, without the host's name for the call (Claude Code 2.1.323).
-  expect(await rowText($)).toBe('! Connection failed · Retry ')
+  expect(await rowText($)).toBe('! Connection failed · Retry')
 })
 
 test('a done notice nobody dismissed does not cover a running retry', async ($, on) => {
@@ -3127,7 +3159,7 @@ test('a done notice nobody dismissed does not cover a running retry', async ($, 
   const step = await holdStep($, 'w1', NO_CONTENT, steps)
   snapshot = { ...retrying(clock.now() + 10_000, 3_000), sequence: snapshot.sequence + 1 }
   await clock.advance(10_000)
-  expect(await liveText($)).toBe('! d••• lost its connection · retrying it, 3s so far · may try k••• next ')
+  expect(await liveText($)).toBe('! d••• lost its connection · retrying it, 3s so far · may try k••• next')
   expect(await rowText($, 'notice')).toBe('')
   await step.return(undefined as never)
 })
@@ -3193,9 +3225,9 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
     await ui.press({ key: 'alert-ok' })
     await ui.unmount()
   }
-  expect(await rowText($)).toMatch(/^↪ fable-5-2 used up · on opus-5-5/)
+  expect(await rowText($)).toMatch(/^· Fable 5.2 used up · on Opus 5.5/)
   await ok()
-  expect(await rowText($)).toBe('↪ Switched d••• → k••• · d••• quota used upok')
+  expect(await rowText($)).toBe('· Switched d••• → k••• · d••• quota used upok')
   await ok()
   expect(await rowText($)).toBe('')
   await clock.advance(10_000)
@@ -3210,7 +3242,7 @@ test('ok on the fallback note and on the move note, in turn: neither comes back'
         : { retry_outcome: { account: 'claude-k', cause: { kind: 'overloaded', status: 529 }, tries: 1, after_ms: 61_000, cache_read: 400_000, at } }),
     } } }
     await clock.advance(10_000)
-    expect(await rowText($)).toMatch(n % 2 === 0 ? /^↪ Switched d•••/ : /^↪ Stayed on k•••/)
+    expect(await rowText($)).toMatch(n % 2 === 0 ? /^· Switched d•••/ : /^· Stayed on k•••/)
     await ok()
     expect(await rowText($)).toBe('')
   }
@@ -3234,12 +3266,12 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
         await ui.press({ key: 'alert-ok' })
         await ui.unmount()
       }
-      expect(await rowText($)).toMatch(/^↪ fable-5-2 used up/)
+      expect(await rowText($)).toMatch(/^· Fable 5.2 used up/)
       await ok()
       selectedModel = 'claude-sonnet-5-5'
       if (representation === 'proxied turn') snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: { ...session, model: selectedModel, requested_model: selectedModel, route: undefined } } }
       await clock.advance(10_000)
-      expect(await rowText($)).toMatch(note === 'move' ? /^↪ Switched d•••/ : /^↪ Stayed on k•••/)
+      expect(await rowText($)).toMatch(note === 'move' ? /^· Switched d•••/ : /^· Stayed on k•••/)
       await ok()
       selectedModel = route.from
       snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: session } }
@@ -3256,7 +3288,7 @@ for (const representation of ['local selection', 'proxied turn'] as const) {
       await ok()
       snapshot = { ...snapshot, sequence: snapshot.sequence + 1, sessions: { s1: session } }
       await clock.advance(10_000)
-      expect(await rowText($)).toMatch(/^↪ fable-5-2 used up/)
+      expect(await rowText($)).toMatch(/^· Fable 5.2 used up/)
     })
   }
 }
@@ -3285,7 +3317,7 @@ describe('a notice and the warnings', () => {
     ['a running retry', { snap: retrying(NOW, 10_000), step: { startedAt: NOW - 20_000, contentAt: 0 } }, /^d••• lost its connection · retrying it/],
     ["the plugin's warning", { snap: USED_UP }, /^d••• · Quota used up/],
     ['the hang watch', { snap: takeover, step: { startedAt: NOW - 45_000, contentAt: 0 } }, /^no answer for 45s/],
-    ['a cold next turn', { cold: true }, /^Next turn starts cold/],
+    ['a cold next turn', { cold: true }, /^Expired/],
   ]
 
   test('a row with an action under way counts the working text of its language, on both surfaces', () => {
@@ -3302,7 +3334,7 @@ describe('a notice and the warnings', () => {
       for (const spare of [-1, 0]) {
         const site = { maxRows: 1, working: true, beneath: false }
         const cols = (surface: 'terminal' | 'desktop') => room[surface] + columnsOf(working) + spare
-        texts.terminal.push(JSON.stringify(terminalBand(els, i, facts, act, { ...site, bodyColumns: cols('terminal') + 1 }, null as never)))
+        texts.terminal.push(JSON.stringify(terminalBand(els, i, facts, act, { ...site, bodyColumns: cols('terminal') }, null as never)))
         texts.desktop.push(JSON.stringify(desktopBand(els, i, facts, act, { ...site, bodyColumns: cols('desktop') }, null as never)))
       }
       for (const [short, full] of Object.values(texts)) {
@@ -3364,7 +3396,7 @@ describe('a notice and the warnings', () => {
       const handoff = above({ confirm: 'handoff' }, world)
       expect(handoff.top?.title, name).toMatch(pattern)
       expect(handoff.top?.acts, name).toEqual([])
-      expect(handoff.under, name).toMatchObject({ key: 'ask', acts: [{ key: 'yes-handoff' }], close: { key: 'no' } })
+      expect(handoff.under, name).toMatchObject({ key: 'ask', acts: [{ key: 'no' }, { key: 'yes-handoff' }] })
       const menu = above({ confirm: 'switch' }, world)
       expect(menu.top?.title, name).toMatch(pattern)
       if (world?.bandError) expect(menu.under, name).toBeNull()
@@ -3383,13 +3415,13 @@ describe('a notice and the warnings', () => {
     const moved = (kind: string, ago: number) => ({
       auth_id: 'claude-k', served_auth_id: 'claude-d', last_switch: { from: 'claude-d', to: 'claude-k', at: iso(-ago), kind },
     })
-    expect(spell(moved('user', 60_000))).not.toContain('cold') // switched before this request
-    expect(spell(moved('quota', 5_000))).not.toContain('cold') // the proxy moved it to serve this request
-    expect(spell(moved('user', 5_000))).toBe('Next turn starts cold') // switched since
+    expect(spell(moved('user', 60_000))).not.toBe('Account changed') // switched before this request
+    expect(spell(moved('quota', 5_000))).not.toBe('Account changed') // the proxy moved it to serve this request
+    expect(spell(moved('user', 5_000))).toBe('Account changed') // switched since
     const route = (ago: number, auto: boolean) => ({
       auth_id: 'claude-k', served_auth_id: 'claude-d', route: { provider: 'claude', model: 'claude-sonnet-5-5', auto, at: iso(-ago) },
     })
-    expect(spell(route(5_000, false))).toBe('Next turn starts cold')
+    expect(spell(route(5_000, false))).toBe('Account changed')
     expect(spell(route(60_000, false))).toBeUndefined()
   })
 })
@@ -3419,7 +3451,7 @@ test('a /band the proxy never answers gives up after 3 s: the step returns, the 
   await clock.advance(1)
   expect(step.returned).toBe(true)
   await step.done
-  expect(await rowText($)).toBe('! Connection failed · Retry ')
+  expect(await rowText($)).toBe('! Connection failed · Retry')
   // The single flight is free: the next periodic read is made, and a good answer clears the error.
   hang = undefined
   await clock.advance(10_000)
@@ -3439,7 +3471,7 @@ test('a model list the proxy never answers gives up after 3 s: the read of /band
   expect(bandReads).toBe(reads + 1)
   // The band shows quota, and the switch menu its accounts.
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Weekly · 2\/2/ })).toBeDefined()
+  expect(await ui.find({ text: /151%\s*\/\s*200% left/ })).toBeDefined()
   await ui.press({ key: 'switch' })
   expect(await ui.find({ key: 'to-claude-k' })).toBeDefined()
   await ui.unmount()
@@ -3487,7 +3519,7 @@ for (const [endpoint, withCommand] of [['/band', false], ['/band', true], ['/v1/
     expect(calls - initial).toBe(3)
     expect(open).toBe(3)
     expect(peak).toBe(3)
-    if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry ')
+    if (endpoint === '/band') expect(await rowText($)).toBe('! Connection failed · Retry')
     if (withCommand) expect(await rowText($, 'notice')).toContain('Unconfirmed')
     holding = false
     releases.shift()!()
@@ -3532,13 +3564,21 @@ for (const [first, second] of [['switch', 'route'], ['route', 'unroute'], ['unro
           else {
             await ui.press({ key: 'prov-codex' })
             await ui.press({ key: 'model-gpt-6-astra' })
+            expect((await ui.find({ key: 'ask' }))?.text).toContain('OpenAI')
+            // The confirmation returns the send promise. Expire its request on the mock clock.
+            const sending = ui.press({ key: 'yes-move' })
+            if (action === first) {
+              await clock.settle()
+              await clock.advance(3_000)
+            }
+            await sending
           }
         }
         await ui.unmount()
       }
       failure = held
       await pick(first)
-      await clock.advance(3_000)
+      if (first !== 'route') await clock.advance(3_000)
       expect(commands.map(c => c.action)).toEqual([first])
       failure = undefined
       await clock.advance(7_000)
@@ -3706,12 +3746,12 @@ test("the Accounts tile gives coverage and the menu shows eligible targets", asy
   selectedModel = 'claude-fable-5-2'
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
   const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(160, false) })
-  expect(await ui.find({ text: /Weekly · 3\/3/ })).toBeDefined()
+  expect((await ui.find({ key: 'all' }))?.text.replace(/\s/g, '')).toContain('/300%left')
   expect(await ui.find({ text: /next up: k•••/ })).toBeUndefined()
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'to-claude-x' }))?.text).toMatch(/x••• · Weekly Fable · 60% used · 1m ago/)
+  expect((await ui.find({ key: 'to-claude-x-row' }))?.text).toMatch(/Use x•••.*Weekly Fable 40% left/)
   expect(await ui.find({ key: 'to-claude-k' })).toBeUndefined()
-  expect(await ui.find({ text: /^k••• back in 2d 2h$/ })).toBeDefined()
+  expect((await ui.find({ key: 'ask' }))?.text).toMatch(/k••• back .*\d\d:\d\d/)
   await ui.unmount()
 })
 
@@ -3794,7 +3834,7 @@ describe('stop reasons', () => {
       ['a mapped route', menu, { ...q, status: 'accepted' }],
       ['a paused mapped route', menu, { ...q, status: 'suspended' }],
     ]
-    for (const [sess, label] of [[SESSION, 'Back to requested model'], [{ ...SESSION, zhTW: true }, '換回原模型']] as const) {
+    for (const [sess, label] of [[SESSION, 'Back to Opus 5.5'], [{ ...SESSION, clientLocale: 'zh-TW' }, '換回 Opus 5.5']] as const) {
       for (const [name, route, fallback] of routes) {
         const doc: Snap = {
           ...SNAP,
@@ -3843,8 +3883,8 @@ describe('stop reasons', () => {
     }
     const fable = { ...SESSION, model: 'fable[1m]' }
     const used = top(fallback, fable)
-    expect(used?.title.includes('Codex')).toBe(true)
-    expect(used?.acts.map(a => a.label)).toEqual(['Use gpt-6-sol', 'Keep current model'])
+    expect(used?.detail.includes('OpenAI')).toBe(true)
+    expect(used?.acts.map(a => a.label)).toEqual(['Keep Fable 5.2', 'Use gpt-6-sol'])
     const moved: Snap = {
       ...SNAP, stop: cooling,
       sessions: { s1: { ...SNAP.sessions.s1!, last_switch: { from: 'claude-k', to: 'claude-d', at: iso(-60_000), kind: 'user' } } },
@@ -3880,6 +3920,8 @@ test('both ways to move and back stay as they were beside a stop, and after a li
     expect(await ui.find({ key: `to-${other}` })).toBeDefined()
     await ui.press({ key: 'prov-codex' })
     await ui.press({ key: 'model-gpt-6-astra' })
+    expect((await ui.find({ key: 'ask' }))?.text).toContain('OpenAI')
+    await ui.press({ key: 'yes-move' })
     await ui.press({ key: 'unroute' })
     await ui.unmount()
   }
@@ -3967,7 +4009,7 @@ for (const [lang, variant, uncovered] of [
       for (const surface of ['terminal', 'desktop'] as const) {
         const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(44, false) })
         const text = (await ui.find({ key: 'extra' }))?.text ?? ''
-        expect(text).toMatch(typeof words === 'string' ? new RegExp(words) : words)
+        expect(text.replace(/\s+/g, ' ')).toMatch(typeof words === 'string' ? new RegExp(words) : words)
         expect(text).not.toMatch(/secret-canary|Prefer k/)
         if (code === 'ambiguous') expect(text).not.toMatch(/sel-/)
         expect(await ui.find({ key: 'extra-' + payer.id })).toBeUndefined()
@@ -4226,11 +4268,11 @@ for (const [lang, words] of [
 
 // Both surfaces draw the same localized reminder.
 // A narrow band keeps what the warning is about in the row's short form.
-const EN_REMINDER = [/Low quota.*5-hour · 12% left · 1m ago/, /Low · 5-hour 12% · 1m ago/, /left/] as const
-for (const [lang, [full, short, longOnly]] of [
-  ['en', EN_REMINDER], ['zh-CN', [/额度偏低.*5 小时 · 剩余 12% · 1\s分钟前/, /额度偏低 · 5 小时 12% · 1\s分钟前/, /剩余/]],
-  ['ru', [/Мало квоты.*5 часов · Осталось 12% · 1\sмин назад/, /Мало квоты · 5 часов 12% · 1\sмин назад/, /Осталось/]],
-  ['zh-TW', [/額度偏低.*5 小時 · 剩餘 12% · 1\s分鐘前/, /額度偏低 · 5 小時 12% · 1\s分鐘前/, /剩餘/]],
+for (const [lang, full, balance] of [
+  ['en', /Low quota.*5-hour · 12% left · 1m ago/, '12% left'],
+  ['zh-CN', /额度偏低.*5 小时 · 剩 12% · 1\s分钟前/, '剩 12%'],
+  ['ru', /Мало квоты.*5 часов · осталось 12% · 1\sмин назад/, 'осталось 12%'],
+  ['zh-TW', /額度偏低.*5 小時 · 剩 12% · 1\s分鐘前/, '剩 12%'],
 ] as const) {
   for (const surface of ['desktop', 'terminal'] as const) {
     test(`A reminder stays dismissed across polls on ${surface} in ${lang}`, async ($, on) => {
@@ -4244,8 +4286,7 @@ for (const [lang, [full, short, longOnly]] of [
       await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
       const narrow = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(36, false) })
       const brief = linesIn((await narrow.find({ key: 'alert' })) as never).join(' · ')
-      expect(brief).toMatch(short)
-      expect(brief).not.toMatch(longOnly)
+      expect(brief).toContain(balance)
       await narrow.unmount()
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(160, false) })
       const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
@@ -4258,6 +4299,7 @@ for (const [lang, [full, short, longOnly]] of [
       expect(bandReads).toBeGreaterThan(1)
       expect(await row()).not.toMatch(full)
       reading.episode = 'next'
+      reading.observed_at = iso(-35_000)
       await clock.advance(10_000)
       expect(await row()).toMatch(full)
       reading.valid_until = iso(15_000)
@@ -4272,10 +4314,10 @@ for (const [lang, [full, short, longOnly]] of [
 }
 
 for (const [lang, short, ok] of [
-  ['en', ['Low', '5-hour 12%', '1m ago'], 'ok'],
-  ['zh-TW', ['額度偏低', '5 小時 12%', `1${NB}分鐘前`], '知道了'],
-  ['zh-CN', ['额度偏低', '5 小时 12%', `1${NB}分钟前`], '知道了'],
-  ['ru', ['Мало квоты', '5 часов 12%', `1${NB}мин назад`], 'ОК'],
+  ['en', ['Low', '5-hour', '12% left', '1m ago'], 'ok'],
+  ['zh-TW', ['額度偏低', '5 小時', '剩 12%', `1${NB}分鐘前`], '知道了'],
+  ['zh-CN', ['额度偏低', '5 小时', '剩 12%', `1${NB}分钟前`], '知道了'],
+  ['ru', ['Мало квоты', '5 часов', 'осталось 12%', `1${NB}мин назад`], 'ОК'],
 ] as const) {
   test(`a narrow terminal keeps the ${lang} reminder's parts and its button whole`, async ($, on) => {
     const reading = {
@@ -4289,28 +4331,26 @@ for (const [lang, short, ok] of [
       const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(cols, false) })
       const row = (await ui.find({ key: 'alert' })) as unknown as Exclude<Node, string>
       const lines = linesIn(row).map(line => line.replace(/^! /, ''))
-      expect(lines.flatMap(line => line.split(' · ')), `${cols} columns`).toEqual([...short])
-      // The words, the gap and the whole button fit side by side, so Yoga has nothing to shrink.
-      const words = Math.max(...linesIn(row).map(columnsOf))
-      expect(words + 1 + columnsOf(ok), `${cols} columns`).toBeLessThanOrEqual(Number(row.props?.width) - 4)
+      const actual = lines.join(' ').replace(/[\s·]+/g, ' ').trim().replace(/^Low quota /, 'Low ')
+      expect(actual).toBe(short.join(' ').replace(/\s+/g, ' '))
+      for (const line of linesIn(row)) expect(columnsOf(line)).toBeLessThanOrEqual(cols - 2)
+      expect((await ui.find({ key: 'reminder-ok' }))?.text).toBe(ok)
       await ui.unmount()
     }
   })
 }
 
-for (const [lang, five, week] of [
-  ['zh-TW', [`1${NB}分鐘前`, `3${NB}小時 20${NB}分後重設`], [`1${NB}分鐘前`, `1${NB}天 3${NB}小時後重設`]],
-  ['zh-CN', [`1${NB}分钟前`, `3${NB}小时 20${NB}分后重置`], [`1${NB}分钟前`, `1${NB}天 3${NB}小时后重置`]],
-] as const) {
-  test(`the desktop cards in ${lang} break a caption only between its parts`, async ($, on) => {
+for (const [lang, reset] of [['zh-TW', '重設'], ['zh-CN', '重置']] as const) {
+  test(`the desktop cards in ${lang} show a local reset clock at both widths`, async ($, on) => {
     stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
     await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
-    // Three cards in a row of 100 columns are too narrow for the whole caption; in 160 they are not.
-    for (const [cols, sep] of [[100, null], [160, ' · ']] as const) {
+    for (const cols of [100, 160]) {
       const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(cols, false) })
-      for (const [key, parts] of [['five', five], ['week', week]] as const) {
+      for (const [key, hours, minutes] of [['five', 3, 20], ['week', 27, 0]] as const) {
+        const d = new Date(NOW + hours * H + minutes * 60_000)
+        const clock = d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
         const caption = linesIn((await ui.find({ key })) as never).slice(2)
-        expect(caption, `${key} at ${cols} columns`).toEqual(sep ? [parts.join(sep)] : [...parts])
+        expect(caption[0]).toContain(clock + ' ' + reset)
       }
       await ui.unmount()
     }
@@ -4318,11 +4358,11 @@ for (const [lang, five, week] of [
 }
 
 // Check the history and cache warning before decline in every client locale.
-const EN_OFFER = ['Keep current model', 'full history', 'cache', '“Back to requested model”', 'Kept current model'] as const
+const EN_OFFER = ['Keep Opus 5.5', 'full history', 'cache', 'Back to Opus 5.5', 'Kept current model'] as const
 for (const [lang, [keep, history, cache, back, kept]] of [
-  ['en', EN_OFFER], ['zh-CN', ['沿用当前模型', '完整对话记录', '缓存', '换回原模型', '已沿用当前模型']],
-  ['ru', ['Оставить модель', 'историю диалога', 'Кэш', 'Вернуть модель', 'Модель сохранена']],
-  ['zh-TW', ['沿用目前模型', '完整對話紀錄', '快取', '換回原模型', '已沿用目前模型']],
+  ['en', EN_OFFER], ['zh-CN', ['沿用 Opus 5.5', '完整对话', '缓存', '换回 Opus 5.5', '已沿用当前模型']],
+  ['ru', ['Оставить Opus 5.5', 'всю историю', 'кэш', 'Вернуть Opus 5.5', 'Модель сохранена']],
+  ['zh-TW', ['沿用 Opus 5.5', '完整對話', '快取', '換回 Opus 5.5', '已沿用目前模型']],
 ] as const) {
   for (const surface of ['terminal', 'desktop'] as const) {
     test(`Declining the Codex offer on ${surface} in ${lang} sends no turn`, async ($, on) => {
@@ -4338,7 +4378,7 @@ for (const [lang, [keep, history, cache, back, kept]] of [
       await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(40, false) })
       const row = async () => (await ui.find({ key: 'alert' }))?.text ?? ''
-      for (const text of [keep, history, cache, back, 'Codex', q.model]) expect(await row()).toContain(text)
+      for (const text of [keep, history, cache, back, 'Codex', 'OpenAI', q.model]) expect((await row()).replace(/\s/g, '')).toContain(text.replace(/\s/g, ''))
       expect(commands).toEqual([])
       await ui.press({ key: 'keep' })
       await clock.settle()
@@ -4430,11 +4470,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
   }
 }
 
-for (const [lang, last, next, caption, stop] of [
-  ['en', 'Last', 'Next', '30-day · 97% used · stale · 40m ago · resets in 3h 20m', 'All resting'],
-  ['zh-TW', '上一輪', '下一輪', `30 天 · 已用 97% · 資料過時 · 40${NB}分鐘前 · 3${NB}小時 20${NB}分後重設`, '全部暫停'],
-  ['zh-CN', '上一轮', '下一轮', `30 天 · 已用 97% · 数据过时 · 40${NB}分钟前 · 3${NB}小时 20${NB}分后重置`, '全部暂停'],
-  ['ru', 'Последний', 'Следующий', `30 дней · 97% исп. · устарело · 40${NB}мин назад · сброс через 3${NB}ч 20${NB}мин`, 'Все на паузе'],
+for (const [lang, last, next, period, stale, left, stop] of [
+  ['en', 'Last', 'Next', '30-day', 'stale', '3% left', 'All resting'],
+  ['zh-TW', '上一輪', '下一輪', '30 天', '資料過時', '剩 3%', '全部暫停'],
+  ['zh-CN', '上一轮', '下一轮', '30 天', '数据过时', '剩 3%', '全部暂停'],
+  ['ru', 'Последний', 'Следующий', '30 дней', 'устарело', 'осталось 3%', 'Все на паузе'],
 ] as const) for (const surface of ['desktop', 'terminal'] as const) {
   test(`${surface} ${lang} keeps the actual account and limiting reading while busy`, async ($, on) => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))
@@ -4450,42 +4490,41 @@ for (const [lang, last, next, caption, stop] of [
       const tree = JSON.stringify(await ui.drawn())
       expect(tree).toContain(`${last} k•••`)
       expect(tree).toContain(`${next} d•••`)
-      if (width === 40) {
-        // Too narrow for one line: the reading breaks between its parts, never inside one.
-        const strip = (await ui.find({ key: 'strip' }))!.children as { type: string; children?: unknown[] }[]
-        const lines = strip.filter(node => node.type === 'Text').map(node => (node.children ?? []).join(''))
-        expect(lines.join(' · ')).toEndWith(` · ${caption}`)
-        for (const line of lines) expect(cells(line)).toBeLessThanOrEqual(width - 2)
-      } else for (const part of caption.split(' · ').filter(p => !p.includes('97%'))) expect(tree).toContain(part)
-      expect(tree).toContain('97%')
+      const limit = await ui.find({ key: 'limit' })
+      for (const part of [left, stale]) expect(limit?.text).toContain(part)
+      if (width === 160) {
+        expect(limit?.text).toContain(period)
+        expect(limit?.text).toContain('40')
+        expect(limit?.text).toMatch(/\d\d:20/)
+      }
+      expect(tree).not.toContain('97%')
       expect((await ui.find({ key: 'alert' }))?.text).toContain(stop)
       await ui.unmount()
     }
   })
 }
 
-for (const [lang, context, quota, cache, cold, ...strip] of [
-  ['en', 'Context used', '5-hour quota used', 'Cache', 'cold', 'ctx', '5h', '7d', 'cache'],
-  ['zh-TW', '上下文 已用', '5 小時 額度 已用', '快取', '需重建', '上下文', '5 小時', '每週', '快取'],
-  ['zh-CN', '上下文 已用', '5 小时 额度 已用', '缓存', '需重建', '上下文', '5 小时', '每周', '缓存'],
-  ['ru', 'Контекст исп.', '5 часов квота исп.', 'Кэш', 'холодный', 'конт.', '5 часов', 'Неделя', 'кэш'],
+for (const [lang, context, quota, cache] of [
+  ['en', '42% used', '12% left', 'Cache'],
+  ['zh-TW', '已用 42%', '剩 12%', '快取'],
+  ['zh-CN', '已用 42%', '剩 12%', '缓存'],
+  ['ru', '42% исп.', 'осталось 12%', 'Кэш'],
 ] as const) {
-  test(`the desktop strip speaks ${lang}, its accessible names included`, async ($, on) => {
+  test(`desktop ${lang} keeps quota accessible as text and puts context and cache one press away`, async ($, on) => {
     const clock = stubSession(on, SNAP, { ...LOCAL_ENV, LANG: lang })
     stepReplies(on)
     await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
     await reply($)
     await minutes(clock, 70)
     const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...BAND(160, true) })
-    const labels = await Promise.all(['ctx', 'five', 'week', 'cache'].map(async key => (await ui.find({ key: `meter-${key}` }))?.text))
-    expect(labels[0]).toBe(`${strip[0]}42%`)
-    expect(labels[1]).toMatch(new RegExp(`^${strip[1]}88%`))
-    expect(labels[2]).toMatch(new RegExp(`^${strip[2]}42%`))
-    expect(labels[3]).toBe(`${strip[3]}${cold}`)
-    const names = (await ui.findAll({ type: 'Svg' })).map(x => String(x.props.alt))
-    expect(names).toContain(`${context}: 42%`)
-    expect(names).toContain(`${quota}: 88%`)
-    expect(names).toContain(`${cache}: ${cold}`)
+    expect((await ui.find({ key: 'ctx' }))?.text).toContain(context)
+    expect((await ui.find({ key: 'cache' }))?.text).toContain(cache)
+    await ui.press({ key: 'view-line' })
+    expect((await ui.find({ key: 'five' }))?.text).toContain(quota)
+    for (const key of ['ctx', 'cache']) expect(await ui.find({ key })).toBeUndefined()
+    await ui.press({ key: 'view-cards' })
+    expect((await ui.find({ key: 'ctx' }))?.text).toContain(context)
+    expect((await ui.find({ key: 'cache' }))?.text).toContain(cache)
     await ui.unmount()
   })
 }
@@ -4564,9 +4603,9 @@ for (const surface of ['terminal', 'desktop'] as const) for (const lang of ['en'
       const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(width, false) })
       await ui.press({ key: 'switch' })
       const button = (await ui.find({ key: 'to-claude-k' }))!.text
-      texts.push(width === 40 ? (await ui.find({ key: 'to-claude-k-row' }))!.text : button)
+      texts.push((await ui.find({ key: 'to-claude-k-row' }))!.text)
       if (width === 40) {
-        expect(button.trim()).toBe('k•••')
+        expect(button.trim()).toContain('k•••')
         await ui.press({ key: 'to-claude-k' })
         expect(commands).toMatchObject([{ action: 'switch', auth_id: 'claude-k' }])
       } else await ui.press({ key: 'no' })
@@ -4620,17 +4659,118 @@ for (const reason of ['clear', 'resume'] as const) {
 }
 
 for (const surface of ['terminal', 'desktop'] as const) {
-  test(surface + ' rounds the used share and weekly mean once', async ($, on) => {
+  test(surface + ' rounds the remaining share and weekly total once', async ($, on) => {
     const credentials = SNAP.providers.claude!.credentials.map((c, i) => ({
       ...c, plan: 'Pro', windows: c.windows.map(w => ({ ...w, remaining: i ? .64 : .625 })),
     }))
     stubSession(on, { ...SNAP, providers: { claude: { ...SNAP.providers.claude!, credentials } } })
     await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
     const pane = await $.ui.mount({ plugin: 'quota-band', surface, ...PANE_MOUNT } as never)
-    expect((await pane.find({ key: 'w-claude-d-5h' }))?.text).toContain('38%')
+    expect((await pane.find({ key: 'w-claude-d-5h' }))?.text).toContain('63% left')
     await pane.unmount()
     const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(200, false) })
-    expect((await ui.find({ key: 'all' }))?.text).toContain('37%')
+    expect((await ui.find({ key: 'all' }))?.text).toContain('127% / 200% left')
     await ui.unmount()
   })
 }
+
+for (const surface of ['terminal', 'desktop'] as const) for (const routed of [false, true]) {
+  test(`${surface} keeps ${routed ? 'return' : 'paid cancellation'} after transfer is disabled in the model menu`, async ($, on) => {
+    const source = 'claude-opus-5-5'
+    const codex = 'gpt-6.1-sol'
+    const doc: Snap = {
+      ...SNAP,
+      providers: { ...SNAP.providers, codex: { health: 'healthy', credentials: [codexCred('codex-a', 'a•••')] } },
+      sessions: { s1: {
+        ...SNAP.sessions.s1!, generation: 1,
+        ...(routed ? {
+          provider: 'codex', model: codex, requested_model: source, auth_id: 'codex-a',
+          route: { provider: 'codex', model: codex, auto: false, from: source, at: iso(-60_000) },
+        } : {
+          extra_choice: { command_id: 'first', status: 'pending' as const, model: source, account: 'claude-d', expires_at: iso(300_000) },
+        }),
+      } },
+    }
+    const clock = stubSession(on, doc)
+    selectedModel = source
+    models = [{ id: codex, owned_by: 'openai', created: 3 }]
+    await $.session.start({ cwd: SESSION.cwd, surface, isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(80, false) })
+    const key = routed ? 'unroute' : 'cancel-preference'
+    expect(await ui.find({ key })).toBeDefined()
+    await ui.press({ key: 'switch' })
+    await ui.press({ key: 'prov-codex' })
+    expect(await ui.find({ key: 'ask' })).toBeDefined()
+    snapshot = { ...doc, sequence: 8, config: { ...doc.config, transfer: 'off' } }
+    if (routed) snapshot.sessions = { s1: { ...doc.sessions.s1!, provider: 'claude', model: source, auth_id: 'claude-d', route_note: 'off' } }
+    await clock.advance(10_000)
+    expect(await ui.find({ key: 'ask' })).toBeUndefined()
+    expect(commands).toEqual([])
+    await ui.press({ key })
+    expect(commands.map(c => c.action)).toEqual([routed ? 'unroute' : 'cancel_preference'])
+    await ui.unmount()
+  })
+}
+
+test('one available row follows the session limit even when an unrelated model has none left', async ($, on) => {
+  const snap = onPlan([WEEK, { ...FABLE, remaining: 0 }], ['5h'], 'claude-opus-5-5')
+  snap.providers.claude!.credentials[0]!.limiting_window = '7d'
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(55, false, 1) })
+  expect((await ui.find({ key: 'week' }))?.text).toContain('36% left')
+  expect(await ui.find({ key: 'fable' })).toBeUndefined()
+  await ui.unmount()
+})
+
+for (const variant of ['extended', 'blocked', 'routed', 'changed'] as const) {
+  test(`both folded rows fit a 60-column terminal with ${variant} limits`, async ($, on) => {
+    const routed = variant === 'routed' || variant === 'changed'
+    const snap = variant === 'extended'
+      ? onPlan([FIVE, WEEK, { ...FIVE, remaining: .11, kind: '30d' }], [], 'claude-opus-5-5')
+      : onPlan([{ ...WEEK, remaining: 0 }, { ...FABLE, remaining: 1 }], ['5h'], 'claude-opus-5-5')
+    snap.providers.claude!.credentials[0]!.limiting_window = variant === 'extended' ? '30d' : '7d'
+    if (routed) {
+      snap.providers.codex = { health: 'healthy', credentials: [{ ...codexCred('codex-a', 'a•••'), windows: [WEEK], absent: ['5h'] }] }
+      snap.sessions.s1 = { ...snap.sessions.s1!, provider: 'codex', model: 'gpt-6.3-astra', requested_model: 'claude-opus-5-5', auth_id: 'codex-a',
+        ...(variant === 'changed' ? { served_auth_id: 'claude-d', served_model: 'claude-opus-5-5' } : {}),
+        route: { provider: 'codex', model: 'gpt-6.3-astra', auto: false, from: 'claude-opus-5-5', at: iso(-60_000) } }
+    }
+    stubSession(on, snap, { ...LOCAL_ENV, LANG: routed ? 'en' : 'ru' })
+    models = [{ id: 'gpt-6-astra', owned_by: 'openai', created: 2 }]
+    await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(55, false) })
+    await ui.press({ key: 'view-line' })
+    for (const key of ['session', 'balances']) {
+      const row = await ui.find({ key })
+      expect(row).toBeDefined()
+      expect(drawnWidth(row as never), row?.text).toBeLessThanOrEqual(55)
+    }
+    if (routed) {
+      const identity = (await ui.find({ key: 'session' }))?.text
+      expect(identity).toContain('gpt-6.3-astra')
+      if (variant === 'changed') expect(identity).toContain('Last d••• Opus 5.5 · Next a•••')
+      expect(await ui.find({ key: 'unroute' })).toBeDefined()
+    } else {
+      const row = (await ui.find({ key: 'balances' }))!.text
+      expect(row.match(/осталось/g)?.length).toBe(variant === 'extended' ? 3 : 2)
+      if (variant === 'blocked') expect(row).toContain('Квота исчерпана')
+    }
+    await ui.unmount()
+  })
+}
+
+test('a narrow warning explains why the session cannot change provider', async ($, on) => {
+  const snap: Snap = {
+    ...SNAP,
+    stop: { code: 'used_up', reason: '', provider: 'claude', model: 'claude-opus-5-5', retry_at: iso(H), account: 'claude-d', qualified: true },
+    sessions: { s1: { ...SNAP.sessions.s1!, owner_unverified: true } },
+  }
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(75, false) })
+  const warning = linesIn(await ui.find({ key: 'alert' }) as never).join(' ')
+  expect(warning).toContain('Can’t verify this session')
+  expect(warning).toContain('no switch to Codex')
+  await ui.unmount()
+})

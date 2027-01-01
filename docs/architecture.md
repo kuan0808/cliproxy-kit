@@ -2012,8 +2012,8 @@ no redirect, and a loopback address reached without `http_proxy`.
   and `watch` alone. The footer leaves out where to change a stop, and shows a choice that could not
   be read only without another warning, with the limiting reading still behind it. An answer with a
   field of the choice in the wrong type is refused, as with any other field. Retry and account return times on another day
-  use `2026-12-25 16:00`. Quota resets use minutes within the hour, then the local clock with
-  tomorrow, weekday or date as needed. The CLI and footer floor positive percentages like the band,
+  use `2026-12-25 16:00`. Quota resets show the local clock even within the hour, with
+  the date for other days. The CLI and footer round percentages to the nearest integer like the band,
   keep `<1%` distinct from zero and round reading age to the nearest minute after the first minute.
   A terminal can emphasize the balance. Pipes and `NO_COLOR` get plain text. Codex uses native
   text nodes and theme colours. Neither interface changes the JSON returned by `quota-pool`.
@@ -2588,7 +2588,8 @@ A weekly total adds percentage points over independent seats and labels the deno
 A missing or pending reading withholds the total. A family allowance blocked by an exhausted
 shared five-hour or weekly window keeps its own number in grey. It names the blocking window
 and its known reset. If both block it, the later reset controls. A missing deadline stays unknown.
-The level colour belongs to the gauge. Below 30% it is red, from 30% to under 70% amber,
+Figures round to the nearest whole percent, with positive amounts below 1% shown as `<1%`.
+The gauge uses the unrounded balance. Below 30% it is red, from 30% to under 70% amber,
 and from 70% green. Measured balances use foreground text. Empty, blocked and uncertain
 readings use inactive ink. Positive terminal fills start at half a cell. Codex and a colour
 terminal use four cells. Piped output keeps the words and numbers without the gauge.
@@ -2596,7 +2597,9 @@ Reset times follow the Ledger’s local calendar, rounded to the nearest minute.
 clock, other days have a date and clock, and Chinese also gives the weekday. A reset
 does not promise a new account selection.
 
-The quota pane lists the [windows in the band snapshot](#reading-quota), one row per kind
+The switch menu lists each eligible account’s balances with known reset times. A change to the
+transfer policy can close a submenu. Pending cancellation and route removal stay accessible.
+The quota pane marks the expected account for new sessions as an estimate. It lists the [windows in the band snapshot](#reading-quota), one row per kind
 any account of the provider reports or says it lacks. Each row keeps its meter space and
 says `no such limit` for a limit its plan lacks, or `not reported yet` for a window it has
 not reported. The labels share one width, and the bars another (6 to 24 columns) that leaves the

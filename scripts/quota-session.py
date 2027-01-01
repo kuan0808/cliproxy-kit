@@ -380,7 +380,7 @@ def accounts(doc, provider):
     return sorted((c for c in creds if isinstance(c, dict) and c.get('id')), key=lambda c: c.get('order') or 0)
 
 
-def reminder_line(doc, now, *, footer=False):
+def reminder_line(doc, now, *, footer=False, muted=False):
     """One verified session reading. A cached or malformed fact cannot start a reminder."""
     session = doc.get('session')
     r = session.get('reminder') if isinstance(session, dict) else None
@@ -397,7 +397,7 @@ def reminder_line(doc, now, *, footer=False):
     alert = ' · '.join([words('low'), window_name(r['window']), left_label(left)])
     times = ' · '.join([ago(now-at), reset_label(r['reset_at'], now)])
     if footer:
-        return {'type': 'text', 'children': [ui_text(alert, balance_color(left)), ' · ' + times]}
+        return {'type': 'text', 'children': [ui_text(alert, 'status-metadata' if muted else None, bold=not muted), ' · ' + times]}
     return alert + ' · ' + times
 
 
@@ -428,7 +428,7 @@ COPY = {
     'signed_out': ('Signed out', '登入失效', '登录失效', 'Вход истёк'),
     'sign_in_again': ('Sign in again on the proxy', '請在 proxy 重新登入', '请在代理重新登录', 'Войдите снова на прокси'),
     'accounts_off': ('All accounts are off', '帳號全部先不用了', '账号全部先不用了', 'Все аккаунты выключены'),
-    'back_at': ('{0} back {1}', '{0} 在 {1} 恢復', '{0} 在 {1} 恢复', '{0} вернётся {1}'),
+    'back_at': ('{0} back {1}', '{0} {1} 恢復', '{0} {1} 恢复', '{0} вернётся {1}'),
     'change_it': ('Change it in Quota Pilot, Settings', '到 Quota Pilot 的「設定」更改', '到 Quota Pilot 的“设置”更改', 'Изменить: Quota Pilot, «Настройки»'),
     'accounts_unread': ('Your choice of accounts could not be read. Every account is used.', '讀不到你選的帳號，現在每個帳號都會用。', '读不到你选的账号，现在每个账号都会用。', 'Не удалось прочитать ваш выбор аккаунтов. Сейчас используются все.'),
     'signin': ('Send a message, or check sign-in', '先傳一則訊息，或檢查登入', '先发一条消息，或检查登录', 'Отправьте сообщение или проверьте вход'),
@@ -685,7 +685,7 @@ def window_name(kind):
 
 def left_label(left):
     """Match leftFigure in mod/hooks/phrases.ts, including positive fractions below 1%."""
-    value = '<1%' if 0 < left < .01 else f'{math.floor(left * 100 + 1e-7)}%'
+    value = '<1%' if 0 < left < .01 else f'{math.floor(left * 100 + .5)}%'
     return words('left').format(n=value)
 
 
@@ -735,7 +735,7 @@ def gauge(left):
     return fill, '─' * (4 - len(fill))
 
 
-def reading(c, now, *, footer=False, cached=False):
+def reading(c, now, *, footer=False, cached=False, blocked=False):
     """Render a single limiting window. Only a measured balance gets a warning colour."""
     kind = c.get('limiting_window')
     w = next((w for w in c.get('windows') or [] if w.get('kind') == kind), {})
@@ -751,7 +751,8 @@ def reading(c, now, *, footer=False, cached=False):
         detail.append(words('stale'))
     if w.get('confirming') or w.get('coverage') == 'confirming':
         detail.append(words('confirming'))
-    muted = cached or bool(detail) or left == 0 or c.get('disabled') or not in_use(c)
+    muted = (cached or blocked or bool(detail) or left == 0 or c.get('disabled') or not in_use(c)
+             or c.get('unavailable'))
     age = ago(now-observed) if observed else words('age_unknown')
     reset = reset_label(w.get('reset_at'), now, stale)
     if not observed and reset == words('reset_unknown'):
@@ -879,7 +880,7 @@ def render(doc, now, reminder=None):
     listed = accounts(doc, provider)
     label = {c['id']: c.get('label', '') for c in listed}
     heading, model, current = summary(doc)
-    lines = [f'{heading} · {model_title(model)}', reading(current, now)]
+    lines = [f'{heading} · {model_title(model)}', reading(current, now, blocked=current.get('id') in session.get('blocked', []))]
     limited = choice_line(doc, provider)
     if limited:
         lines.append(limited)
@@ -1196,7 +1197,8 @@ def draw(doc, error, at, asked, now, since, had=False):
     coming = next_line(doc, now, compact=True)
     # The band's order: a certain move outranks low quota, which outranks a likely one.
     urgent = route_warning(doc, now, compact=True) or (coming if session.get('switch_imminent') is True else None)
-    reminder = None if urgent else reminder_line(doc, now, footer=True)
+    blocked = current.get('id') in session.get('blocked', [])
+    reminder = None if urgent else reminder_line(doc, now, footer=True, muted=bool(stale or blocked))
     warning = urgent or reminder or coming
     # A choice that could not be read holds until it is put right, so the limit stays behind it.
     if reminder:
@@ -1206,7 +1208,7 @@ def draw(doc, error, at, asked, now, since, had=False):
     # Codex's thread, model and metadata colours lose contrast on light terminals.
     parts.append(ui_text(f'{heading} {model_title(model)}'))
     if not warning:
-        parts.append(reading(current, now, footer=True, cached=bool(stale)))
+        parts.append(reading(current, now, footer=True, cached=bool(stale), blocked=blocked))
     return footer(*parts)
 
 

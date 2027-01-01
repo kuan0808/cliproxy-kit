@@ -208,7 +208,7 @@ grouped['pool']['claude']['credentials'][1].update(same_as=A, incomplete=True, s
     limiting_window='5h', windows=[dict(kind='5h', remaining=.625, observed_at=iso(-2))])
 answers[BASE+'session'] = (200, grouped)
 code, out, err = run('show', '--session', SESSION)
-check(code == 0 and '62% left' in out and 'incomplete' in out and 'stale' in out and
+check(code == 0 and '63% left' in out and 'incomplete' in out and 'stale' in out and
       [line.split(' · ')[-1] for line in out.splitlines() if 'quota-session switch' in line] ==
       [f"quota-session switch {C} --session '{SESSION}'"], f'only the other reporting group: {out!r}')
 code, out, err = run('switch', A, '--session', SESSION, tty_answer=b'y\n')
@@ -387,7 +387,7 @@ for at, said in [((2026, 12, 23, 14, 29, 30), '14:30'), ((2026, 12, 25, 15, 59, 
     check(said_here == said, f'{at}: {said_here!r}, not {said!r}')
 
 # Glance, show and the switch question must agree, including sub-percent and undated readings.
-for value, label in [(0, '0% left'), (.005, '<1% left'), (.29, '29% left'), (.625, '62% left'), (1, '100% left')]:
+for value, label in [(0, '0% left'), (.005, '<1% left'), (.29, '29% left'), (.625, '63% left'), (1, '100% left')]:
     check(qs.left_label(value) == label, f'left at {value}')
 for seconds, text in [(59, 'just now'), (90, '2m ago'), (3900, '1h 5m ago'), (90000, '1d 1h ago')]:
     check(qs.ago(seconds) == text, f'age for {seconds}')
@@ -404,8 +404,8 @@ targets = json.loads(json.dumps(doc()))
 targets['pool']['claude']['credentials'][1].update(limiting_window='5h', windows=[
     dict(kind='5h', remaining=.259, observed_at=iso(-3), reset_at=iso(2030))])
 answers[BASE+'session'] = (200, targets)
-for lang, prefix in [('en', '25% left · just now'), ('zh-TW', '剩 25% · 剛剛'),
-                     ('zh-CN', '剩 25% · 刚刚'), ('ru', 'осталось 25% · только что')]:
+for lang, prefix in [('en', '26% left · just now'), ('zh-TW', '剩 26% · 剛剛'),
+                     ('zh-CN', '剩 26% · 刚刚'), ('ru', 'осталось 26% · только что')]:
     with mock.patch.dict(os.environ, {'LC_ALL': lang}):
         deadline = targets['pool']['claude']['credentials'][1]['windows'][0]['reset_at']
         phrase = prefix + ' · ' + qs.reset_label(deadline, time.time())
@@ -415,7 +415,7 @@ for lang, prefix in [('en', '25% left · just now'), ('zh-TW', '剩 25% · 剛�
     code, out, _ = run('switch', B, '--session', SESSION, env={**env, 'NO_COLOR': '1'}, tty_answer=b'\n')
     check(code == 1 and len(seen) == 1 and phrase in out.partition('[y/N]')[0], f'{lang} before consent: {out!r}')
 code, out, _ = run('switch', B, '--session', SESSION, env={**ENV, 'TERM': 'xterm-256color'}, tty_answer=b'n\n')
-check(code == 1 and '\x1b[31m━' in out and '\x1b[1m25% left\x1b[0m' in out and len(seen) == 1, 'low target at a colour terminal')
+check(code == 1 and '\x1b[31m━' in out and '\x1b[1m26% left\x1b[0m' in out and len(seen) == 1, 'low target at a colour terminal')
 
 # The session resource already decided the limiting window. No account in
 # the ordinary pool below supplies that figure. No client command is needed.

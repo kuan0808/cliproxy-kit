@@ -29,7 +29,7 @@ def draw(source, jobs):
             )
         (tests / 'scenes.ts').write_text(scenes)
         (tests / 'jobs.ts').write_text('export const jobs: any[] = ' + json.dumps(jobs))
-        shutil.copyfile(LAB / 'draw.test.ts', tests / 'draw.test.ts')
+        shutil.copyfile(LAB / 'draw.ts', tests / 'draw.test.ts')
         env = dict(PATH=os.environ['PATH'], HOME=str(home), TMPDIR=tmp, TZ='Asia/Taipei',
                    CLAUDE_CONFIG_DIR=str(config), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC='1',
                    DISABLE_AUTOUPDATER='1', LANG='en_US.UTF-8')
@@ -78,6 +78,7 @@ if __name__ == '__main__':
         'manual-short': ['取消', '改用 gpt-6.3-astra', '換回 Opus 5.6'],
         'replaced': ['換回 Opus 5.6', 'gpt-6.3-astra', '快取命中率'],
         'fraction': ['剩 <1%', '剩 64%'],
+        'boundary': ['剩 30%', '剩 70%'],
         'duplicate': ['剩 90% / 400%'],
         'unknown': ['讀數不完整'],
         'stale': ['資料過時', '45 分鐘前'],
@@ -107,6 +108,12 @@ if __name__ == '__main__':
         text = words(trees[name]).replace('\u00a0', ' ')
         for expected in checks[scene]:
             assert expected.replace(' ', '') in text.replace(' ', ''), (name, expected, text)
+        if scene == 'menu':
+            assert text.count('重設') >= 4, (name, text)  # two chooser clocks plus the current pair
+        if scene == 'pane':
+            assert '沒有此限制' in text, (name, text)
+        if scene == 'priced':
+            assert '$0.04' in text, (name, text)
         if scene in ('used-up-ask', 'manual-short'):
             for required in ('OpenAI', '後續訊息', '完整對話', '工具資料', '背景請求', '快取'):
                 assert required in text, (name, required, text)
@@ -131,7 +138,7 @@ if __name__ == '__main__':
             else:
                 assert colors['剩 25%'] == colors['剩 64%'] == 'text', (name, colors)
             if scene == 'pane':
-                assert colors['剩 79%'] == 'inactive' and colors['剩 59%'] == colors['剩 76%'] == 'text', (name, colors)
+                assert colors['剩 79%'] == colors['剩 26%'] == 'inactive' and colors['剩 59%'] == colors['剩 76%'] == 'text', (name, colors)
         if scene == 'blocked-family':
             # The plugin host may use UTC. Both clocks must show the same future Sunday reset.
             clocks = re.findall(r'1/3週日(\d{2}:00)重設', text.replace(' ', ''))

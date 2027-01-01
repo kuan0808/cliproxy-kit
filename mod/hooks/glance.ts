@@ -12,6 +12,7 @@ export type Tone = 'green' | 'yellow' | 'red' | 'dim' | 'fg'
 export type Part = { fill: number | null; tone: Tone }
 export type Tile = {
   key: string
+  limiting?: boolean
   label: string
   short?: string
   value: string
@@ -40,7 +41,7 @@ export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale
   const own = !blocked ? reset : reset && shared !== at ? m.label + ' ' + reset : ''
   return [
     blocked, m.stale ? [t('stale'), m.age].filter(Boolean).join(' ') : '',
-    m.incomplete ? t('incomplete') : '', pending, own,
+    m.incomplete ? [t('incomplete'), !m.stale && m.age].filter(Boolean).join(' ') : '', pending, own,
   ].filter(Boolean).join(' · ')
 }
 
@@ -71,11 +72,12 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const weekly = seats.filter(c => !c.absent?.includes('7d'))
   const parts: Part[] = (pool?.parts ?? []).map((left, n) => ({
     fill: left === null ? null : left / 100,
-    tone: quotaTone(left ?? 0, pool?.stale || weekly[n]?.incomplete),
+    tone: quotaTone(left ?? 0, pool?.stale || weekly[n]?.incomplete || weekly[n]?.unavailable ||
+      !!weekly[n] && s?.blocked?.includes(weekly[n].id)),
   }))
   const known = parts.length > 0 && parts.every(p => p.fill !== null) && !weekly.some(c => c.incomplete)
   const sum = (pool?.parts ?? []).reduce<number>((n, left) => n + (left ?? 0), 0)
-  const total = sum > 0 && sum < 1 ? '<1%' : Math.floor(sum + 1e-7) + '%'
+  const total = sum > 0 && sum < 1 ? '<1%' : Math.round(sum) + '%'
   const value = known ? phrases(locale)('left', total + ' / ' + parts.length * 100 + '%')
     : parts.length ? t('incomplete') : t('No reading yet')
   const others = view ? otherAccounts(view, current).filter(c => !c.disabled && inUse(c)) : []
@@ -118,12 +120,13 @@ export function tiles(i: BandInput, f: Facts): Tile[] {
   const { locale, t, ctx, cache: c } = f
   const say = phrases(locale)
   const account = f.acct?.cred
-  const muted = !!account && (account.disabled || !inUse(account))
+  const muted = !!account && (account.disabled || !inUse(account) || account.unavailable ||
+    f.acct?.session.blocked?.includes(account.id))
   const result = f.quota.map((q): Tile => {
     const m = q.meter
     const tone = m ? quotaTone(m.remaining, muted || m.stale || m.incomplete || m.confirming || !!m.blocker) : 'dim'
     return {
-      key: q.key, label: m?.label ?? q.label, value: m ? say('left', leftFigure(m.remaining)) : '—',
+      key: q.key, limiting: q.limiting, label: m?.label ?? q.label, value: m ? say('left', leftFigure(m.remaining)) : '—',
       tone, parts: [{ fill: m ? m.remaining / 100 : null, tone }],
       caption: m ? resetCaption(m, i.now, f) : q.missing,
       status: m?.blocker ? t(m.blocker.kind === '5h' ? '5-hour quota used up' : 'Weekly quota used up')
@@ -166,9 +169,11 @@ export function controls(i: BandInput, f: Facts, act: Do, folded: boolean, deskt
   }
   const { unroute, switch: swap, quota } = f.controls
   const actions: Act[] = []
-  if (unroute && !i.ui.confirm) actions.push(unroute)
-  if (swap && !i.ui.confirm) {
-    const label = swap.label === t('change model') ? swap.label : short ? t('Switch') : say('switch')
+  const asking = f.top?.key === 'ask' || f.under?.key === 'ask'
+  if (unroute && !asking) actions.push(unroute)
+  if (swap && !asking) {
+    const label = swap.label === t('change model') ? short ? t('Model') : swap.label
+      : short ? t('Switch') : say('switch')
     actions.push(swap.key === 'switch' ? { ...swap, label } : swap)
   }
   if (quota) actions.push(quota.key === 'quota' ? { ...quota, label: short ? t('quota') : say('quota') } : quota)

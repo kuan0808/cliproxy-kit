@@ -101,6 +101,7 @@ const variant = (edit: (k: SnapCred, rows: SnapCred[]) => void) => {
 }
 
 export const scenes: Record<string, Scene> = {
+  boundary: { snap: variant(k => { k.windows[0]!.remaining = .299; k.windows[1]!.remaining = .699 }) },
   fraction: { snap: variant(k => { k.windows[0]!.remaining = 0.005 }) },
   duplicate: { snap: variant((k, rows) => { rows.push({ ...k, id: 'k2', same_as: k.id }) }) },
   many: { snap: variant((k, rows) => {

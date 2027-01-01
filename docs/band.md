@@ -28,7 +28,7 @@ Choose **more** (**Expand** on desktop) for context, cache lifetime and the week
 
 | Control | What it does |
 | --- | --- |
-| **Switch** or **Change model** | Choose another account, or choose a provider and model. |
+| **Switch** or **Change model** | Compare balances and reset times, then choose an account or a provider and model. |
 | `Prefer` | With a [manual extra usage rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `Use <model>` / `Keep <model>` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
 | `Back to <model>` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |

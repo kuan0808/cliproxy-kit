@@ -88,7 +88,7 @@ function pending(locale: Locale, label: string, minutes: number) {
   }
 }
 
-export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, model: string): Row | null {
+export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, model: string, asking = !!i.ui.confirm): Row | null {
   const { sess, snap, ui, live, now } = i
   const offer = acct?.session.extra_offer
   if (!acct || !snap || i.bandError) return null
@@ -98,7 +98,7 @@ export function extraRow(i: BandInput, act: Do, acct: SessionAccount | null, mod
   const row = (title: string, acts: Act[] = [], detail = ''): Row => ({
     key: 'extra', tone: 'info', title, acts, detail,
   })
-  const canSend = !i.working && !ui.busy && !ui.confirm && !ui.pending.length &&
+  const canSend = !i.working && !ui.busy && !asking && !ui.pending.length &&
     generation !== undefined && Number.isSafeInteger(generation) && generation >= 0 && snap.boot_id
   const extra = { session: sess.id, boot: snap.boot_id, generation: generation!, locale }
   if (choice?.status === 'pending') {

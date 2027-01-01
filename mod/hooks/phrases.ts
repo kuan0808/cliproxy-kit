@@ -19,7 +19,7 @@ const en = {
   keep: 'Keep {0}',
   moveAsk: 'Switch to {0}?',
   thisSession: 'This session',
-  startsHere: 'New sessions start here',
+  startsHere: 'Expected for new sessions',
   cacheUntil: 'Cache expires in {0} min at {1}',
 }
 export type Phrase = keyof typeof en
@@ -41,13 +41,13 @@ const zhTW: Record<Phrase, string> = {
   keep: '沿用 {0}',
   moveAsk: '換到 {0}？',
   thisSession: '這段對話',
-  startsHere: '新對話優先',
+  startsHere: '新對話預估使用',
   cacheUntil: '快取還剩 {0} 分鐘，{1} 到期',
 }
 
 const zhCN: Record<Phrase, string> = {
   ...en,
-  startsHere: '新对话优先', thisSession: '这段对话',
+  startsHere: '新对话预计使用', thisSession: '这段对话',
   choose: '换到 {0}',
   left: '剩 {0}',
   resets: '{0} 重置',
@@ -67,7 +67,7 @@ const zhCN: Record<Phrase, string> = {
 }
 const ru: Record<Phrase, string> = {
   ...en,
-  startsHere: 'Приоритет для новых диалогов', thisSession: 'Этот диалог',
+  startsHere: 'Прогноз для новых диалогов', thisSession: 'Этот диалог',
   choose: 'На {0}',
   left: 'осталось {0}',
   resets: 'сброс {0}',
@@ -131,7 +131,7 @@ export function modelTitle(model: string): string {
 }
 
 /** Show a positive fraction below one percent as "<1%". */
-export const leftFigure = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.max(0, Math.min(100, Math.floor(left + 1e-7)))}%`)
+export const leftFigure = (left: number) => (left > 0 && left < 1 ? '<1%' : `${Math.max(0, Math.min(100, Math.round(left)))}%`)
 
 export const usedPercent = (left: number) => Math.round(100 - left + 1e-7)
 

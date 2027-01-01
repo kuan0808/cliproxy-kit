@@ -121,7 +121,7 @@ describe('each state, on both surfaces', () => {
         return JSON.stringify(out).replace(/"handle":\d+|\d+[sm] ago|just now/g, '') // a press and an age differ by themselves
       }
       const before = await looks()
-      expect(before).toContain('Weekly mean')
+      expect(before).toContain('Weekly total')
       expect(before).not.toMatch(/in use|not used|Stopped/)
       // The same accounts from a plugin that says each is in use.
       live.snap = snapOf({ creds: { a: { use: 'on' }, b: { use: 'on' }, c: { use: 'on' } }, more: { accounts_unread: false } })
@@ -130,7 +130,7 @@ describe('each state, on both surfaces', () => {
       expect(after).toBe(before)
     })
 
-    test(`${surface}: the card says how many are in use, or the only one, and its mean is of those`, async ($, on) => {
+    test(`${surface}: the card says how many are in use, or the only one, and its total includes just those`, async ($, on) => {
       const { mount, live, clock } = await start($, on, snapOf(until), surface)
       const card = async () => {
         const ui = await mount(220)
@@ -138,17 +138,17 @@ describe('each state, on both surfaces', () => {
         await ui.unmount()
         return found.join(' | ')
       }
-      expect(await card()).toMatch(/^Weekly mean \| .*30%.*2 of 3 accounts in use$/) // 20% and 40% used
+      expect(await card()).toMatch(/^Weekly total \| .*140% \/ 200% left.*2 of 3 accounts in use$/) // 80% and 60% left
       live.snap = snapOf(only)
       await clock.advance(10_000)
-      expect(await card()).toMatch(/20%.*Only a••• is used$/)
+      expect(await card()).toMatch(/80% \/ 100% left.*Only a••• is used$/)
       live.snap = snapOf(allOff)
       await clock.advance(10_000)
-      expect(await card()).toMatch(/^Accounts \| —.*0 of 3 accounts in use$/)
-      // A reading that is missing says why there is no mean, among those in use.
+      expect(await card()).toMatch(/^Weekly total \| No reading yet.*0 of 3 accounts in use$/)
+      // A reading that is missing says why there is no total, among those in use.
       live.snap = snapOf({ ...until, creds: { ...until.creds, b: { use: 'on', windows: [] } } })
       await clock.advance(10_000)
-      expect(await card()).toMatch(/^Accounts \| —.*Weekly · 1\/2$/)
+      expect(await card()).toMatch(/^Weekly total \| incomplete.*$/)
     })
 
     test(`${surface}: a conversation on an account that is left out says so, above and in the card`, async ($, on) => {
@@ -213,11 +213,13 @@ describe('each state, on both surfaces', () => {
       }
       const said = 'Stopped: a••• · Quota used up · Earliest retry 14:30'
       const wide = await row(140)
-      expect(lines(wide).join(' ').replace(/\s+/g, ' ')).toBe(`${surface === 'terminal' ? '! ' : ''}${said} Change it in Quota Pilot, Settings`)
-      expect(inks(wide as never).find(([text]) => text.includes('Change it'))?.[1]).toBe(surface === 'terminal' ? 'inactive' : 'subtle')
-      // The place to change it goes first, then the row breaks between its parts.
-      expect((await row(74))?.text).not.toContain('Change it')
-      expect(lines(await row(40)).join(' · ').replace(/^! /, '')).toBe(said)
+      expect(lines(wide).join(' ').replace(/\s+/g, ' ').replace(' · Change it', ' Change it')).toBe(`${surface === 'terminal' ? '! ' : ''}${said} Change it in Quota Pilot, Settings`)
+      expect(inks(wide as never).find(([text]) => text.includes('Change it'))?.[1]).toBe(surface === 'terminal' ? 'text' : 'subtle')
+      for (const width of [74, 40]) {
+        const narrow = lines(await row(width)).join(' ').replace(/^! /, '').replace(/\s+/g, ' ')
+        expect(narrow.replace(/ · /g, ' ')).toContain(said.replace(/ · /g, ' '))
+        expect(narrow).not.toContain('Change it')
+      }
       live.snap = snapOf(allOff)
       await clock.advance(10_000)
       expect((await row(140))?.text).toContain(`Stopped: All accounts are off · c••• back ${BACK}`)
@@ -247,7 +249,7 @@ describe('each state, on both surfaces', () => {
 
 // The Ledger says the same count and mean of these accounts (ui/tests/quotaLedgerModel.test.ts), and
 // quota-session the same count (scripts/test_quota_session.py).
-describe('an account that is off and serves one model is in neither the count nor the mean', () => {
+describe('an account that is off and serves one model is in neither the count nor the total', () => {
   for (const [lang, count, off] of [
     ['en', 'Only a••• is used', 'not used for now'],
     ['zh-TW', '只用 a•••', '先不用'],
@@ -258,7 +260,7 @@ describe('an account that is off and serves one model is in neither the count no
       const { mount, pane } = await start($, on, snapOf(covering), 'terminal', lang)
       const cards = await mount(220)
       const all = lines(await cards.find({ key: 'all' })).join(' | ')
-      expect(all).toContain('20%') // a••• alone
+      expect(all.replace(/ /g, '')).toContain('80%/100%') // a••• alone
       expect(all).toContain(count)
       expect(lines(await cards.find({ key: 'account' })).join(' ')).toContain(off)
       await cards.unmount()
@@ -273,7 +275,7 @@ describe('an account that is off and serves one model is in neither the count no
   test('the switch menu still offers it, as the plugin accepts it', () => {
     const acts = facts({ ...covering, on: 'a' }, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []
     expect(acts.find(a => a.key === 'to-claude-c')?.run).toBeDefined()
-    expect(acts.find(a => a.key === 'not-claude-b')?.label).toBe('b••• not used for now')
+    expect(acts.find(a => a.key === 'not-claude-b')?.label).toBe('b••• not used for now · Max 20x')
   })
 })
 
@@ -296,7 +298,7 @@ describe('two users of one account hold one line in the switch menu', () => {
     const spent = { use: 'on', tier: 3, unavailable: true, back_at: iso(3 * H) }
     const state: State = { creds: { a: { use: 'on' }, b: { use: 'off' }, c: { ...spent, same_as: 'claude-b' } }, choice: [2, 2], session: { blocked: ['claude-b', 'claude-c'] } }
     const acts = facts(state, { ui: { ...UI, confirm: 'switch' } }).top?.acts ?? []
-    expect(acts.find(a => a.key === 'not-claude-c')?.label).toBe('c••• back in 3h')
+    expect(acts.find(a => a.key === 'not-claude-c')?.label).toBe('c••• back 15:00 · Max 20x')
   })
 })
 
@@ -360,10 +362,12 @@ describe('a narrow band', () => {
       for (const state of [until, only, leaving, usedUp, allOff, unread, { ...only, stop: stop('signed_out', { account: 'claude-a' }) }]) {
         live.snap = snapOf(state)
         await clock.advance(10_000)
-        const cards = await mount(142)
-        for (const [key, room] of [['all', 18], ['account', 20]] as const) {
+        const cards = await mount(60)
+        for (const key of ['all', 'account']) {
           const tile = await cards.find({ key })
-          expect(Number((tile as { props?: { width?: number } })?.props?.width)).toBeLessThanOrEqual(room + 4)
+          const room = Number(tile?.props.width) - 2
+          expect(room).toBeGreaterThan(0)
+          expect(room).toBeLessThanOrEqual(20)
           for (const line of lines(tile)) expect([line, cutIn(line, room)]).toEqual([line, []])
         }
         await cards.unmount()

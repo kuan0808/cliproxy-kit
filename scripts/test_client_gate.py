@@ -189,7 +189,7 @@ def check_stage(host, name, got):
     expected = sorted(f"quota-session switch {ids[letter + '•••']} --session '{SESSION}'"
                       for letter in available if letter != current)
     actual = sorted(line[line.index('quota-session switch'):] for line in lines if 'quota-session switch' in line)
-    check(r['exit'] == 0 and served == current + '•••' and served in lines[0] and 'opus-5-5' in lines[0] and actual == expected
+    check(r['exit'] == 0 and served == current + '•••' and served in lines[0] and 'Opus 5.5' in lines[0] and actual == expected
           and SENT not in r['stdout'], f"{at}: quota-session show: {served}, expected {expected}, got {actual}")
     r = got[f"{name} client quota-session gemini"]
     check(r["exit"] == 2 and not r["paths"] and "Gemini request shows in the Usage page" in r["stderr"],
