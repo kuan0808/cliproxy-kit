@@ -596,6 +596,9 @@ func (s *State) buildLocked(bandRoot, selection string) Snapshot {
 		LastErrorAt:    s.lastErrorAt,
 		AccountsUnread: s.cfg.AccountsUnread,
 	}
+	if snap.LastError == "" && s.folderWarning != "" {
+		snap.LastError, snap.LastErrorAt = s.folderWarning, s.folderWarningAt
+	}
 	// Each session first, so the accounts can count the sessions whose next turn they serve.
 	sessions := map[string]*SessionView{}
 	sessionsPerCred := map[string]int{}

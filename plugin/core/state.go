@@ -487,8 +487,10 @@ type State struct {
 	dirty        bool
 	// lastError is the plugin's own last error, and lastErrorAt when it happened; a read that works
 	// again clears the error it left (ClearError).
-	lastError   string
-	lastErrorAt time.Time
+	lastError       string
+	lastErrorAt     time.Time
+	folderWarning   string
+	folderWarningAt time.Time
 	// inventoryLoaded is false until the host's credential list arrived; until then a
 	// provider is never reported as used up, because unseen credentials may still serve.
 	inventoryLoaded bool
@@ -643,6 +645,14 @@ func (s *State) TakeDirty() bool {
 	d := s.dirty
 	s.dirty = false
 	return d
+}
+
+func (s *State) SetFolderWarning(msg string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.folderWarning != msg {
+		s.folderWarning, s.folderWarningAt = msg, s.now()
+	}
 }
 
 // NoteError keeps the last internal error for the snapshot.

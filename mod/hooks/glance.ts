@@ -93,8 +93,8 @@ function poolTile(i: BandInput, f: Facts): Tile {
     .filter(x => x.at).sort((a, b) => a.at - b.at)[0]
   const announced = next && [f.top, f.under].some(row =>
     row?.key === 'alert' && row.title.includes(next.label) && (!row.short || row.short.includes(next.label)))
-  const caption = i.bandError ? t('stale')
-    : pool?.choice ? pool.choice
+  const caption = pool?.choice ? [pool.choice, pool.stale && t('stale')].filter(Boolean).join(' · ')
+    : i.bandError ? t('stale')
     : next ? t('{0} can take over', next.label)
     : pool?.stale ? t('stale')
     : !others.length ? t('Single account')

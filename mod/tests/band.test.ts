@@ -4681,6 +4681,22 @@ for (const [lang, context, quota, cache] of [
   })
 }
 
+test('a stale weekly total names the accounts in use before the stale warning', async ($, on) => {
+  const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+  const view = snap.providers.claude!
+  view.choice = { limited: true, in_use: 2, total: 3, when_used_up: 'stop' }
+  view.credentials.push({ ...view.credentials[1]!, id: 'claude-c', auth_index: '3', label: 'c•••', use: 'off' })
+  view.credentials[1]!.windows[1]!.stale = true
+  snap.sessions.s1!.takeover = 'claude-k'
+  stubSession(on, snap)
+  await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const ui = await $.ui.mount({ plugin: 'quota-band', surface, ...BAND(240, false) })
+    expect((await ui.find({ key: 'all' }))?.text).toContain('2 of 3 accounts in use · stale')
+    await ui.unmount()
+  }
+})
+
 test('a failed refresh hides open targets and marks the retained pane stale', async ($, on) => {
   const clock = stubSession(on, SNAP)
   await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)

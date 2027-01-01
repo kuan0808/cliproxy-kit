@@ -36,51 +36,52 @@ func replaceFile(tmp, path string) error {
 	}
 }
 
-// kitDirs are the folders whose access list this process has set.
 var kitDirs = struct {
 	sync.Mutex
-	done map[string]bool
-}{done: map[string]bool{}}
+	done map[string]string
+}{done: map[string]string{}}
 
 const unusableDir = "\x00"
 
 func makeKitDir(dir string) string {
 	kitDirs.Lock()
 	defer kitDirs.Unlock()
+	path, warning := prepareKitDir(dir)
+	state.SetFolderWarning(warning)
+	return path
+}
+
+func prepareKitDir(dir string) (string, string) {
 	name, err := windows.UTF16PtrFromString(dir)
 	if err != nil {
-		state.NoteError(kitDirOpen + err.Error())
-		return unusableDir
+		return unusableDir, kitDirOpen + err.Error()
 	}
 	attr, err := windows.GetFileAttributes(name)
 	if err == nil {
 		if attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attr&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
 			delete(kitDirs.done, dir)
-			state.NoteError(kitDirOpen + "unexpected link or file type")
-			return unusableDir
+			return unusableDir, kitDirOpen + "unexpected link or file type"
 		}
-		if kitDirs.done[dir] {
-			return dir
+		if warning, done := kitDirs.done[dir]; done {
+			return dir, warning
 		}
 	} else {
 		delete(kitDirs.done, dir)
 		if !os.IsNotExist(err) {
-			state.NoteError(kitDirOpen + err.Error())
-			return unusableDir
+			return unusableDir, kitDirOpen + err.Error()
 		}
 	}
 	_ = os.MkdirAll(filepath.Dir(dir), 0o700)
+	var warning string
 	if err := makePrivate(name); err != nil {
-		state.NoteError(kitDirOpen + err.Error())
+		warning = kitDirOpen + err.Error()
 		attr, statErr := windows.GetFileAttributes(name)
 		if statErr != nil || attr&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 || attr&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
-			return unusableDir
+			return unusableDir, warning
 		}
-	} else {
-		kitDirs.done[dir] = true
-		state.ClearError(kitDirOpen)
 	}
-	return dir
+	kitDirs.done[dir] = warning
+	return dir, warning
 }
 
 // kitDirOpen begins the plugin's error when other users may be able to read its files.

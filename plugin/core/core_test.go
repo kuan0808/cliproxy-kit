@@ -1008,6 +1008,32 @@ func TestABandCommandsOnlyASessionOfItsOwnKey(t *testing.T) {
 	}
 }
 
+func TestFolderWarningYieldsToPluginErrors(t *testing.T) {
+	s, c := newTestState()
+	const warning = "cannot secure data folder"
+	s.NoteError("auth list: unavailable")
+	s.TakeDirty()
+	c.add(time.Second)
+	at := c.t
+	s.SetFolderWarning(warning)
+	if got := s.Build().LastError; got != "auth list: unavailable" || s.TakeDirty() {
+		t.Fatalf("folder warning replaced a plugin error or triggered a save: %q", got)
+	}
+	c.add(time.Second)
+	s.SetFolderWarning(warning)
+	s.ClearError("auth list: ")
+	if got := s.Build(); got.LastError != warning || !got.LastErrorAt.Equal(at) {
+		t.Fatalf("expected the original warning, got %q at %v", got.LastError, got.LastErrorAt)
+	}
+	if band := s.BuildForBand("", "", ""); band.LastError != "" || !band.LastErrorAt.IsZero() {
+		t.Fatal("public band included the folder warning")
+	}
+	s.SetFolderWarning("")
+	if got := s.Build(); got.LastError != "" || !got.LastErrorAt.IsZero() {
+		t.Fatal("a secured folder still has a warning")
+	}
+}
+
 func TestBandSnapshotHasNoEmailsOrPaths(t *testing.T) {
 	s, c := newTestState()
 	s.UpdateInventory([]CredInfo{{ID: "claude-dana@example.com.json", Provider: "claude", Email: "dana@example.com"}, {ID: "claude-alex@example.com.json", Provider: "claude", Email: "alex@example.com"}})

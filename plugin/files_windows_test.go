@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"golang.org/x/sys/windows"
 )
 
@@ -150,6 +151,10 @@ func TestTheDataFolderIsClosedToOthersThoughTheFolderAboveIsNot(t *testing.T) {
 
 // A folder whose list the user may not change is used as it is, and the plugin says so.
 func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
+	saved := state
+	now := time.Now()
+	state = core.New("folder", func() time.Time { return now })
+	defer func() { state = saved }()
 	home := t.TempDir()
 	setHome(t, home)
 	data := filepath.Join(home, ".cache", "cliproxy-kit")
@@ -157,20 +162,31 @@ func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	allow(t, data, "/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)M") // its owner may write in it, and not change the list
-	t.Cleanup(func() { state.ClearError(kitDirOpen) })
 	if err := writeAtomic(statePath(), []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.Build().LastError; !strings.HasPrefix(got, kitDirOpen) {
-		t.Errorf("the plugin says %q", got)
+	first := state.Build()
+	if !strings.HasPrefix(first.LastError, kitDirOpen) || !first.LastErrorAt.Equal(now) {
+		t.Fatalf("folder warning = %q at %v", first.LastError, first.LastErrorAt)
+	}
+	state.TakeDirty()
+	now = now.Add(time.Second)
+	statePath()
+	if state.TakeDirty() {
+		t.Error("a repeated state path lookup scheduled another save")
 	}
 	state.NoteError("usage log: unavailable")
+	state.TakeDirty()
+	namedPath()
+	if got := state.Build().LastError; got != "usage log: unavailable" || state.TakeDirty() {
+		t.Errorf("session lookup changed the active error or scheduled a save: %q", got)
+	}
 	state.ClearError("usage log: ")
 	if dir := kitDir(); dir != data {
 		t.Fatalf("data folder changed to %q", dir)
 	}
-	if got := state.Build().LastError; !strings.HasPrefix(got, kitDirOpen) {
-		t.Errorf("missing folder warning after the next lookup: %q", got)
+	if got := state.Build(); got.LastError != first.LastError || !got.LastErrorAt.Equal(first.LastErrorAt) {
+		t.Errorf("expected the original folder warning, got %q at %v", got.LastError, got.LastErrorAt)
 	}
 }
 
@@ -178,7 +194,7 @@ func TestDataFolderJunctionIsNotUsed(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		home := t.TempDir()
 		setHome(t, home)
-		t.Cleanup(func() { state.ClearError(kitDirOpen) })
+		t.Cleanup(func() { state.SetFolderWarning("") })
 		cache := filepath.Join(home, ".cache")
 		outside := filepath.Join(cache, "other")
 		if err := os.MkdirAll(filepath.Join(outside, "usage"), 0o700); err != nil {
