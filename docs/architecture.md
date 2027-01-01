@@ -735,19 +735,28 @@ account, which a later success does not end and a restart keeps. A reset in plac
 cannot see, does not end it either: after a manual reset the proxy went on refusing every request
 for a model on every account for days, while quota-pilot read them as having quota.
 A fresh reading must show a fall of more than five percentage points from the highest valid
-usage before the same known reset. A reading too old for ranking can still establish that high
+usage before the previously reported reset. A reading too old for ranking can still establish that high
 after an idle spell. An invalidated reading cannot. The readings must match on provider,
 account, scope, family, slot, duration, plan and reading method. When a poll and a header
 report the same high, the window retains each method's own reported reset across restarts.
-A higher reading or a new window replaces both methods' evidence. The earliest and latest
-reported resets in the comparison must fit within `WindowJitter`. Agreement from the other
-method cannot confirm a fall early or cancel a pending or confirmed clear. The high, fall and any early
-confirmation must each supply a reset time. An agreeing count without one leaves the
-decision pending or keeps an existing clear intact. Without early confirmation
-a qualifying fall settles after the five-minute wait, even between the default ten-minute
-polls. No extra poll is needed. A clear waits for the shared read to finish, including any
+A higher reading or a new window replaces both methods' evidence of the high.
+For an unchanged reset, the earliest and latest reported resets in the comparison must fit
+within `WindowJitter`. Agreement from the other method cannot confirm a fall early or cancel
+a pending or confirmed clear. The high, fall and any early confirmation must each supply a
+reset time. An agreeing count without one leaves the decision pending or keeps an existing
+clear intact. Without early confirmation a qualifying fall settles after the five-minute
+wait, even between the default ten-minute polls.
+
+If the reset moves later, the new period must have started between the high and the fall,
+allowing for `WindowJitter`. The Ledger takes the new window immediately. The same confirmation
+and wait apply to the cooldown, still bounded by the original reset. The new date can stay
+fixed or advance with the readings, as when an unused week always resets seven days from
+now. A restart keeps the pending comparison and the five-minute guard against late readings.
+An earlier window or a contradictory reading cancels the comparison.
+
+No extra poll is needed. A clear waits for the shared read to finish, including any
 Claude profile check, because a change of plan invalidates the comparison. If the drop is
-still fresh and quota remains before the scheduled reset, quota-pilot calls
+still fresh and quota remains before the original reset, quota-pilot calls
 `host.routing.reset_cooldown` once for each credential whose reset is confirmed, using its
 own auth index. Missing or contradictory evidence, a credit change or elapsed time without
 a measured fall cannot trigger a clear.

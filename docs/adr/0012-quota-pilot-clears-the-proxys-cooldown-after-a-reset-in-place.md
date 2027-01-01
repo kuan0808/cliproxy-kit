@@ -8,9 +8,11 @@ manual reset on 2026-11-17 the proxy went on refusing every Opus request on all 
 with a reset 82 hours away, while quota-pilot read them as having quota. Quota-pilot asks the
 host to clear the account's cooldown once per reset only when the readings meet the
 [cooldown evidence requirements](../architecture.md#the-proxys-cooldown-after-a-reset-in-place).
-A drop can count in the Ledger without qualifying for a clear. A window that ends at its
-reset time is never a reason to clear: the cooldown the refusals set ends then, or holds for another
-window that has not reset.
+A drop can count in the Ledger without qualifying for a clear. A window can start over before
+its announced reset even if the provider moves that date. For example, an unused week can
+report a reset seven days from each poll. The original deadline still bounds the clear.
+A window that ends at its reset time needs no clear. The cooldown the refusals set ends then
+or holds for another window that has not reset.
 
 ## Considered Options
 

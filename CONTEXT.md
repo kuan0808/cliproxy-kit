@@ -160,7 +160,7 @@ read.
 _Avoid_: poll, sample, estimate
 
 **Reset in place**:
-A window that starts over before its scheduled reset without moving that reset.
+A window that starts over before its scheduled reset, even if the next reset moves later.
 [Reading quota](docs/architecture.md#reading-quota) defines confirmation and when the proxy's
 cooldown can be cleared.
 _Avoid_: early reset, manual reset (in prose)
