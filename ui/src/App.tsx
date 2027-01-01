@@ -243,10 +243,8 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     setView(next);
     writeQuotaUiState({ view: next });
   };
-  const openProductUsage = (provider: string) => {
-    open({ view: 'usage', provider, kind: '7d' });
-    writeQuotaUiState({ usageView: 'providers', usagePeriod: '7d' });
-  };
+  // Its period and view belong to this visit: the saved ones stay as the user left them.
+  const openProductUsage = (provider: string) => open({ view: 'usage', provider, kind: '7d' });
   const pickKind = (next: string) => {
     setKind(next);
     writeQuotaUiState({ window: next });

@@ -567,11 +567,9 @@ describe('the frame', () => {
 
   test('the Ledger opens an observed product for seven days despite saved filters', async () => {
     proxy.observed = { gemini };
-    localStorage.setItem(
-      'quota-pilot.uiState',
-      JSON.stringify({ usageView: 'crossing', usagePeriod: '30d' })
-    );
     await openPage('ledger');
+    const saved = { usageView: 'crossing', usagePeriod: '30d' };
+    localStorage.setItem('quota-pilot.uiState', JSON.stringify({ view: 'ledger', ...saved }));
     await until(() => button('View usage for Gemini API'));
     await type(find(), 'Gemini');
     await press(button('View usage for Gemini API'));
@@ -580,6 +578,8 @@ describe('the frame', () => {
     expect(asked()!.searchParams.get('account')).toBe('provider:gemini');
     expect(asked()!.searchParams.get('range')).toBe('7d');
     await until(() => find().value === '');
+    // The visit leaves the user's own choices for the Usage tab as they were.
+    expect(JSON.parse(localStorage.getItem('quota-pilot.uiState')!)).toMatchObject(saved);
   });
 
   // Safari and Firefox on macOS never focus a clicked button: unless the press is held back, focus

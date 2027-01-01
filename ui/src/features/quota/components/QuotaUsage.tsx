@@ -153,7 +153,8 @@ export function QuotaUsage({
     [snapshot, tick, policy]
   );
   const cards = useMemo(() => (ledger ? lensCards(ledger, scope) : []), [ledger, scope]);
-  const exact = target?.kind === kind && scope === opened;
+  // A pick names an account or provider, not a limit it may not have.
+  const exact = target?.kind === kind && scope === opened && !target.usageScope;
   const query = usageQuery(scope, cards, kind, shownPeriod, exact);
   const activityOnly = !crossing && (!!observed || !hasHistory(query.lens));
   const usage = useQuotaPilotUsage(

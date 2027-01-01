@@ -2327,7 +2327,8 @@ provider.
 The Ledger groups their seven-day attempts and failures, with one availability note
 for products showing usage only. It lists verified project readings separately.
 **View usage** clears the search, selects that exact product and opens its last seven days,
-even after a different period or Across providers was selected. Usage also offers 30 days,
+even after a different period or Across providers was selected, and leaves that saved choice as
+it is. Usage also offers 30 days,
 sign-in filters and tokens. It assigns no quota shares. Forecast links to
 the same report. There is no Google pick, order, forecast or route.
 

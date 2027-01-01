@@ -397,6 +397,57 @@ test("another account picked after a 30-day link reads that account's week, not 
   }
 });
 
+test('an account without a weekly limit opens on the limit it has', async () => {
+  const original = globalThis.fetch;
+  localStorage.clear();
+  submitKey('fixture');
+  const calls: URL[] = [];
+  const [alice] = rawSnapshot.providers.claude.credentials;
+  const monthly = 'codex-monthly.json';
+  globalThis.fetch = (async (input: string) => {
+    const url = new URL(input, 'http://localhost');
+    calls.push(url);
+    if (url.pathname.endsWith('/snapshot')) return Response.json({
+      ...rawSnapshot,
+      providers: {
+        claude: { credentials: [alice] },
+        codex: { credentials: [
+          { id: monthly, label: 'm•••', windows: [{ kind: '30d', remaining: 0.38 }], absent: ['5h', '7d'] },
+        ] },
+      },
+    });
+    if (url.pathname.endsWith('/usage')) return Response.json({
+      mode: 'account', scope: url.searchParams.get('account') ?? '',
+      range: url.searchParams.get('range'), from: NOW_MS - 7 * 86400000, to: NOW_MS,
+      providers: [
+        { provider: 'claude', accounts: [{ id: alice.id, provider: 'claude', label: alice.label }] },
+        { provider: 'codex', accounts: [{ id: monthly, provider: 'codex', label: 'm•••' }] },
+      ],
+      projects: [], attempts: { total: 2, failed: 0 },
+    });
+    return Response.json({
+      range: '7d', from: NOW_MS - 7 * 86400000, to: NOW_MS, until: NOW_MS + 7 * 86400000, providers: [],
+    });
+  }) as unknown as typeof fetch;
+  const page = await mount(<App />);
+  const click = async (match: (b: HTMLButtonElement) => boolean, name: string) => {
+    const button = [...page.host.querySelectorAll('button')].find(match);
+    expect(button, name).toBeDefined();
+    await page.run(() => button!.click());
+  };
+  try {
+    await click((b) => b.id === 'view-usage', 'the Usage tab');
+    await click((b) => /^All\s*\(\d+\)$/.test(b.textContent ?? ''), 'the All filter');
+    await click((b) => b.matches('.scopeChip') && b.textContent === 'm•••', 'the Codex account');
+    const chosen = page.host.querySelector('button[aria-pressed=true].lensCard');
+    expect(chosen?.textContent).toContain('30-day');
+    expect(page.host.textContent).toContain('No history for this limit');
+  } finally {
+    page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
 test('leaving a drill-down through a view or provider tab drops its Back link, not its history', async () => {
   const original = globalThis.fetch;
   localStorage.clear();
