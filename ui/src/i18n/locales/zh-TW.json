@@ -801,7 +801,7 @@
     "source_unread_none": "沒有帳號讀到，沿用各自上一次的讀數",
     "source_estimated": "依請求估算",
     "event_refill": "{{account}} 補滿",
-    "event_reset": "{{account}} 原地重設：剩餘從 {{before}} 變成 {{after}}",
+    "event_reset": "{{account}} 提前重設：剩餘從 {{before}} 變成 {{after}}",
     "event_limit": "{{account}} 上限變更：剩餘從 {{before}} 變成 {{after}}",
     "empty_mark": "預估 {{when}} 沒有可用的帳號",
     "card_source": "來源",
