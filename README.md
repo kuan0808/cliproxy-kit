@@ -60,8 +60,8 @@ The **quota band** sits above the Claude Code prompt. It shows your account, quo
 ### See quota where you type
 
 Open **Switch** in Claude Code to compare accounts or change models. Choose **Quota** to see
-the age of each account’s oldest reading. Choose **less** to keep the account, model and controls
-on one line and the remaining quota below.
+the age of each account’s oldest reading. Choose **less** to see the account and model above
+the remaining quota. Controls stay beside the model or move down when space is tight.
 Narrow desktop windows start folded and remember your choice across turns.
 
 <p align="center">

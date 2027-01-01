@@ -134,6 +134,7 @@ export type Facts = {
   acct: SessionAccount | null
   /** The account: this session's, the one a new session gets, or claude.ai on a direct login; and a note. */
   account: string
+  change?: { current: string; brief: string }
   accountLabel: string
   note: string
   /** The route's model, '' when the session is not routed. */
@@ -267,9 +268,14 @@ export function bandFacts(i: BandInput, act: Do): Facts {
   const shownCred = acct?.cred ?? likely?.cred
   const served = acct?.session.served_auth_id
   const previousModel = acct?.session.served_model
+  let change: Facts['change']
   if (served && (served !== acct?.session.auth_id || previousModel && previousModel !== model)) {
     const last = Object.values(snap!.providers).flatMap(p => p.credentials).find(c => c.id === served)
-    const previous = [last?.label ?? t('Removed account'), previousModel && previousModel !== model ? modelTitle(previousModel) : ''].filter(Boolean).join(' ')
+    const label = last?.label ?? t('Removed account')
+    const priorModel = previousModel && previousModel !== model ? modelTitle(previousModel) : ''
+    const previous = [label, priorModel].filter(Boolean).join(' ')
+    const prior = served === acct?.session.auth_id ? priorModel : label
+    change = { current: account, brief: acct?.cred ? t('Last {0} · Next {1}', prior, account) : account }
     account = [`${t('Last')} ${previous}`, acct?.cred ? `${t('Next')} ${account}` : account].join(' · ')
   }
   const meter = (w?: SnapWindow) => w && shownCred ? meterOf(w, shownCred, now, sess.clientLocale, !!bandError) : undefined
@@ -347,6 +353,7 @@ export function bandFacts(i: BandInput, act: Do): Facts {
     proxied: sess.proxied,
     acct,
     account,
+    change,
     accountLabel: shownCred?.label ?? account,
     note,
     route: route?.model ?? '',

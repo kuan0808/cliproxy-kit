@@ -6,9 +6,12 @@
 
 ## In Claude Code
 
-The band keeps its layout while Claude works. Choose **less** for the account, model and controls on
+The band keeps its layout while Claude works. Choose **less** for the account and model on
 the first line and the remaining quota below. Reset times appear when both fit. If the
 session identifies an account that can take over, its name stays on the first line.
+In a narrow terminal, controls can move to the second line and the previous turn’s details
+may be shortened. With only one line available, the band shows the account, model,
+limiting quota and controls.
 
 Choose **more** (**Expand** on desktop) for context, cache lifetime and the weekly total.
 **Quota** lists each account’s limits, reset times and the age of its oldest reading.
@@ -31,7 +34,7 @@ Choose **more** (**Expand** on desktop) for context, cache lifetime and the week
 | **Switch** or **Change model** | Compare balances and reset times, then choose an account or a provider and model. |
 | `Prefer` | With a [manual extra usage rule](architecture.md#manual-extra-usage), prefer the named account for the next standard main turn only. Claude may charge for extra usage. Pressing sends no turn and moves no session. The choice expires in 10 minutes. |
 | `Use <model>` / `Keep <model>` | In the [question](#choosing-another-provider) when the requested model is used up: send future turns to that Codex model, or keep the current model for this episode. |
-| `Back to <model>` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
+| `Back to <model>` or `Back` | End the current route between turns. If the requested model is still used up, a fallback on the same provider can start again automatically on the next main turn. |
 | `hand off` | In the row when the context passes 60%, the next turn would start cold, or a move would. Claude writes a note (goal, done, not done, changes, watch out, next step, or [your own sections](configuration.md#your-own-handoff-note)), the conversation clears, and a new one starts from it. `/handoff [message]` does it any time, with the message after the note. It finishes even if the proxy stops answering. |
 | `quota` | Each account’s windows, with `no such limit` for limits the plan lacks, and the band's settings. `/quota` opens the same pane. A session signed in to Claude directly has `settings` in its place. |
 | `more` / `less` | Show or fold the cards until the next turn. Desktop starts folded below 54 columns and remembers **Expand** or **Collapse** across turns. |
@@ -89,7 +92,7 @@ The default choice keeps the current model. Resend any interrupted message after
    need rebuilding. This press is the confirmation.
 2. `Keep <model>` declines for this episode. Polling and reopening the band
    leave that choice in place. An expired choice needs a fresh check.
-3. `Back to <model>` ends the route, even when provider changes are off.
+3. **Back** ends the route, even when provider changes are off. The button names the original model when space permits.
 
 An expired choice or an ended route stays with its cause until you press **OK**. A route
 ends by itself when it stops qualifying: you changed the model, quota came back, or the

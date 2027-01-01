@@ -2519,10 +2519,12 @@ together. The shared `copy.ts` and `phrases.ts` catalogs follow the process loca
 Claude works. The terminal reserves rows for wrapped notices and controls before deciding
 whether the cards fit. Desktop starts folded below 54 body columns. Both surfaces fold by
 default when another mod draws a row. A desktop choice lasts across turns. A terminal choice lasts one turn.
-The first row groups identity, any confirmed takeover and actions. The second gives each quota
-an equal-length gauge and a remaining percentage. The terminal fits status words before gauges
-and adds reset times together when space permits. With one row it prioritizes the limiting
-window and controls. Context, cache and the weekly total stay in the cards. The account pane
+The first row groups the account, answering model, any confirmed takeover and actions.
+The terminal can move controls beside the remaining percentages on the second row.
+It measures the abbreviated window labels before shortening the previous turn’s details.
+Status words take priority over equal-length gauges. Reset times appear together when space permits.
+With one row the terminal prioritizes the current account, answering model, limiting window
+and controls. Context, cache and the weekly total stay in the cards. The account pane
 retains the individual limits, exact context and cache detail.
 
 A warning keeps the first row while it is true: a read error, else a running retry or the hang

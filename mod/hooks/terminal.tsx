@@ -4,7 +4,7 @@ import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { cells, linesOf, wrapped } from './copy'
 import { controls, foldedReadings, modelLine, tiles, type Part, type Tile, type Tone } from './glance'
 import { C, isFable } from './logic'
-import { modelTitle } from './phrases'
+import { modelTitle, phrases } from './phrases'
 import type { Act, BandInput, Do, Facts, Row } from './view'
 
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
@@ -236,10 +236,11 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
   const canExpand = width >= 51 && room >= rowsNeeded
   const folded = f.empty || view === 'line' || (!view && site.beneath) || !canExpand
   if (folded) {
-    const { quotas, takeover } = foldedReadings(content, f)
+    const { quotas, takeover, backup } = foldedReadings(content, f)
     const buttons = controls(i, f, act, true, false)
     const compact = controls(i, f, act, true, false, true).filter(a => a.key !== 'view-cards' || canExpand)
-    const who = <Text key="who" bold color={C.fg}>{f.account}</Text>
+    const who = (name: string) => <Text key="who" bold color={C.fg}>{name}</Text>
+    const answering = (name: string) => <Text key="model" color={f.route ? C.aqua : C.dim}>{name}</Text>
     const row = (key: string, gap: number, children: RenderChildren[], wrap = true) => (
       <Box key={key} width={width} columnGap={gap} flexWrap={wrap ? 'wrap' : undefined} alignItems="center">{children}</Box>
     )
@@ -251,65 +252,94 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
         {x.status || dated && x.caption ? dim(x.status || x.caption) : null}
       </Box>
     )
+    const title = modelTitle(f.model)
+    const current = f.change?.current ?? f.account
+    const brief = f.change?.brief ?? current
+    const fullName = { name: f.account, next: takeover }
+    const names = [
+      fullName,
+      { name: brief, next: takeover },
+      { name: brief, next: backup },
+      { name: current, next: takeover },
+      { name: current, next: backup },
+    ]
+    const span = ({ name, next }: typeof fullName, keys: Act[], gap: number) =>
+      cells(name) + gap + (next ? cells(next) + gap : 0) + keys.reduce((sum, a) => sum + cells(a.label) + gap, 0)
+    const fit = (keys: Act[], reserved = 0) =>
+      names.find(n => span(n, keys, 1) + cells(title) + reserved <= width)
+    const small = compact.map(a => a.key === 'unroute' ? { ...a, label: t('Back') } : a)
+    const minimum = (x: Tile) => cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0)
+    const abbreviate = (x: Tile) => ({
+      ...x,
+      label: x.label.replace(t('5-hour'), t('5h')).replace(t('Weekly'), t('7d')).replace(t('30-day'), t('30d')),
+      status: x.status === t('Weekly quota used up') ? t('Week exhausted') : x.status,
+    })
+    const condensed = (x: Tile) => ({
+      ...x,
+      value: x.value.replace(phrases(f.locale)('left', '').trim(), t('left')),
+      status: x.status === t('Week exhausted') ? t('7d used up')
+        : x.status === t('5-hour quota used up') ? t('5h used up')
+        : x.status === t('stale') ? t('old') : x.status === t('incomplete') ? t('partial')
+        : x.status === t('confirming') ? t('pending') : x.status,
+    })
     if (room <= 1 || f.empty) {
       const applicable = quotas.filter(x => x.key !== 'fable' || isFable(f.model))
       const lead = quotas.find(x => x.limiting) ?? applicable.reduce((a, b) =>
         (a.parts[0]?.fill ?? 2) <= (b.parts[0]?.fill ?? 2) ? a : b)
-      const status = lead.status ? cells(lead.status) + 1 : 0
-      const spare = width - cells(f.account + lead.label + lead.value) - sizeOf(compact) - status - 4
+      const budget = (x: Tile) => f.empty ? 0 : minimum(x) + 1
+      let meter = fit(compact, budget(lead)) ? lead : abbreviate(lead)
+      const keys = fit(compact, budget(meter)) ? compact : small
+      const essential = { name: current, next: undefined }
+      if (!fit(keys, budget(meter))) {
+        const shorter = condensed(meter)
+        if (fit(keys, budget(shorter)) || span(essential, keys, 1) + cells(title) + budget(meter) > width) meter = shorter
+      }
+      const { name, next } = fit(keys, budget(meter)) ?? essential
       const line = row('short', 1, [
-        who, f.empty ? null : balance(lead, 0, false),
-        takeover && cells(takeover) <= spare ? dim(takeover) : null, ...compact.map(link),
+        who(name), answering(title), f.empty ? null : balance(meter, 0, false),
+        next ? dim(next) : null, ...keys.map(link),
       ])
       return <Box flexDirection="column">{notices}{line}{below}</Box>
     }
 
-    // One left edge, constant gutters. Budget the identity separately from the meters.
-    // Keep the answering model, a genuine takeover and the controls ahead of plan and effort.
-    const title = modelTitle(f.model)
-    const fixed = cells(f.account + (takeover ?? ''))
-    const span = (keys: Act[], gap: number) =>
-      fixed + keys.reduce((sum, a) => sum + cells(a.label) + gap, 0) + gap * (takeover ? 2 : 1)
-    // A change of serving account can make Last, Next and the model a full line.
-    // Keep the controls together beside the balances when that leaves enough room.
-    const minimum = (windows: Tile[]) => windows.reduce((n, x) =>
-      n + cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0), 0)
-    const belowWidth = sizeOf(compact) + 2
-    const moveControls = span(compact, 1) + cells(title) > width &&
-      minimum(quotas) + quotas.length - 1 + belowWidth <= width
-    const gap = span(moveControls ? [] : compact, 3) + cells(title) <= width ? 3 : 1
-    const keys = moveControls ? [] :
-      canExpand && span(buttons, gap) + cells(modelLine(f, true)) <= width ? buttons : compact
-    const roomForModel = width - span(keys, gap)
+    const abbreviated = quotas.map(abbreviate)
+    const meterWidth = (windows: Tile[], gap: number) =>
+      windows.reduce((sum, x) => sum + minimum(x) + gap, -gap)
+    const spare = width - meterWidth(abbreviated, 1) - 2
+    const moveControls = span(fullName, compact, 1) + cells(title) > width && sizeOf(compact) <= spare
+    const inline = moveControls ? [] : fit(compact) ? compact : small
+    const lower = moveControls ? compact : []
+    while (!fit(inline) && inline.length && sizeOf([inline[inline.length - 1]!, ...lower]) <= spare) {
+      lower.unshift(inline.pop()!)
+    }
+    const chosen = fit(inline) ?? { name: current, next: backup }
+    const gap = span(chosen, inline, 3) + cells(title) <= width ? 3 : 1
+    const keys = !lower.length && canExpand && span(chosen, buttons, gap) + cells(modelLine(f, true)) <= width
+      ? buttons : inline
+    const roomForModel = width - span(chosen, keys, gap)
     const model = [modelLine(f), modelLine(f, true)].find(s => cells(s) <= roomForModel) ?? title
     const plan = f.note && cells(f.note + ' ' + model) <= roomForModel
     const identity = row('session', gap, [
-      plan ? <Box key="plan" gap={1}>{who}{dim(f.note)}</Box> : who,
-      <Text key="model" color={f.route ? C.aqua : C.dim}>{model}</Text>,
-      takeover ? dim(takeover) : null, ...keys.map(link),
+      plan ? <Box key="plan" gap={1}>{who(chosen.name)}{dim(f.note)}</Box> : who(chosen.name),
+      answering(model), chosen.next ? dim(chosen.next) : null, ...keys.map(link),
     ])
 
     // Dates appear together or stay in the cards. Never spend a cell on a bar
     // unless every window has the same length. Status text outranks the bars.
     const count = quotas.length
-    const roomForMeters = width - (moveControls ? belowWidth : 0)
-    const tight = minimum(quotas) + (count - 1) * 3 > roomForMeters
+    const roomForMeters = width - (lower.length ? sizeOf(lower) + 2 : 0)
+    const tight = meterWidth(quotas, 3) > roomForMeters
     const gutter = tight ? 1 : 3
-    const windows = tight ? quotas.map(x => {
-      // Abbreviate the period first. The balance still says what is left.
-      const label = x.label.replace(t('5-hour'), t('5h')).replace(t('Weekly'), t('7d')).replace(t('30-day'), t('30d'))
-      const status = x.status === t('Weekly quota used up') ? t('Week exhausted') : x.status
-      return { ...x, label, status }
-    }) : quotas
-    const free = roomForMeters - (count - 1) * gutter - minimum(windows)
+    const windows = !tight ? quotas : meterWidth(abbreviated, 1) <= roomForMeters ? abbreviated : abbreviated.map(condensed)
+    const free = roomForMeters - meterWidth(windows, gutter)
     const dates = quotas.reduce((n, x) => n + 1 + cells(x.caption), 0)
     const dated = free >= dates + count * 5 && quotas.every(x => x.caption && !x.status)
     const length = Math.floor((free - (dated ? dates : 0)) / count) - 1
     const track = length >= 4 ? Math.min(length, 10) : 0
     // A row that fits exactly in terminal cells can wrap on subpixel font rounding.
     const meters = windows.map(x => balance(x, track, dated))
-    const readings = moveControls
-      ? row('balances', 2, [<Box gap={gutter}>{meters}</Box>, actions(compact)])
+    const readings = lower.length
+      ? row('balances', 2, [<Box gap={gutter}>{meters}</Box>, actions(lower)])
       : row('balances', gutter, meters, free < 0)
     return <Box flexDirection="column">{notices}{identity}{readings}{below}</Box>
   }

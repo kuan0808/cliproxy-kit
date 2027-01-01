@@ -21,7 +21,7 @@ export type Tile = {
   caption: string
   compact?: string
   status?: string
-  takeover?: string
+  takeoverLabel?: string
 }
 
 /** Remaining quota follows levelOf in ui/src/features/quota/constants.ts on every account. */
@@ -103,7 +103,7 @@ function poolTile(i: BandInput, f: Facts): Tile {
       : t('No confirmed successor')
   return {
     key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts, caption,
-    takeover: next && !announced && !i.bandError ? caption : undefined,
+    takeoverLabel: next && !announced && !i.bandError ? next.label : undefined,
     tone: known && !pool?.stale ? 'fg' : 'dim',
   }
 }
@@ -112,8 +112,9 @@ function poolTile(i: BandInput, f: Facts): Tile {
 // time and the segmented total belong to the open cards.
 export function foldedReadings(data: Tile[], f: Facts) {
   const quotas = data.slice(0, f.quota.length)
-  const takeover = data.find(x => x.key === 'all')?.takeover
-  return { quotas, takeover }
+  const pool = data.find(x => x.key === 'all')
+  const label = pool?.takeoverLabel
+  return { quotas, takeover: label ? pool?.caption : undefined, backup: label && f.t('Backup: {0}', label) }
 }
 
 export function modelLine(f: Facts, short = false) {

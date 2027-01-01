@@ -4893,6 +4893,56 @@ test('one available row follows the session limit even when an unrelated model h
   await ui.unmount()
 })
 
+for (const lang of ['en', 'zh-TW', 'zh-CN', 'ru'] as const) {
+  for (const variant of ['move', 'model', 'fable', 'takeover', 'route'] as const) {
+    test(`folded ${lang} keeps the answering model, controls and quota after a ${variant} change`, async ($, on) => {
+      const fable = variant === 'fable'
+      const routed = variant === 'route'
+      const snap = onPlan(fable ? [WEEK, FABLE] : [FIVE, WEEK], fable ? ['5h'] : [], 'claude-opus-5-5')
+      snap.providers.claude!.credentials[1]!.label = 'p0•••'
+      const session = snap.sessions.s1!
+      session.served_auth_id = variant === 'move' ? 'claude-k' : 'claude-d'
+      session.served_model = variant === 'move' || routed ? 'claude-opus-5-5' : 'claude-sonnet-5-5'
+      if (variant === 'takeover') session.takeover = 'claude-k'
+      if (routed) {
+        snap.providers.codex = { health: 'healthy', credentials: [
+          { ...codexCred('codex-a', 'a•••'), windows: [FIVE, WEEK], limiting_window: '7d' },
+        ] }
+        snap.sessions.s1 = { ...session, provider: 'codex', auth_id: 'codex-a', auth_label: 'a•••',
+          model: 'gpt-6.3-astra', requested_model: 'claude-opus-5-5',
+          route: { provider: 'codex', model: 'gpt-6.3-astra', auto: false, from: 'claude-opus-5-5', at: iso(-60_000) } }
+      }
+      stubSession(on, snap, { ...LOCAL_ENV, LANG: lang }, 8_000)
+      await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+      for (const width of [55, 59, 64, 195]) for (const rows of [1, 2, 30]) {
+        const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(width, false, rows) })
+        if (rows === 30) await ui.press({ key: 'view-line' })
+        const identity = await ui.find({ key: rows === 1 ? 'short' : 'session' })
+        const balances = await ui.find({ key: 'balances' })
+        expect(!!balances).toBe(rows !== 1)
+        for (const row of [identity, balances]) {
+          if (row) expect(drawnWidth(row as never), row.text).toBeLessThanOrEqual(width)
+        }
+        expect(identity?.text).toContain(routed ? 'a•••' : 'd•••')
+        expect(identity?.text).toContain(routed ? 'gpt-6.3-astra' : 'Opus 5.5')
+        const left = lang === 'ru' ? /осталось|ост\./g : lang === 'en' ? /left/g : /剩/g
+        expect((balances ?? identity)!.text.match(left)).toHaveLength(rows === 1 ? 1 : 2)
+        if (variant === 'move' && rows > 1) expect(identity?.text).toContain('p0•••')
+        if (variant === 'takeover' && rows > 1) expect(identity?.text).toMatch(/p0••• (can take over|可接手)|(?:Backup:|備援|备用|Замена:) p0•••/)
+        if (width === 195) expect(identity?.text).toContain(variant === 'move' ? 'p0•••' : routed ? 'Opus 5.5' : 'Sonnet 5.5')
+        if (rows > 1 || fable || routed) expect((await ui.find({ key: 'week' }))?.text).toMatch(/^(Weekly|Неделя|每週|每周|7).*36%/)
+        if (!fable && (rows > 1 || !routed)) expect((await ui.find({ key: 'five' }))?.text).toMatch(/^5.*12%/)
+        if (fable && rows > 1) expect((await ui.find({ key: 'fable' }))?.text).toMatch(/Fable.*84%/)
+        expect(await ui.find({ key: 'switch' })).toBeDefined()
+        expect(await ui.find({ key: 'quota' })).toBeDefined()
+        if (routed) expect((await ui.find({ key: 'unroute' }))?.props.label).toMatch(/^(Back|換回|换回|Вернуть|Назад)/)
+        if (rows === 30) await ui.press({ key: 'view-cards' })
+        await ui.unmount()
+      }
+    })
+  }
+}
+
 for (const variant of ['extended', 'blocked', 'routed', 'changed'] as const) {
   test(`both folded rows fit a 60-column terminal with ${variant} limits`, async ($, on) => {
     const routed = variant === 'routed' || variant === 'changed'
