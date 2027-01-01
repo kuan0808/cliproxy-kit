@@ -60,6 +60,12 @@ describe('zh-TW words', () => {
     }
     expect(zhTW.quota_ledger.pick_route_leave_back).toContain('額度列');
   });
+
+  test('a line that sends the reader to the refresh button names it as the button does', () => {
+    const button = `「${zhTW.quota_pilot.refresh}」`;
+    expect(zhTW.quota_ledger.observed_bucket_reset).toContain(button);
+    expect(zhTW.quota_ledger.empty_none_desc).toContain(button);
+  });
 });
 
 describe('the Ledger names the band control that ends a route', () => {
