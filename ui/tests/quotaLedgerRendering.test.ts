@@ -598,7 +598,30 @@ describe('QuotaLedger rendering', () => {
   test('reset clocks have relative times on hover', () => {
     const markup = render();
     expect(markup).toContain(`title="${day('in 11 hours')}">Back Today 12:00`);
-    expect(markup).toContain(`title="${day('in 6 days')}">10/10 00:00`);
+    expect(markup).toContain(`title="${day('in 6 days')}">resets 10/10 00:00`);
+  });
+
+  test('ordinary and separately blocked limits use the local reset word order', async () => {
+    const live = structuredClone(snapshot);
+    const windows = live.providers.claude.credentials[0].windows;
+    const family = windows.find((w) => w.kind === '7d_fable')!;
+    family.stale = false;
+    family.resetAtMs = NOW_MS + 15 * 3_600_000;
+    try {
+      for (const [locale, ordinary, blocked] of [
+        ['en', 'resets Today 01:10', 'resets Today 15:00'],
+        ['ru', 'сброс Сегодня в 01:10', 'сброс Сегодня в 15:00'],
+        ['zh-CN', '今天 01:10 重置', '今天 15:00 重置'],
+        ['zh-TW', '今天 01:10 重設', '今天 15:00 重設'],
+      ]) {
+        await i18n.changeLanguage(locale);
+        const html = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
+        expect(html).toContain(`>${ordinary}<`);
+        expect(html).toContain(` · ${blocked}<`);
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
   });
 });
 
@@ -943,6 +966,26 @@ describe('what the plugin is still confirming or could not read', () => {
     // Another limit keeps the time that passed.
     const kept = meter({ stale: true, reset_at: new Date(NOW_MS - 60 * 60_000).toISOString() });
     expect(kept).toContain('>Reset unknown<');
+  });
+
+  test('with quota readings the Ledger shows only enabled Claude extra usage', () => {
+    for (const [code, enabled, left, words] of [
+      ['extra_usage_some_left', 'on', 'some', 'On · some left'],
+      ['extra_usage_used_up', 'on', 'none', 'On · limit reached'],
+      ['extra_usage_left_unknown', 'on', 'unknown', 'On · remaining unknown'],
+      ['extra_usage_unread', 'unknown', 'unknown', null],
+      ['extra_usage_unverified', 'unknown', 'unknown', null],
+      ['extra_usage_absent', 'unknown', 'unknown', null],
+      ['extra_usage_off', 'off', 'unknown', null],
+      ['extra_usage_from_later', 'unknown', 'unknown', null],
+    ] as const) {
+      const html = variant((raw) => {
+        bobOf(raw).extra_usage = { reason_code: code, enabled, left };
+      });
+      expect(html).toContain('63% left');
+      if (words) expect(html).toContain(`Claude extra usage · ${words}`);
+      else expect(html).not.toContain('Claude extra usage');
+    }
   });
 
   test("an account's extra usage says its age only when it is not the row's", () => {

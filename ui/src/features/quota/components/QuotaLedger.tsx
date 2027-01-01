@@ -984,10 +984,7 @@ function LedgerRowItem({
           </span>
         )}
       </div>
-      {extraUsage && (pickRow || (
-        !['extra_usage_absent', 'extra_usage_off'].includes(extraUsage.reasonCode) &&
-        !(unread && extraUsage.reasonCode === 'extra_usage_unread')
-      )) && (
+      {extraUsage && (pickRow || extraUsageKind(extraUsage).on) && (
         <ExtraUsageLine reading={extraUsage} rowReadAt={readAt} now={now} />
       )}
     </li>
@@ -1110,6 +1107,7 @@ function LedgerMeter({
 }) {
   const { t } = useTranslation();
   const reset = ledgerReset(t, quotaWindow.resetAtMs, now, locale);
+  const resetLabel = reset && t('quota_accounts.row_reset', { when: reset.text });
   // A fall held until a reading confirms it: when it counts at the latest.
   const { confirming, reading, stale } = quotaWindow;
   const counted = confirming &&
@@ -1147,8 +1145,8 @@ function LedgerMeter({
             {expires
               ? t('quota_ledger.expires_blocked')
               : windowStopText(t, blocker, quotaWindow.kind, now, locale)}
-            {reset && !sameReset(blocker.resetAtMs, quotaWindow.resetAtMs) && (
-              <span>{label} · {reset.text} {t('quota_ledger.resets')}</span>
+            {resetLabel && !sameReset(blocker.resetAtMs, quotaWindow.resetAtMs) && (
+              <span>{label} · {resetLabel}</span>
             )}
           </span>
         ) : spent ? (
@@ -1169,14 +1167,13 @@ function LedgerMeter({
           </span>
         ) : (
           <span className={styles.meterReset} title={reset?.title}>
-            {reset?.text ??
+            {resetLabel ??
               t(
                 // A stale reading without a reset is one whose reset has passed.
                 quotaWindow.resetAtMs === null && !stale
                   ? 'quota_ledger.no_reset'
                   : 'quota_ledger.reset_unknown'
               )}
-            {reset && <span className={styles.resetWord}> {t('quota_ledger.resets')}</span>}
           </span>
         )}
       </div>

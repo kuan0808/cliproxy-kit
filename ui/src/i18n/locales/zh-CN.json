@@ -331,7 +331,6 @@
     "expires_blocked": "本周用不了",
     "method_note": "每个账号各算 100%，不分套餐。共享额度只算一次，恢复前就会重置的余额不计入。",
     "time_today": "今天 {{time}}",
-    "resets": "重置",
     "manage": "管理 {{account}}",
     "none_on": "没有使用中的账号",
     "blocked_by": "{{window}}已用完"
