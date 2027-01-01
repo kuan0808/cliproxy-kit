@@ -78,6 +78,17 @@ var newFields = map[string]struct {
 			}
 			return len(sizes) > 0 && len(sizes) == len(models)
 		}},
+	// Each account has one reading there, so none has used anything yet.
+	"model_use_per_hour": {regexp.MustCompile(`the forecast\.providers\[\d+\]\.views\[\d+\]\.paces\[\d+\]$`),
+		func(value any, in map[string]any, names map[string]string) bool {
+			use, _ := value.(map[string]any)
+			for id, perHour := range use {
+				if _, ok := names[id]; !ok || perHour != json.Number("0") {
+					return false
+				}
+			}
+			return len(use) == len(names) && in["burn"] == json.Number("0")
+		}},
 }
 
 // hostAnswers are the places that hold an answer in the proxy's own types. A newer proxy adds fields to
