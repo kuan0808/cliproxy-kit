@@ -233,7 +233,8 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
       </Box>,
     )
   }
-  const canExpand = width >= 51 && room >= rowsNeeded
+  const wideEnough = width >= 51
+  const canExpand = wideEnough && room >= rowsNeeded
   const folded = f.empty || view === 'line' || (!view && site.beneath) || !canExpand
   if (folded) {
     const { quotas, takeover, backup } = foldedReadings(content, f)
@@ -312,7 +313,10 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     while (!fit(inline) && inline.length && sizeOf([inline[inline.length - 1]!, ...lower]) <= spare) {
       lower.unshift(inline.pop()!)
     }
-    const chosen = fit(inline) ?? { name: current, next: backup }
+    // Below the card threshold there is no More button. When both lines can
+    // wrap, keep the previous account and the full status of each reading.
+    const wrapDetails = !wideEnough && room >= 4
+    const chosen = wrapDetails ? fullName : fit(inline) ?? { name: current, next: backup }
     const gap = span(chosen, inline, 3) + cells(title) <= width ? 3 : 1
     const keys = !lower.length && canExpand && span(chosen, buttons, gap) + cells(modelLine(f, true)) <= width
       ? buttons : inline
@@ -330,7 +334,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const roomForMeters = width - (lower.length ? sizeOf(lower) + 2 : 0)
     const tight = meterWidth(quotas, 3) > roomForMeters
     const gutter = tight ? 1 : 3
-    const windows = !tight ? quotas : meterWidth(abbreviated, 1) <= roomForMeters ? abbreviated : abbreviated.map(condensed)
+    const windows = !tight ? quotas : wrapDetails || meterWidth(abbreviated, 1) <= roomForMeters ? abbreviated : abbreviated.map(condensed)
     const free = roomForMeters - meterWidth(windows, gutter)
     const dates = quotas.reduce((n, x) => n + 1 + cells(x.caption), 0)
     const dated = free >= dates + count * 5 && quotas.every(x => x.caption && !x.status)

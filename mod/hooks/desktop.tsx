@@ -236,7 +236,8 @@ export function lengthBar(els: Els): BarOf {
   const { Box } = els
   return (fill, cells, color, rule) => {
     if (rule) return <Box width="100%" height={0.06} backgroundColor={DESK.track} />
-    const pct = fill > 0 ? Math.max(1, Math.min(1, fill) * 100) : 0
+    // The host accepts only whole percentages. Keep a visible tip for any positive reading.
+    const pct = fill > 0 ? Math.max(1, Math.round(Math.min(1, fill) * 100)) : 0
     return (
       <Box width={cells} height={0.4} backgroundColor={DESK.track} borderStyle="round" borderColor={DESK.track} padding={0} overflow="hidden">
         {pct > 0 ? <Box width={`${pct}%`} height="100%" backgroundColor={color} /> : null}

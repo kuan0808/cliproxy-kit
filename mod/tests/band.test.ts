@@ -2470,6 +2470,9 @@ test('desktop pane draws a positive fraction below half a percent and leaves zer
   const [five, week] = snap.providers.claude!.credentials[0]!.windows
   five!.remaining = 0.004
   week!.remaining = 0
+  const other = snap.providers.claude!.credentials[1]!.windows
+  other[0]!.remaining = 0.625
+  other[1]!.remaining = 0.58
   stubSession(on, snap)
   await $.session.start({ cwd: SESSION.cwd, surface: 'desktop', isInteractive: true } as never)
   const pane = await $.ui.mount({ plugin: 'quota-band', surface: 'desktop', ...PANE_MOUNT } as never)
@@ -2480,8 +2483,10 @@ test('desktop pane draws a positive fraction below half a percent and leaves zer
   }
   const low = await pane.find({ key: 'w-claude-d-5h' })
   expect(low?.text).toContain('<1% left')
-  expect(fills(low as never)[0]).toBeGreaterThan(0)
+  expect(fills(low as never)).toEqual([1])
   expect(fills(await pane.find({ key: 'w-claude-d-7d' }) as never)).toEqual([])
+  expect(fills(await pane.find({ key: 'w-claude-k-5h' }) as never)).toEqual([63])
+  expect(fills(await pane.find({ key: 'w-claude-k-7d' }) as never)).toEqual([58])
   await pane.unmount()
 })
 
