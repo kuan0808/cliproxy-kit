@@ -2770,7 +2770,9 @@ Where the sign-in an account counts under is off and another of its sign-ins is 
 the line, as in the weekly total (`seats` in `logic.ts` and in `quota-session.py`).
 An account listed as `blocked` for the session's model cannot be selected. The Weekly total
 tile adds independent weekly balances across accounts in use and shows one segment per
-account. Missing readings leave the total incomplete.
+account. A missing or unconfirmed weekly reading leaves the total incomplete; another window's
+does not. Without any figure the card shows a dash with the reason under it: no account in use,
+no such limit, or no weekly reading yet.
 The menu and weekly tile use the latest of `back_at`, the end of a rest and the resets of
 spent windows that apply to the session's model. If any such reset is unknown, the band
 omits the recovery time. A recovery time does not predict a switch.

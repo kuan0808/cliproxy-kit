@@ -39,7 +39,7 @@ function pieces(els: Els, parts: Part[], width: number) {
 }
 
 const sizeOf = (actions: Act[]) => actions.reduce((width, a) => width + 1 + cells(a.label), -1)
-const compactValue = (tile: Tile) => tile.value.replace(' / ', '/')
+const compactValue = (tile: Tile) => tile.shortValue ?? tile.value.replace(' / ', '/')
 
 function flowRows(labels: string[], room: number, gap = 1) {
   let rows = 0
@@ -159,7 +159,7 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const edge = cells(x.caption) === inner + 1 && !x.compact
     const compact = compactValue(x)
     const label = x.short && cells(x.label + ' ' + compact) > inner ? x.short : x.label
-    const value = cells(label + ' ' + x.value) > inner ? x.key === 'cache' ? compact.replace(/ (?=\d)/, '') : compact : x.value
+    const value = cells(label + ' ' + x.value) > inner ? compact : x.value
     const shorter = x.compact ?? x.caption
     const caption = cells(x.caption) <= inner ? x.caption : x.key === 'ctx' && cells(shorter) > inner
       ? shorter.replace(' · ', ' ') : shorter

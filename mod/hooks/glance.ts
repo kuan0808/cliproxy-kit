@@ -3,7 +3,7 @@ import type { SnapCred } from '../types'
 import { duration } from './copy'
 import {
   fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
-  restingNow,
+  restingNow, windowOf,
 } from './logic'
 import { leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
 import type { Act, BandInput, Do, Facts, Meter, Row } from './view'
@@ -16,6 +16,7 @@ export type Tile = {
   label: string
   short?: string
   value: string
+  shortValue?: string
   tone: Tone
   parts: Part[]
   caption: string
@@ -78,15 +79,18 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const weekly = seats.filter(c => !c.absent?.includes('7d'))
   const parts: Part[] = (pool?.parts ?? []).map((left, n) => ({
     fill: left === null ? null : left / 100,
-    tone: quotaTone(left ?? 0, pool?.stale || weekly[n]?.incomplete || weekly[n]?.unavailable ||
+    tone: quotaTone(left ?? 0, pool?.stale || weekly[n]?.unavailable ||
       !!weekly[n] && s?.blocked?.includes(weekly[n].id)),
   }))
-  const known = parts.length > 0 && parts.every(p => p.fill !== null) && !weekly.some(c => c.incomplete)
+  const known = parts.length > 0 && parts.every(p => p.fill !== null)
   const sum = (pool?.parts ?? []).reduce<number>((n, left) => n + (left ?? 0), 0)
   const total = sum > 0 && sum < 1 ? '<1%' : Math.round(sum) + '%'
+  // Without a figure the reason stands below the dash, as on the Weekly tile.
+  const reason = known ? '' : !seats.length ? t('No accounts in use')
+    : !weekly.length ? t('no such limit')
+    : weekly.some(c => windowOf(c, '7d')) ? '' : t('No reading yet')
   const value = known ? phrases(locale)('left', total + ' / ' + parts.length * 100 + '%')
-    : parts.length ? t('incomplete')
-    : seats.length && !weekly.length ? t('no such limit') : t('No reading yet')
+    : reason ? '—' : t('incomplete')
   const others = view ? otherAccounts(view, current).filter(c => !c.disabled && inUse(c)) : []
   const id = s?.switch_imminent ? s.next_auth_id : s?.takeover
   const next = view?.credentials.find(c => c.id === id)
@@ -103,7 +107,9 @@ function poolTile(i: BandInput, f: Facts): Tile {
       ? t('{0} back {1}', back.c.label, resetTime(back.at, i.now, locale))
       : t('No confirmed successor')
   return {
-    key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts, caption,
+    key: 'all', label: t('Weekly total'), short: t('Week total'), value, parts,
+    shortValue: known || reason ? undefined : t('partial'),
+    caption: [reason, more].filter(Boolean).join(' · '), compact: reason && more ? reason : undefined,
     takeoverLabel: next && !announced && !i.bandError ? next.label : undefined,
     tone: known && !pool?.stale ? 'fg' : 'dim',
   }

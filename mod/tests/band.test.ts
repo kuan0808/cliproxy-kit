@@ -2797,6 +2797,28 @@ describe('the live rows', () => {
     expect(tones()).toEqual(['dim', 'dim', 'dim'])
   })
 
+  const inputOf = (snap: Snap, more = {}) => ({
+    snap, bandError: null, now: NOW, sess: SESSION, cache, ui, models: [], working: false,
+    settings: settingsOf({}), live: { step: null, skew: 0 }, ...more,
+  })
+
+  test('the weekly total counts every known week while another window of an account is pending', () => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    const [d, k] = snap.providers.claude!.credentials
+    d!.incomplete = true
+    d!.windows[0]!.confirming = true
+    d!.windows[1]!.remaining = .58
+    k!.windows.find(w => w.kind === '7d')!.remaining = .26
+    const total = () => {
+      const input = inputOf(snap)
+      return tiles(input, bandFacts(input, act)).find(x => x.key === 'all')
+    }
+    expect(total()?.value).toBe('84% / 200% left')
+    expect(total()?.parts.map(p => p.tone)).toEqual(['yellow', 'red'])
+    d!.windows[1]!.confirming = true
+    expect(total()?.value).toBe('incomplete')
+  })
+
   test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,

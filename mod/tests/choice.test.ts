@@ -104,6 +104,47 @@ const lines = (found: FoundElement | undefined) => linesIn(found as never)
 const inks = (n: Drawn, color?: unknown): [string, unknown][] => typeof n === 'string' ? [[n, color]]
   : (n?.children ?? []).flatMap(child => inks(child, n?.props?.color ?? color))
 
+describe('a weekly total without a figure', () => {
+  const fiveOnly = { use: 'on', absent: ['7d'], windows: account('a', 1, 1).windows.slice(0, 1) }
+  for (const lang of LANGS) {
+    test(`keeps the terminal card at three lines in ${lang}`, async ($, on) => {
+      const { mount, live, clock } = await start($, on, snapOf(allOff), 'terminal', lang)
+      const states: State[] = [
+        allOff,
+        { ...only, creds: { ...only.creds, a: fiveOnly } },
+        { ...only, creds: { ...only.creds, a: { use: 'on', windows: [] } } },
+      ]
+      const zh = lang.startsWith('zh')
+      const widths = [60, lang === 'ru' ? 156 : lang === 'en' ? 132 : 115]
+      /** The cells inside the card at each of these widths. */
+      const inner = [zh ? 19 : 18, lang === 'ru' ? 24 : lang === 'en' ? 20 : 18]
+      const card = async (width: number) => {
+        const ui = await mount(width)
+        const found = lines(await ui.find({ key: 'all' })).filter(l => !/^[─━╸ ]+$/.test(l))
+        await ui.unmount()
+        return found
+      }
+      for (const state of states) {
+        live.snap = snapOf(state)
+        await clock.advance(10_000)
+        for (const width of widths) {
+          const [label, value, reason, ...rest] = await card(width)
+          expect(value).toBe('—')
+          expect(cells(`${label} ${value}`)).toBeLessThanOrEqual(17)
+          expect(cells(reason!)).toBeLessThanOrEqual(18)
+          expect(rest).toEqual([])
+        }
+      }
+      live.snap = snapOf({ ...until, creds: { ...until.creds, b: { use: 'on', windows: [] } } })
+      await clock.advance(10_000)
+      for (const [n, width] of widths.entries()) {
+        const [label, value] = await card(width)
+        expect(cells(`${label} ${value}`)).toBeLessThanOrEqual(inner[n]!)
+      }
+    })
+  }
+})
+
 describe('each state, on both surfaces', () => {
   for (const surface of ['terminal', 'desktop'] as const) {
     test(`${surface}: nobody left out reads as it did before there was a choice`, async ($, on) => {
@@ -150,7 +191,7 @@ describe('each state, on both surfaces', () => {
       expect(await card()).toMatch(/80% \/ 100% left.*Only a••• is used$/)
       live.snap = snapOf(allOff)
       await clock.advance(10_000)
-      expect(await card()).toMatch(/^Weekly total \| No reading yet.*0 of 3 accounts in use$/)
+      expect(await card()).toMatch(/^Weekly total \| — \| No accounts in use$/)
       // A reading that is missing says why there is no total, among those in use.
       live.snap = snapOf({ ...until, creds: { ...until.creds, b: { use: 'on', windows: [] } } })
       await clock.advance(10_000)
@@ -176,10 +217,14 @@ describe('each state, on both surfaces', () => {
         }
         await ui.unmount()
       }
-      await check('no such limit')
+      await check('no such limit · Only a••• is used')
       live.snap = snapOf(allOff)
       await clock.advance(10_000)
-      await check('No reading yet')
+      await check('No accounts in use')
+      // Nothing was read for the one in use: that is the missing reading.
+      live.snap = snapOf({ ...only, creds: { ...only.creds, a: { use: 'on', windows: [] } } })
+      await clock.advance(10_000)
+      await check('No reading yet · Only a••• is used')
     })
 
     test(`${surface}: a conversation on an account that is left out says so, above and in the card`, async ($, on) => {
