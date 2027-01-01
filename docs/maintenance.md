@@ -33,12 +33,14 @@
   marketplace under **Marketplaces** in `/plugin`; `/reload-plugins` loads it in a running session.
   To update the optional tools, repeat the installation steps for
   [`quota-pool` and its skill](clients.md#for-agents) or [`quota-session`](clients.md#in-a-terminal).
-- **Going back to 0.4.1 or older:** the Plugin Store of a current panel offers no older release of an
-  installed plugin, so you ask the proxy for it. On CLIProxyAPI 8.1.5 or older, restart the proxy before
-  installing a version that this same proxy process has already run, whether going back or updating
-  again: the restart interrupts every request in flight, but without it that version goes on from when
-  it was replaced and forgets, and can overwrite, the accounts and titles sessions got since. Then run
-  this, with your management key in `KEY`:
+- **Going back or updating again.** First check that the release includes a library for your
+  proxy's platform. On CLIProxyAPI 8.1.5 or older, restart the proxy before installing a version
+  this proxy process has already run. A restart interrupts every request in flight. Without it,
+  the old version resumes where it left off and can overwrite account assignments and session
+  titles that changed since then.
+- **Going back to 0.4.1 or older on macOS or Linux.** These releases have no Windows library.
+  The Plugin Store in the panel offers no older release of an installed plugin. To request 0.4.1
+  from the proxy, run this with your management key in `KEY`.
 
   ```sh
   printf 'X-Management-Key: %s\n' "$KEY" | curl -q --noproxy '*' -X POST -H @- "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"

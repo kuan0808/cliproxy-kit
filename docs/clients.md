@@ -228,7 +228,8 @@ $p = 'windows_amd64'
 ```
 
 You need Python 3.9 or newer on `PATH` as `python3` (on Windows also `python` or `py`).
-`setup` checks each file against the manifest. Use the installed path for `setup` in the table below.
+`setup` checks each file against the manifest. Use the installed path for `setup` in the table below
+unless installing from an archive.
 
 - On macOS and Linux, `setup` is `~/.local/share/cliproxy-kit/quota-session/current/setup`.
   An absolute `$XDG_DATA_HOME` replaces `~/.local/share`. The link is `~/.local/bin/quota-session`.
@@ -242,7 +243,7 @@ existing files and links and tells you if `~/.local/bin` is missing from `PATH` 
 | To | Run |
 | --- | --- |
 | Update | The lines above again. The link and the footer's entry follow the version in use. |
-| Go back | `setup rollback` uses the version before again. For an older one, run `setup install` from its archive, under `releases/download/v<version>/`. |
+| Go back | `setup rollback` restores the previous version. For an older version, get your platform's archive and `checksums.txt` from `releases/download/v<version>/`. Verify the archive as above and unpack it in an empty folder. Run `./quota-session/setup install` or, in PowerShell, `.\quota-session\setup.cmd install`. |
 | Check it | `setup doctor`: the files against their manifest, the link, `PATH` and the footer's entry, offline. For Codex, then run `show` to check the live thread. |
 | Remove it | `setup remove`: the link and the footer's entry while they are still the ones it added, then its folder. `--link` or `--codex` removes only that. An entry you changed that still runs this copy keeps the folder: take it out first with `codex mcp remove quota-pilot`. |
 | Fix `command not found` | Add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc` or `~/.bashrc` and open a new terminal. On Windows run `[Environment]::SetEnvironmentVariable('Path', "$HOME\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')` in PowerShell and open a new one. |
@@ -303,8 +304,9 @@ on the other account. If the account runs out during a turn, that turn fails. Se
    & "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" install --codex
    ```
 
-   It adds this table to `~/.codex/config.toml` (under `$CODEX_HOME` when set), at the installed
-   copy's path, leaves every other line as it is, and has Codex read it back:
+   Setup adds a table to `~/.codex/config.toml` (under `$CODEX_HOME` when set), leaves other lines
+   alone and asks Codex to read it back. This example shows a macOS path. On Windows, `command`
+   points to the installed `quota-session.cmd`.
 
    ```toml
    [mcp_servers.quota-pilot]

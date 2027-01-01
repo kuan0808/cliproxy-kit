@@ -2111,12 +2111,17 @@ after in the version `current` names, with the first Python 3.9 or newer of `py 
 `python3` on `PATH`. The launcher gets `-3` for both the check and the script so the script's
 `#!` line cannot select a different Python. The Codex entry names the installed `quota-session.cmd`.
 The link in `~\.local\bin` calls it. An edited Codex command stays in place. If it uses that link,
-setup keeps both the link and the installation. The lock is `~\.local\share\cliproxy-kit-quota-session.lock`, beside
-the folder `setup remove` deletes, and one `setup` holds it for all it does, the link and the Codex entry
-included. A new `config.toml` is made for the user, the administrators and the system alone, and gets the
-old one's access list while it is still empty. If setup cannot preserve that list or replace the file,
-the original stays. A locked starter or version pointer stops the switch with exit 3. Once the
-switch succeeds, a failed link or Codex step leaves that version active and exits 1 with next steps.
+setup keeps both the link and the installation. On Windows, `install`, `rollback` and `remove`
+hold `~\.local\share\cliproxy-kit-quota-session.lock` throughout the operation, including changes
+to the link and Codex entry. The lock sits outside the folder `remove` deletes. `doctor` reads
+without taking the lock.
+
+On Windows, setup creates a temporary file accessible only to the user, administrators and SYSTEM. If
+`config.toml` exists, setup copies its access list to the empty file before writing any settings.
+If setup cannot preserve that list or replace the file, the original stays. If a starter or
+version pointer stays locked through the replacement retries, setup stops the switch with exit 3.
+Once the switch succeeds, a failed link or Codex step leaves that version active and exits 1
+with next steps.
 If a locked file interrupts deletion of the installation folder, close it and run `setup.cmd remove`
 again from the unpacked archive.
 

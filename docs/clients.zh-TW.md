@@ -159,7 +159,7 @@ $p = 'windows_amd64'
 }
 ```
 
-`PATH` 裡需要 Python 3.9 以上的 `python3`，Windows 上也可以用 `python` 或 `py`。`setup` 會先用封存檔的 manifest 檢查每個檔案。執行下表的指令時，請把 `setup` 換成安裝後的路徑。
+`PATH` 裡需要 Python 3.9 以上的 `python3`，Windows 上也可以用 `python` 或 `py`。`setup` 會先用封存檔的 manifest 檢查每個檔案。除非從封存檔安裝，執行下表的指令時請把 `setup` 換成安裝後的路徑。
 
 - 在 macOS 和 Linux 上，`setup` 位於 `~/.local/share/cliproxy-kit/quota-session/current/setup`。若 `$XDG_DATA_HOME` 是絕對路徑，就用它取代 `~/.local/share`。連結位於 `~/.local/bin/quota-session`。
 - 在 Windows 上，請在 PowerShell 使用 `& "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd"`。連結位於 `~\.local\bin\quota-session.cmd`。
@@ -169,7 +169,7 @@ $p = 'windows_amd64'
 | 要做的事 | 執行 |
 | --- | --- |
 | 更新 | 再跑一次上面幾行。連結和狀態列的設定會跟著使用中的版本。 |
-| 退回 | `setup rollback` 改回上一個版本。要更舊的版本，從 `releases/download/v<版本>/` 下載它的封存檔，執行裡面的 `setup install`。 |
+| 退回 | `setup rollback` 會還原上一個版本。要更舊的版本，請從 `releases/download/v<版本>/` 下載符合平台的封存檔和 `checksums.txt`。依照上面的步驟驗證封存檔，解壓縮到空資料夾，再執行 `./quota-session/setup install`。在 PowerShell 請執行 `.\quota-session\setup.cmd install`。 |
 | 檢查 | `setup doctor`：離線檢查檔案和 manifest、連結、`PATH` 和狀態列的設定。使用 Codex 時，接著用 `show` 確認對話的即時讀數。 |
 | 移除 | `setup remove`：連結和狀態列的設定只要還是它加的就拿掉，再刪掉它的資料夾。加 `--link` 或 `--codex` 只移除那一項。你改過、但仍執行這份程式的設定會讓資料夾留著：先用 `codex mcp remove quota-pilot` 拿掉它。 |
 | 修正 `command not found` | 在 `~/.zshrc` 或 `~/.bashrc` 加上 `export PATH="$HOME/.local/bin:$PATH"`，再開一個新的終端機。Windows 上請在 PowerShell 執行 `[Environment]::SetEnvironmentVariable('Path', "$HOME\.local\bin;" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')`，再開一個新的 PowerShell。 |
@@ -214,7 +214,7 @@ Quota Pilot  x•••  gpt-6.3-astra  30 天 · 已用 80% · 13 分鐘前
    & "$HOME\.local\share\cliproxy-kit\quota-session\setup.cmd" install --codex
    ```
 
-   它會在 `~/.codex/config.toml`（有設定 `$CODEX_HOME` 時放在它底下）加入這段設定，指向安裝好的路徑，其他每一行都不動，再請 Codex 讀回來確認：
+   `setup` 會在 `~/.codex/config.toml` 加入這段設定，保留其他每一行，再請 Codex 讀回來確認。若有設定 `$CODEX_HOME`，就用該資料夾下的 `config.toml`。範例使用 macOS 路徑。Windows 上的 `command` 會指向安裝好的 `quota-session.cmd`。
 
    ```toml
    [mcp_servers.quota-pilot]

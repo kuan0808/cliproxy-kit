@@ -115,7 +115,7 @@ class Places:
         self.versions = os.path.join(self.root, 'versions')
         self.current = os.path.join(self.root, 'current')
         self.previous = os.path.join(self.root, 'previous')
-        # Windows deletes no file that is open, so there the lock is beside the folders remove deletes.
+        # On Windows, remove must be able to delete the tree while the lock file is open.
         self.lock = os.path.join(data, f'cliproxy-kit-{NAME}.lock') if WINDOWS else os.path.join(self.root, '.lock')
         # The one path every link and the Codex entry name: a version switch never touches them.
         self.exe = os.path.join(self.root, NAME + '.cmd') if WINDOWS else os.path.join(self.current, 'bin', NAME)
@@ -287,7 +287,7 @@ def swap_link(link, to):
 
 
 def activate(places, version, previous):
-    """Commit both Windows pointers together, even if another program has current open."""
+    """One Windows replacement keeps both pointers unchanged if a lock prevents the switch."""
     current = os.path.join('versions', version)
     if WINDOWS:
         back = os.path.join('versions', previous) if previous else ''

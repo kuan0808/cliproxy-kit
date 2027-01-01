@@ -25,8 +25,9 @@ python3 scripts/test_connect_claude_code.py
   `test_quota_session_setup.py`, `test_manual_routes.py` and `test_client_gate.py` run there too.
 - `scripts/test_released_proxy.py` starts a real released CLIProxyAPI, so it runs only in CI
   ([ci.yml](../.github/workflows/ci.yml)), on Linux, macOS and Windows.
-- `GOOS=windows scripts/build-plugin.sh <version> <amd64 or arm64>` builds the Windows library on Linux or macOS
-  with [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) on `PATH`.
+- To build a Windows DLL on Linux or macOS, put [llvm-mingw](https://github.com/mstorsjo/llvm-mingw)
+  on `PATH` and build the embedded page with `(cd ui && bun install --frozen-lockfile && bun run build)`.
+  For a local build, run `GOOS=windows scripts/build-plugin.sh dev amd64` or replace `amd64` with `arm64`.
 - `scripts/install-plugin.sh` [installs a local build](install.md#the-plugin).
 - `python3 scripts/build-client.py <version>` builds the terminal command's archives into `dist/`.
 - `git config core.hooksPath scripts/git-hooks` turns on a pre-commit check for credentials (PyYAML;

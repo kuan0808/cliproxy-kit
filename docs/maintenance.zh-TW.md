@@ -24,7 +24,8 @@
 ## 更新與移除
 
 - **更新**。在插件商店更新 Quota Pilot，不需重新啟動 proxy（退回舊版後再次更新，請看下一項）。更新額度列要依序執行 `claude plugin marketplace update cliproxy-kit` 和 `claude plugin update quota-band@cliproxy-kit`，再到開著的對話執行 `/reload-plugins`。少了第一個指令，第二個可能會說舊版已經是最新版。要更新選用工具，請重新執行 [`quota-pool` 和 skill](clients.zh-TW.md#給-agent-用) 或 [`quota-session`](clients.zh-TW.md#在終端機裡) 的安裝步驟。
-- **退回 0.4.1 以前（含）的版本：** 目前的面板裡，已安裝的外掛在插件商店不能改選舊版，要直接請 proxy 安裝。在 CLIProxyAPI 8.1.5 以下的版本，不論是退回還是再次更新，只要目前這個 proxy 程序執行過要安裝的版本，就請先重新啟動 proxy：進行中的請求都會中斷，但沒有重新啟動的話，那個版本會從它被換掉的那一刻接著執行，忘掉之後各對話換過的帳號和標題，還可能覆寫這些紀錄。接著把管理金鑰放進 `KEY`，執行：
+- **退回舊版或再次更新。** 請先確認該版本有提供適用於 proxy 所在平台的程式庫。使用 CLIProxyAPI 8.1.5 或更早版本時，只要目前這個 proxy 行程執行過要安裝的版本，就請先重新啟動 proxy。重新啟動會中斷所有處理中的請求。若略過這一步，舊版會從被換掉的那一刻接著執行，忘掉之後各對話換過的帳號和標題，還可能覆寫這些紀錄。
+- **在 macOS 或 Linux 上退回 0.4.1 或更早的版本。** 這些版本沒有 Windows 程式庫。面板的插件商店無法為已安裝的外掛選擇舊版。要請 proxy 安裝 0.4.1，請把管理金鑰放進 `KEY`，再執行下列指令。
 
   ```sh
   printf 'X-Management-Key: %s\n' "$KEY" | curl -q --noproxy '*' -X POST -H @- "http://127.0.0.1:8317/v0/management/plugin-store/quota-pilot/install?version=v0.4.1"
