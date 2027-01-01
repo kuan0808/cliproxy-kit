@@ -1904,7 +1904,7 @@ for (const [transition, before, after] of [
     for await (const chunk of $.turn.step({ turnId: 'r1', index: 0, model: 'claude-fable-5-2' } as never)) void chunk
     await $.turn.complete({ turnId: 'r1', answer: 'Done.', durationMs: 1, isAborted: false, reason: 'answer' } as never)
     await clock.settle()
-    expect(await rowText($)).not.toContain('Next turn starts cold')
+    expect(await rowText($)).not.toContain('Next turn rebuilds the cache')
   })
 }
 
@@ -1935,7 +1935,7 @@ for (const confirmation of ['network failure', 'missing session', 'a read that g
     hang = undefined
     snapshot = routeSnapshotForReply('claude-opus-5-5', 9)
     await clock.advance(10_000)
-    expect(await rowText($)).not.toContain('Next turn starts cold')
+    expect(await rowText($)).not.toContain('Next turn rebuilds the cache')
   })
 }
 
@@ -2719,6 +2719,19 @@ describe('the live rows', () => {
     expect(JSON.stringify(pane)).toContain('Waiting for a fresh reading')
   })
 
+  test('card and pane round cache time to the nearest positive minute and keep the local expiry', () => {
+    const now = new Date(2026, 11, 29, 8, 12).getTime()
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
+    for (const [seconds, minutes, expiry] of [[745, 12, '08:24'], [750, 13, '08:25'], [20, 1, '08:12']] as const) {
+      const i = { snap: SNAP, bandError: null, now, sess: SESSION, cache: { ...cache, lastAt: now - H + seconds * 1000 },
+        ui, models: [], working: false, settings: settingsOf({}), live: { step: null, skew: 0 } }
+      const facts = bandFacts(i, act)
+      expect(tiles(i, facts).find(x => x.key === 'cache')?.caption).toBe(`expires in ${minutes}m`)
+      const pane = quotaPane(els, C, i, facts, 80, cellBar(els))
+      expect(JSON.stringify(pane)).toContain(`Cache expires in ${minutes} min · today ${expiry}`)
+    }
+  })
+
   test('a recovery, quota reset and cache expiry at 00:46:20 share the same date and minute', () => {
     const now = new Date(2026, 11, 31, 23, 50, 20).getTime()
     const at = new Date(2027, 0, 1, 0, 46, 20).toISOString()
@@ -2813,7 +2826,7 @@ describe('the live rows', () => {
     const cases: [string, Partial<Snap>, object, (f: ReturnType<typeof bandFacts>) => void][] = [
       ['unchanged', { sessions: { s1: session } }, {}, f => {
         expect(f.account).toBe('d•••')
-        expect(f.top?.title).not.toBe('Next turn starts cold')
+        expect(f.top?.detail ?? '').not.toContain('Next turn rebuilds the cache')
       }],
       ['live stop', { sessions: { s1: session }, stop } as Partial<Snap>, {}, f => expect(f.top?.title).toMatch(/^All resting · may still start/)],
       ['active route', { sessions: { s1: { ...session, provider: 'codex', model: 'gpt-6-sol', route } } }, { route: 'gpt-6-sol' }, f => {

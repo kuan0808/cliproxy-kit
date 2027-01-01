@@ -421,7 +421,7 @@ func TestAReplyThatCannotBeLinkedIsNotAwaited(t *testing.T) {
 				if account == "" || !strings.HasPrefix(rest, model) || strings.Contains(show, said) {
 					t.Fatalf("%s show of a linked thread = %q", locale, show)
 				}
-				want := "Quota Pilot  " + account + "  " + model
+				want := "Quota Pilot  " + account + " " + model
 				if got := codexFooter(t, server.URL, locale, thread, model, func(got string) bool { return strings.HasPrefix(got, want) }); !strings.HasPrefix(got, want) {
 					t.Errorf("%s footer of a linked thread = %q, want %q", locale, got, want)
 				}

@@ -116,6 +116,8 @@ export function modelLine(f: Facts, short = false) {
   return [name + long, f.effort].filter(Boolean).join(' · ')
 }
 
+export const cacheMinutes = (leftMs: number) => Math.max(1, Math.round(leftMs / 60_000))
+
 export function tiles(i: BandInput, f: Facts): Tile[] {
   const { locale, t, ctx, cache: c } = f
   const say = phrases(locale)
@@ -143,7 +145,7 @@ export function tiles(i: BandInput, f: Facts): Tile[] {
   const cold = c.state === 'cold'
   const tone: Tone = hit ? c.rate == null ? 'dim' : 'fg'
     : cold ? 'red' : c.state === 'expiring' ? 'yellow' : c.state === 'warm' ? 'green' : 'dim'
-  const ttl = duration(fmtDuration(c.leftMs), locale)
+  const ttl = duration(fmtDuration(cacheMinutes(c.leftMs) * 60_000), locale)
   result.push({
     key: 'cache', label: t(hit ? 'Cache hit' : 'Cache'),
     value: hit ? c.rate == null ? t('waiting') : Math.round(c.rate * 100) + '%'

@@ -1,7 +1,7 @@
 // Session-only readings, then each independent window and the policy that applies to it.
 import type { Elements, RenderChildren, RenderElement } from 'claude-code'
 import { duration, wrapped } from './copy'
-import { modelLine, resetCaption } from './glance'
+import { cacheMinutes, modelLine, resetCaption } from './glance'
 import { bandErrorText, fmtDuration, fmtTokens, fmtUsd, type Palette } from './logic'
 import { leftFigure, phrases, resetTime, usedFigure } from './phrases'
 import { accountsPart, quotaPane as pane, type BarOf } from './pane'
@@ -24,7 +24,7 @@ export function quotaPane(els: Els, P: Palette, i: BandInput, f: Facts, bodyColu
   rows.push(<Text key="session" bold>{[say('thisSession'), f.account, modelLine(f)].join(' · ')}</Text>)
   if (ctx) add('ctx', [t('Context'), usedFigure(ctx.left, t), fmtTokens(ctx.used, locale) + ' / ' + fmtTokens(ctx.window, locale)].join(' · '))
   if (!f.isCodex && cache.state !== 'unknown' && cache.state !== 'cold') {
-    add('ttl', say('cacheUntil', Math.ceil(cache.leftMs / 60_000), resetTime(now + cache.leftMs, now, locale)))
+    add('ttl', say('cacheUntil', cacheMinutes(cache.leftMs), resetTime(now + cache.leftMs, now, locale)))
   }
   if (cache.rate != null) add('hit', [t('last request'), t('Cache hit'), Math.round(cache.rate * 100) + '%'].join(' · '))
   if (cache.cold) add('rewrite', [
