@@ -194,20 +194,23 @@ def runs(exe, env):
 
 
 def target(link):
-    """Where a link, or on Windows a file that stands for one, points."""
     try:
-        if not WINDOWS:
-            return os.readlink(link)
-        with open(link, encoding='utf-8') as f:
-            return f.read()
-    except (OSError, UnicodeDecodeError):
+        return os.readlink(link)
+    except OSError:
         return None
 
 
 def linked(places):
     """Where the link in ~/.local/bin points; on Windows only setup's own file points anywhere."""
-    have = target(places.link)
-    return have if not WINDOWS else places.exe if have == LINK else None
+    if not WINDOWS:
+        return target(places.link)
+    try:
+        with open(places.link, encoding='utf-8') as f:
+            return places.exe if f.read() == LINK else None
+    except (FileNotFoundError, UnicodeDecodeError):
+        return None
+    except OSError as error:
+        raise Fail(f'Cannot read {places.show(places.link)}. Check access and close programs using it.') from error
 
 
 def denied(error):
@@ -443,8 +446,9 @@ def install(source, places, link, codex):
     if link:
         try:
             text, ok = add_link(places)
-        except PermissionError as error:
-            text, ok = denied(error), False
+        except (Fail, PermissionError) as error:
+            text = denied(error) if isinstance(error, PermissionError) else str(error)
+            ok = False
         lines.append(text)
         left |= not ok
     footer = False
@@ -856,6 +860,8 @@ def doctor(places):
 def remove(places, link, codex):
     both = not link and not codex
     lines, left = [], False
+    if WINDOWS and (both or link and codex):
+        linked(places)
     if both or codex:
         text, ok = unregister(places)
         if text:
@@ -865,22 +871,22 @@ def remove(places, link, codex):
             say(lines + ['Nothing else was removed, so the entry still names an installed copy.'])
             return 1
     if both or link:
-        have = linked(places)
-        if have == places.exe:
-            if WINDOWS and link and not codex and runs_link(places, entry_command(places, read_config(places), None)):
-                say([f'The {SERVER} entry uses {places.show(places.link)}, so the link stays.'])
-                return 1
-            try:
+        try:
+            have = linked(places)
+            if have == places.exe:
+                if WINDOWS and link and not codex and runs_link(places, entry_command(places, read_config(places), None)):
+                    say([f'The {SERVER} entry uses {places.show(places.link)}, so the link stays.'])
+                    return 1
                 os.unlink(places.link)
-            except PermissionError as error:
-                why = denied(error)
-                if lines:
-                    say(lines)
-                raise Fail(why, 1 if lines else 3) from error
-            lines.append(localized('Removed link', '已移除連結', '已移除链接', 'Ссылка удалена')
-                         + f' · {places.show(places.link)}')
-        elif have is not None or os.path.lexists(places.link):
-            lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
+                lines.append(localized('Removed link', '已移除連結', '已移除链接', 'Ссылка удалена')
+                             + f' · {places.show(places.link)}')
+            elif have is not None or os.path.lexists(places.link):
+                lines.append(f'{places.show(places.link)} is not setup\'s, so it stays.')
+        except (Fail, PermissionError) as error:
+            why = denied(error) if isinstance(error, PermissionError) else str(error)
+            if lines:
+                say(lines)
+            raise Fail(why, 1 if lines else 3) from error
     if both:
         if os.path.isdir(places.root):
             with locked(places):

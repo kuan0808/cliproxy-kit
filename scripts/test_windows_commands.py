@@ -7,6 +7,7 @@ python scripts/test_windows_commands.py
 
 Nothing of this machine is read or changed: the home is a temporary folder, the keys and accounts
 are made up, and the proxy is a local stub. The console needs pywinpty (pip install pywinpty)."""
+import contextlib
 import ctypes
 import hashlib
 import importlib.util
@@ -123,6 +124,18 @@ def guide(has):
 
 def step(what):
     print(what, flush=True)
+
+
+@contextlib.contextmanager
+def deny_reads(path):
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    handle = kernel.CreateFileW(path, 0x80000000, 6, None, 3, 0, None)
+    assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
+    try:
+        yield
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
 
 
 os.makedirs(os.path.join(HOME, 'tools'))
@@ -293,6 +306,16 @@ for name, body in kept.items():
     with open(name, 'wb') as f:
         f.write(body)
 
+step('both starters run their archive programs with only a forwarding python.bat on PATH')
+shims = os.path.join(WORK, 'Python shims')
+os.makedirs(shims)
+with open(os.path.join(shims, 'python.bat'), 'w') as f:
+    f.write('@"%REAL_PYTHON%" %*\n')
+for starter, program in ((os.path.join(trees['0.0.1'], 'setup.cmd'), 'setup'), (places.setup, 'setup'),
+                         (places.exe, 'quota-session'), (LINK, 'quota-session')):
+    code, said, err = run([starter, '--version'], env={'PATH': shims, 'REAL_PYTHON': sys.executable})
+    assert (code, said.strip()) == (0, f'{program} 0.0.1'), (starter, code, said, err)
+
 step('quota-session runs from PowerShell, cmd and as Codex starts it')
 for shell in (powershell, cmd):
     code, said, err = shell('quota-session --version')
@@ -380,8 +403,25 @@ for name in (LINK, 'quota-session.cmd', 'quota-session'):
     if name != LINK:
         code, said, err = run([places.setup, 'remove', '--codex'], env=first)
         assert code == 0 and open(CONFIG, 'rb').read() == via_link.encode(), (name, code, said, err)
-with open(CONFIG, 'wb') as f:
-    f.write(entry.encode())
+
+step('a link open for deletion but not reading stops removal before any Codex edit')
+using_link = entry.replace(json.dumps(command, ensure_ascii=False), json.dumps(LINK, ensure_ascii=False)).encode()
+assert using_link != entry.encode()
+for config, version in ((mine, '0.0.2'), (using_link, '0.0.1'), (entry.encode(), '0.0.1')):
+    with open(CONFIG, 'wb') as f:
+        f.write(config)
+    with deny_reads(LINK):
+        code, said, err = run([os.path.join(trees[version], 'setup.cmd'), 'install', '--link'])
+        assert code == 1 and 'Cannot read' in said and 'quota-session.cmd' in said and 'doctor' in said, (code, said, err)
+        assert f'quota-session {version} · installed' in said and 'Traceback' not in err, (said, err)
+        checks = [['doctor'], ['remove'], ['remove', '--link'], ['remove', '--link', '--codex']]
+        if config == using_link:
+            checks.append(['remove', '--codex'])
+        for args in checks:
+            code, said, err = run([places.setup, *args])
+            assert code == 3 and 'Cannot read' in err and 'quota-session.cmd' in err and 'Traceback' not in err, (args, code, said, err)
+            assert open(CONFIG, 'rb').read() == config, args
+    assert run([LINK, '--version'])[1].strip() == f'quota-session {version}'
 
 step('a sharing violation during repair leaves the active version usable')
 active_program = os.path.join(active, 'bin', 'quota-session')
@@ -427,15 +467,9 @@ step('a second version, the way back and a repair')
 code, said, err = cmd('quota-session\\setup.cmd install', cwd=os.path.dirname(trees['0.0.2']))
 assert code == 0 and 'Previous version · 0.0.1' in said, (code, said, err)
 assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
-kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-kernel.CreateFileW.restype = ctypes.c_void_p
-handle = kernel.CreateFileW(places.current, 0x80000000, 6, None, 3, 0, None)
-assert handle not in (None, ctypes.c_void_p(-1).value), ctypes.get_last_error()
-try:
+with deny_reads(places.current):
     code, said, err = run([os.path.join(trees['0.0.1'], 'setup.cmd'), 'install'])
     assert code == 3 and 'current' in err and 'Traceback' not in err, (code, said, err)
-finally:
-    kernel.CloseHandle(ctypes.c_void_p(handle))
 assert run([command, '--version'])[1].strip() == 'quota-session 0.0.2'
 # Holding current without delete sharing defeats every replacement attempt. Both
 # rollback and an upgrade must leave the pair intact, including the way back.
