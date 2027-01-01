@@ -20,6 +20,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { IconChevronDown, IconLaptop, IconZap } from '@/components/ui/icons';
 import type {
+  ResolvedTheme,
   QuotaPilotTokens,
   QuotaPilotUsage,
   QuotaPilotUsageProject,
@@ -34,6 +35,9 @@ import { useQuotaPilotUsageSession } from '../hooks/useQuotaPilotUsage';
 import { chartBlocks } from '../usageChart';
 import { Navigation, useVisitState } from '../visit';
 import { searchText } from '../searchText';
+import { crossings } from '../usageCrossing';
+import type { UsagePeriod } from '../uiState';
+import { UsageCrossing } from './QuotaUsageCrossing';
 import { useUsageFocus } from '../usageFocus';
 import {
   averageContext,
@@ -92,38 +96,40 @@ interface Row {
   noSuccess?: boolean;
 }
 
-export function UsageTable({
-  usage,
-  windowLabel,
-  chartTitle,
-  explanation,
-  controls,
-  lead,
-  search,
-  now,
-  onClearSearch,
-  tokensOnly = false,
-  loading = false,
-}: {
+interface RowsProps {
   usage: QuotaPilotUsage;
   /** The share column's head: the window the shares are parts of. */
   windowLabel: string;
-  chartTitle?: string;
-  explanation?: ReactNode;
-  /** Shown in the table's bar, before its own switch: the view's period. */
-  controls?: ReactNode;
-  /** Shown between the bar and the rows: when the quota went, above where it went. */
-  lead?: ReactNode;
-  search: string;
   now: number;
   /** Clears the page's search, so a session the chart asks for that it hides shows. */
   onClearSearch?: () => void;
   /** No quota is read for the scope: tokens are all a row can show, so there is no switch. */
   tokensOnly?: boolean;
   loading?: boolean;
+}
+
+export function UsageTable({
+  chartTitle,
+  explanation,
+  controls,
+  standalone = false,
+  crossing,
+  lead,
+  search,
+  ...rows
+}: RowsProps & {
+  chartTitle?: string;
+  explanation?: ReactNode;
+  /** Shown in the table's bar, before its own switch: the view's period. */
+  controls?: ReactNode;
+  standalone?: boolean;
+  crossing?: { period: UsagePeriod; tab: string; resolvedTheme: ResolvedTheme };
+  /** Shown between the bar and the rows: when the quota went, above where it went. */
+  lead?: ReactNode;
+  search: string;
 }) {
-  const { t, i18n } = useTranslation();
-  const locale = i18n.resolvedLanguage;
+  const { usage, tokensOnly, loading = false, now } = rows;
+  const { t } = useTranslation();
   const noteId = useId();
   const [explained, setExplained] = useState(false);
   const [picked, setColumns] = useVisitState<Columns>('columns', 'quota');
@@ -133,19 +139,12 @@ export function UsageTable({
     (usage.mode === 'all' && usage.providers.length > 0 && usage.providers.every((p) => p.observed));
   // Without projects there is no column switch. Keep any quota-only rows reachable.
   const columns: Columns = noQuota ? 'tokens' : usage.projects.length ? picked : 'quota';
-  const [open, setOpen] = useVisitState<Record<string, boolean>>('open', {});
-  const [more, setMore] = useVisitState<Record<string, boolean>>('more', {});
-  const [detail, setDetail] = useVisitState<string | null>('detail', null);
-
   const query = searchText(search);
-  const [openFor, setOpenFor] = useState(query);
-  if (openFor !== query) {
-    setOpenFor(query);
-    setOpen({});
-  }
+  const showProjects = !standalone && !crossing;
   // A project the search finds by name shows whole; one it finds by some sessions shows those, and
   // its figures are theirs.
   const projects = useMemo(() => {
+    if (!showProjects) return [];
     if (!query) return usage.projects;
     return usage.projects
       .map((project) => {
@@ -159,10 +158,116 @@ export function UsageTable({
         return { ...project, ...sumRows(sessions), sessions };
       })
       .filter((project) => project.sessions.length > 0);
-  }, [usage.projects, query, t]);
+  }, [showProjects, usage.projects, query, t]);
 
   const folders = projects.filter(temporary);
   const regular = projects.filter((project) => !temporary(project));
+  const list = crossing && !standalone && !loading ? crossings(usage, crossing.tab, search) : [];
+  if (standalone && (!controls || !usage.providers.length)) return null;
+  return (
+    <div
+      className={standalone ? undefined : styles.tableBlock}
+      data-observed-usage={tokensOnly || undefined}
+    >
+      <div className={standalone ? undefined : styles.tableBar}>
+        <h3 className={styles.tableTitle} hidden={standalone || (loading && !crossing)}>
+          {standalone ? null : crossing ? (
+            <>
+              {t('quota_usage.crossing_title')}
+              {list.length > 0 && <span>{t('quota_usage.sessions', { count: list.length })}</span>}
+            </>
+          ) : loading ? null : explanation ? (
+            <button
+              type="button"
+              data-explain=""
+              aria-controls={noteId}
+              aria-expanded={explained}
+              onClick={() => setExplained(!explained)}
+            >
+              {chartTitle || t('quota_usage.table_title')}
+            </button>
+          ) : chartTitle || t('quota_usage.table_title')}
+          {!loading && query && regular.length > 0 && (
+            <span>{t('quota_usage.projects_count', { count: regular.length })}</span>
+          )}
+        </h3>
+        <div className={standalone ? styles.report : styles.tableControls}>
+          {controls}
+          {showProjects && usage.projects.length > 0 && !noQuota && (
+            <div
+              className={styles.segmented}
+              role="group"
+              aria-label={t('quota_usage.columns_label')}
+            >
+              <button
+                type="button"
+                aria-pressed={columns === 'quota'}
+                onClick={() => setColumns('quota')}
+              >
+                {t('quota_usage.columns_quota')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={columns === 'tokens'}
+                onClick={() => setColumns('tokens')}
+              >
+                {t('quota_usage.columns_tokens')}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+      {showProjects && !loading && explanation && (
+        <div id={noteId} hidden={!explained}>{explanation}</div>
+      )}
+      {showProjects && !loading && lead}
+
+      {standalone ? null : crossing ? (
+        <UsageCrossing {...crossing} list={list} loading={loading} now={now} />
+      ) : (
+        <ProjectRows
+          {...rows}
+          projects={projects}
+          folders={folders}
+          regular={regular}
+          query={query}
+          columns={columns}
+        />
+      )}
+    </div>
+  );
+}
+
+function ProjectRows({
+  usage,
+  windowLabel,
+  now,
+  onClearSearch,
+  tokensOnly,
+  loading,
+  projects,
+  folders,
+  regular,
+  query,
+  columns,
+}: RowsProps & {
+  projects: QuotaPilotUsageProject[];
+  folders: QuotaPilotUsageProject[];
+  regular: QuotaPilotUsageProject[];
+  query: string;
+  columns: Columns;
+}) {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage;
+  const [open, setOpen] = useVisitState<Record<string, boolean>>('open', {});
+  const [more, setMore] = useVisitState<Record<string, boolean>>('more', {});
+  const [detail, setDetail] = useVisitState<string | null>('detail', null);
+
+  const [openFor, setOpenFor] = useState(query);
+  if (openFor !== query) {
+    setOpenFor(query);
+    setOpen({});
+  }
   const folderKey = '\u0000\u0000folders';
   const expanded = open[folderKey] ?? Boolean(query);
   const visible = [...regular, ...(expanded ? folders : [])];
@@ -396,53 +501,7 @@ export function UsageTable({
   }
 
   return (
-    <div className={styles.tableBlock} data-observed-usage={tokensOnly || undefined}>
-      <div className={styles.tableBar}>
-        <h3 className={styles.tableTitle} hidden={loading}>
-          {loading ? null : explanation ? (
-            <button
-              type="button"
-              data-explain=""
-              aria-controls={noteId}
-              aria-expanded={explained}
-              onClick={() => setExplained(!explained)}
-            >
-              {chartTitle || t('quota_usage.table_title')}
-            </button>
-          ) : chartTitle || t('quota_usage.table_title')}
-          {!loading && query && regular.length > 0 && (
-            <span>{t('quota_usage.projects_count', { count: regular.length })}</span>
-          )}
-        </h3>
-        <span className={styles.tableControls}>
-          {controls}
-          {usage.projects.length > 0 && !noQuota && (
-            <div
-              className={styles.segmented}
-              role="group"
-              aria-label={t('quota_usage.columns_label')}
-            >
-              <button
-                type="button"
-                aria-pressed={columns === 'quota'}
-                onClick={() => setColumns('quota')}
-              >
-                {t('quota_usage.columns_quota')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={columns === 'tokens'}
-                onClick={() => setColumns('tokens')}
-              >
-                {t('quota_usage.columns_tokens')}
-              </button>
-            </div>
-          )}
-        </span>
-      </div>
-      {!loading && explanation && <div id={noteId} hidden={!explained}>{explanation}</div>}
-      {!loading && lead}
-
+    <>
       {loading ? (
         <Skeleton height={220} rounded={12} />
       ) : usage.projects.length === 0 && !largestTotal ? (
@@ -648,7 +707,7 @@ export function UsageTable({
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }
 

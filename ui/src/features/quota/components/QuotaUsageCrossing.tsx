@@ -4,13 +4,13 @@
  * are one unit across providers; quota parts never are, so they stand apart, one per provider.
  */
 
-import { useContext, type ReactNode } from 'react';
+import { useContext } from 'react';
 import { Navigation } from '../visit';
 import type { UsagePeriod } from '../uiState';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useTranslation } from 'react-i18next';
-import type { QuotaPilotUsage, QuotaPilotUsageLeg, ResolvedTheme } from '@/types';
-import { allTokens, crossings, type CrossingProvider } from '../usageCrossing';
+import type { QuotaPilotUsageLeg, ResolvedTheme } from '@/types';
+import { allTokens, type Crossing, type CrossingProvider } from '../usageCrossing';
 import {
   formatDayTime,
   formatShare,
@@ -25,31 +25,24 @@ import { ProviderIcon } from './QuotaUsage';
 import styles from './QuotaUsage.module.scss';
 
 export function UsageCrossing({
-  usage,
+  list,
   loading,
   period,
   tab,
-  search,
-  controls,
   resolvedTheme,
   now,
 }: {
-  /** The report of every provider. */
-  usage: QuotaPilotUsage;
+  list: Crossing[];
   loading: boolean;
   period: UsagePeriod;
   /** `all` or the provider picked: its sessions show with every leg. */
   tab: string;
-  search: string;
-  /** Shown in the card's bar: the view's period. */
-  controls?: ReactNode;
   resolvedTheme: ResolvedTheme;
   now: number;
 }) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const nav = useContext(Navigation);
-  const list = loading ? [] : crossings(usage, tab, search);
   const today = new Date(now).toDateString();
   const when = (ms: number | null) =>
     ms === null
@@ -75,14 +68,7 @@ export function UsageCrossing({
       : t(`quota_usage.crossing_${p.unknown}`);
 
   return (
-    <div className={styles.tableBlock}>
-      <div className={styles.tableBar}>
-        <h3 className={styles.tableTitle}>
-          {t('quota_usage.crossing_title')}
-          {list.length > 0 && <span>{t('quota_usage.sessions', { count: list.length })}</span>}
-        </h3>
-        {controls && <div className={styles.tableControls}>{controls}</div>}
-      </div>
+    <>
       {loading ? (
         <Skeleton height={220} rounded={12} />
       ) : list.length === 0 ? (
@@ -151,6 +137,6 @@ export function UsageCrossing({
           </section>
         ))
       )}
-    </div>
+    </>
   );
 }

@@ -2322,16 +2322,35 @@ describe("a bar's card and the view's controls", () => {
     }
   });
 
-  test.each([false, true])('the period keeps focus while loading, crossing=%s', async (crossing) => {
-    const usage = crossing ? report({ mode: 'all', scope: 'all' }) : report({});
+  test.each([
+    { from: 'ready', crossing: false },
+    { from: 'ready', crossing: true },
+    { from: 'empty', crossing: false },
+    { from: 'empty', crossing: true },
+    { from: 'unavailable', crossing: false },
+    { from: 'unavailable', crossing: true },
+  ])('the period keeps focus from $from through loading, crossing=$crossing', async ({
+    from,
+    crossing,
+  }) => {
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    for (const account of snapshot.providers.claude.credentials) account.windows = [];
+    const usage = report({
+      ...(crossing && { mode: 'all', scope: 'all' }),
+      ...(from === 'empty' && { projects: [], known: false, attempts: { total: 0 } }),
+    });
     function Page() {
       const [period, setPeriod] = useState<QuotaUsageViewProps['period']>('now');
       const state: QuotaUsageViewProps['state'] =
-        period === 'now'
-          ? { status: 'ready', usage, failure: null, latest: usage }
-          : { status: 'loading', latest: usage };
+        period !== 'now'
+          ? { status: 'loading', latest: usage }
+          : from === 'unavailable'
+            ? { status: 'unavailable', failure: { kind: 'timeout' }, latest: usage }
+            : { status: 'ready', usage, failure: null, latest: usage };
       return createElement(QuotaUsageView, {
         ...baseProps,
+        snapshot,
+        tab: 'claude',
         view: crossing ? 'crossing' : 'providers',
         period,
         onPeriod: setPeriod,
@@ -2343,15 +2362,22 @@ describe("a bar's card and the view's controls", () => {
       [...view.host.querySelectorAll<HTMLButtonElement>('[aria-label="Time range"] button')].find(
         (b) => b.textContent === '7 days'
       );
-    const pressed = seven()!;
-    pressed.focus();
-    await view.run(() => pressed.click());
-    expect(seven()).toBe(pressed);
-    expect(pressed.getAttribute('aria-pressed')).toBe('true');
-    expect(document.activeElement).toBe(pressed);
-    expect(view.host.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(view.host.textContent).not.toContain('Band redesign');
-    view.unmount();
+    try {
+      if (from === 'empty') {
+        expect(view.host.textContent).toContain('Waiting for the first quota reading');
+      }
+      if (from === 'unavailable') expect(view.host.textContent).toContain('Retry');
+      const pressed = seven()!;
+      pressed.focus();
+      await view.run(() => pressed.click());
+      expect(seven()).toBe(pressed);
+      expect(pressed.getAttribute('aria-pressed')).toBe('true');
+      expect(document.activeElement).toBe(pressed);
+      expect(view.host.querySelector('[aria-busy="true"]')).not.toBeNull();
+      expect(view.host.textContent).not.toContain('Band redesign');
+    } finally {
+      view.unmount();
+    }
   });
 
   test('a window card picks the window, and the period switch the days', async () => {

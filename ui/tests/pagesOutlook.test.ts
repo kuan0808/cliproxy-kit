@@ -164,6 +164,25 @@ describe('projecting measured demand across plans', () => {
   });
 
   for (const pace of ['1h', '3h', '6h', '24h'] as const) {
+    test(`an idle Max and Pro pool keeps both balances at the ${pace} pace`, () => {
+      const trial = scenario();
+      const view = trial.history.providers[0].views[0];
+      for (const account of view.accounts) {
+        account.points = [
+          [NOW_MS - 32 * HOUR, account.left + 0.04],
+          [NOW_MS - 30 * HOUR, account.left],
+          [NOW_MS, account.left],
+        ];
+      }
+      view.paces[0] = { ...view.paces[0], pace, burn: 0, unknown: 'plans_differ' };
+      const result = timeline(trial, pace);
+      const run = result.providers[0].views[0].paces[0];
+      expect(run.projection?.basis).toBe('combined');
+      expect(run.points.find(([at]) => at === NOW_MS + DAY)?.[1]).toBeCloseTo(0.72);
+      expect(run.weekEmptyAtMs).toBeNull();
+      if (pace === '24h') expect(lastingOf(result).claude['7d'].weekEmptyAtMs).toBeNull();
+    });
+
     test(`an idle Claude week at ${pace} does not repeat an older burst`, () => {
       const trial = scenario();
       const view = trial.history.providers[0].views[0];

@@ -272,7 +272,7 @@ export function projectedTimeline(
           i > 0 && at > since && at <= now
             ? sum + Math.max(0, all[i - 1][1] - value)
             : sum, 0) / hours;
-      const idle = !model && samePool && measured?.burn === 0 && measured.unknown === null;
+      const idle = !model && samePool && measured?.burn === 0 && !reason;
       let combined =
         provider === 'claude' && (samePool || model) && measured && (measured.burn > 0 || idle)
           ? measured.burn

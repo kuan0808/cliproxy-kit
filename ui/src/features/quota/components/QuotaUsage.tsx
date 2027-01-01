@@ -37,7 +37,6 @@ import {
   kindLabel,
   planLabel,
 } from '../usageFormat';
-import { UsageCrossing } from './QuotaUsageCrossing';
 import { UsageChart, UsageTokens } from './QuotaUsageSummary';
 import { UsageTable } from './QuotaUsageTable';
 import styles from './QuotaUsage.module.scss';
@@ -272,12 +271,20 @@ export function QuotaUsageView({
   // report is not drawn as crossings.
   const activityOnly = !crossing && (!!observed || !hasHistory(lens));
   // Keep the period buttons mounted while switching ranges. Old figures stay hidden.
-  const usage = !crossing || loading || report?.mode === 'all' ? report : null;
+  const usage = !crossing || state.status !== 'ready' || report?.mode === 'all' ? report : null;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The last report supplies the picker only, never figures for a new filter.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
   const views = onView && crossable && (tab === 'all' || crossing);
+  const standalone =
+    state.status === 'unavailable' ||
+    (state.status === 'ready' &&
+      !state.usage.projects.length &&
+      !state.usage.attempts.total &&
+      (!state.usage.providers.length ||
+        (!state.usage.known && !observed && waitingForReading(snapshot, tab))));
+  const failure = state.status === 'loading' ? null : state.failure;
   const periods = (crossing || lens !== '5h') && (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
       {USAGE_PERIODS.filter((p) => !activityOnly || p !== 'now').map((p) => (
@@ -382,7 +389,7 @@ export function QuotaUsageView({
           })}
         </div>
       )}
-      {usage && !loading && crossing && (
+      {usage?.mode === 'all' && !loading && crossing && (
         <span className={styles.muted}>
           {t('quota_usage.activity', {
             from: formatCalendarDay(usage.fromMs, locale),
@@ -390,120 +397,99 @@ export function QuotaUsageView({
           })}
         </span>
       )}
-      {state.status === 'unavailable' ? (
-        <>
-          {!!report?.providers.length && periods}
-          <ReadProblem failure={state.failure} />
-        </>
-      ) : usage && !loading && !usage.projects.length && !usage.attempts.total &&
-        (!usage.providers.length || (!usage.known && !observed && waitingForReading(snapshot, tab))) ? (
-        <>
-          {!!usage.providers.length && periods}
-          {state.status === 'ready' && state.failure ? (
-            <ReadProblem failure={state.failure} />
-          ) : (
-            <EmptyReport
-              snapshot={snapshot}
-              saving={saving}
-              tab={tab}
-              title={t('quota_usage.empty_scope')}
-            />
-          )}
-        </>
-      ) : usage ? (
+      {usage ? (
         <div className={styles.report} aria-busy={loading || undefined}>
-          {state.status === 'ready' && state.failure && (
-            <ReadProblem failure={state.failure} retained />
-          )}
-          {crossing ? (
-            <UsageCrossing
-              loading={loading}
-              period={period}
-              controls={periods}
-              usage={usage}
-              tab={tab}
-              search={search}
-              resolvedTheme={resolvedTheme}
-              now={now}
-            />
-          ) : (
-            <>
-              {activityOnly && !loading && <div className={styles.observedSummary}>
-                {activityOnly && !observed && <strong>{t('quota_usage.no_history')}</strong>}
-                <span>
-                  {t('quota_usage.activity', {
-                    from: formatCalendarDay(usage.fromMs, locale),
-                    to: formatCalendarDay(usage.toMs, locale),
-                  })}
-                </span>
-                <strong>
-                  {t('quota_usage.observed_attempts', { count: usage.attempts.total })}
-                  {usage.attempts.failed > 0 &&
-                    ` · ${t('quota_usage.observed_failed', { count: usage.attempts.failed })}`}
-                  {` · ${t('quota_usage.crossing_replies', {
-                    count: usage.attempts.total - usage.attempts.failed,
-                  })}`}
-                </strong>
-                {observed && <span>{t('quota_usage.observed_note')}</span>}
-              </div>}
-              <UsageTable
-                loading={loading}
-                controls={periods}
-                explanation={(!activityOnly || usage.composition.requests > 0) && (
-                  <div className={styles.method}>
-                    {!activityOnly && (
-                      <p>
-                        {t('quota_usage.activity', {
-                          from: formatCalendarDay(usage.fromMs, locale),
-                          to: formatCalendarDay(usage.toMs, locale),
-                        })} · {t('quota_usage.observed_attempts', { count: usage.attempts.total })} ·{' '}
-                        {t('quota_usage.observed_failed', { count: usage.attempts.failed })} ·{' '}
-                        {t('quota_usage.crossing_replies', {
-                          count: usage.attempts.total - usage.attempts.failed,
-                        })}
-                      </p>
-                    )}
-                    {usage.projects.length > 0 && <UsageTokens usage={usage} />}
-                    {!activityOnly && (
-                      <>
-                        <p>{t('quota_usage.method_quota')}</p>
-                        {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
-                        {usage.kind && (
-                          <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind) })}</p>
-                        )}
-                        {usage.mode !== 'account' && isWindowRange(usage.range) && (
-                          <p>{t(windowKey('method_total', usage.range))}</p>
-                        )}
-                        {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
-                        {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
-                        <p>{t('quota_usage.method_tier')}</p>
-                        {usage.outside > 0 && (
-                          <p>{t('quota_usage.outside')} · {t('quota_usage.outside_hint')}</p>
-                        )}
-                      </>
-                    )}
-                  </div>
+          {!standalone && failure && <ReadProblem failure={failure} retained />}
+          {!standalone && activityOnly && !loading && <div className={styles.observedSummary}>
+            {activityOnly && !observed && <strong>{t('quota_usage.no_history')}</strong>}
+            <span>
+              {t('quota_usage.activity', {
+                from: formatCalendarDay(usage.fromMs, locale),
+                to: formatCalendarDay(usage.toMs, locale),
+              })}
+            </span>
+            <strong>
+              {t('quota_usage.observed_attempts', { count: usage.attempts.total })}
+              {usage.attempts.failed > 0 &&
+                ` · ${t('quota_usage.observed_failed', { count: usage.attempts.failed })}`}
+              {` · ${t('quota_usage.crossing_replies', {
+                count: usage.attempts.total - usage.attempts.failed,
+              })}`}
+            </strong>
+            {observed && <span>{t('quota_usage.observed_note')}</span>}
+          </div>}
+          <UsageTable
+            loading={loading}
+            controls={periods}
+            standalone={standalone}
+            crossing={crossing ? { period, tab, resolvedTheme } : undefined}
+            explanation={(!activityOnly || usage.composition.requests > 0) && (
+              <div className={styles.method}>
+                {!activityOnly && (
+                  <p>
+                    {t('quota_usage.activity', {
+                      from: formatCalendarDay(usage.fromMs, locale),
+                      to: formatCalendarDay(usage.toMs, locale),
+                    })} ·{' '}
+                    {t('quota_usage.observed_attempts', { count: usage.attempts.total })} ·{' '}
+                    {t('quota_usage.observed_failed', { count: usage.attempts.failed })} ·{' '}
+                    {t('quota_usage.crossing_replies', {
+                      count: usage.attempts.total - usage.attempts.failed,
+                    })}
+                  </p>
                 )}
-                usage={usage}
-                chartTitle={
-                  activityOnly
-                    ? undefined
-                    : usage.mode === 'all'
-                      ? t('quota_usage.chart_all')
-                      : t('quota_usage.chart_title', { window: kindLabel(t, drawn, locale) })
-                }
-                windowLabel={t(`quota_usage.col_share_${drawn}`, {
-                  defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
-                })}
-                lead={!activityOnly && usage.providers.length > 0 && <UsageChart usage={usage} />}
-                search={search}
-                now={now}
-                onClearSearch={onClearSearch}
-                tokensOnly={activityOnly}
+                {usage.projects.length > 0 && <UsageTokens usage={usage} />}
+                {!activityOnly && (
+                  <>
+                    <p>{t('quota_usage.method_quota')}</p>
+                    {cards.length > 0 && <p>{t('quota_usage.method_cards')}</p>}
+                    {usage.kind && (
+                      <p>{t('quota_usage.method_model', { window: kindLabel(t, usage.kind) })}</p>
+                    )}
+                    {usage.mode !== 'account' && isWindowRange(usage.range) && (
+                      <p>{t(windowKey('method_total', usage.range))}</p>
+                    )}
+                    {usage.range === '5h' && <p>{t('quota_usage.method_5h')}</p>}
+                    {!isWindowRange(usage.range) && <p>{t('quota_usage.method_range')}</p>}
+                    <p>{t('quota_usage.method_tier')}</p>
+                    {usage.outside > 0 && (
+                      <p>{t('quota_usage.outside')} · {t('quota_usage.outside_hint')}</p>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+            usage={usage}
+            chartTitle={
+              activityOnly
+                ? undefined
+                : usage.mode === 'all'
+                  ? t('quota_usage.chart_all')
+                  : t('quota_usage.chart_title', { window: kindLabel(t, drawn, locale) })
+            }
+            windowLabel={t(`quota_usage.col_share_${drawn}`, {
+              defaultValue: t('quota_usage.col_share', { window: kindLabel(t, drawn, locale) }),
+            })}
+            lead={!activityOnly && usage.providers.length > 0 && <UsageChart usage={usage} />}
+            search={search}
+            now={now}
+            onClearSearch={onClearSearch}
+            tokensOnly={activityOnly}
+          />
+          {standalone &&
+            (failure ? (
+              <ReadProblem failure={failure} />
+            ) : (
+              <EmptyReport
+                snapshot={snapshot}
+                saving={saving}
+                tab={tab}
+                title={t('quota_usage.empty_scope')}
               />
-            </>
-          )}
+            ))}
         </div>
+      ) : state.status === 'unavailable' ? (
+        <ReadProblem failure={state.failure} />
       ) : (
         loading && (
           <div className={styles.skeleton} aria-busy={report ? true : undefined}>
