@@ -269,7 +269,8 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const fit = (keys: Act[], reserved = 0) =>
       names.find(n => span(n, keys, 1) + cells(title) + reserved <= width)
     const small = compact.map(a => a.key === 'unroute' ? { ...a, label: t('Back') } : a)
-    const minimum = (x: Tile) => cells(x.label + x.value) + 1 + (x.status ? cells(x.status) + 1 : 0)
+    const reading = (x: Tile) => [x.label, x.value, x.status].filter(Boolean).join(' ')
+    const minimum = (x: Tile) => cells(reading(x))
     const abbreviate = (x: Tile) => ({
       ...x,
       label: x.label.replace(t('5-hour'), t('5h')).replace(t('Weekly'), t('7d')).replace(t('30-day'), t('30d')),
@@ -313,11 +314,24 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     while (!fit(inline) && inline.length && sizeOf([inline[inline.length - 1]!, ...lower]) <= spare) {
       lower.unshift(inline.pop()!)
     }
-    // Below the card threshold there is no More button. When both lines can
-    // wrap, keep the previous account and the full status of each reading.
-    const wrapDetails = !wideEnough && room >= 4
-    const chosen = wrapDetails ? fullName : fit(inline) ?? { name: current, next: backup }
-    const gap = span(chosen, inline, 3) + cells(title) <= width ? 3 : 1
+    const roomForMeters = width - (lower.length ? sizeOf(lower) + 2 : 0)
+    const tight = meterWidth(quotas, 3) > roomForMeters
+    const gutter = tight ? 1 : 3
+    const detailed = tight ? abbreviated : quotas
+    const metersFit = meterWidth(detailed, gutter) <= roomForMeters
+    const gapFor = (n: typeof fullName) => span(n, inline, 3) + cells(title) <= width ? 3 : 1
+    const fitsRows = (n: typeof fullName, meters: Tile[]) => {
+      const labels = [n.name, title, ...(n.next ? [n.next] : []), ...inline.map(a => a.label)]
+      const balanceRows = metersFit ? 1 : flowRows(meters.map(reading), roomForMeters, gutter)
+      return flowRows(labels, width, gapFor(n)) + balanceRows <= room
+    }
+    const wrapDetails = !wideEnough && fitsRows(fullName, detailed)
+    const windows = metersFit || wrapDetails ? detailed : abbreviated.map(condensed)
+    const fallback = { name: current, next: backup }
+    const chosen = wrapDetails ? fullName : fit(inline) ?? (
+      wideEnough || fitsRows(fallback, windows) ? fallback : { name: current, next: undefined }
+    )
+    const gap = gapFor(chosen)
     const keys = !lower.length && canExpand && span(chosen, buttons, gap) + cells(modelLine(f, true)) <= width
       ? buttons : inline
     const roomForModel = width - span(chosen, keys, gap)
@@ -331,10 +345,6 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     // Dates appear together or stay in the cards. Never spend a cell on a bar
     // unless every window has the same length. Status text outranks the bars.
     const count = quotas.length
-    const roomForMeters = width - (lower.length ? sizeOf(lower) + 2 : 0)
-    const tight = meterWidth(quotas, 3) > roomForMeters
-    const gutter = tight ? 1 : 3
-    const windows = !tight ? quotas : wrapDetails || meterWidth(abbreviated, 1) <= roomForMeters ? abbreviated : abbreviated.map(condensed)
     const free = roomForMeters - meterWidth(windows, gutter)
     const dates = quotas.reduce((n, x) => n + 1 + cells(x.caption), 0)
     const dated = free >= dates + count * 5 && quotas.every(x => x.caption && !x.status)

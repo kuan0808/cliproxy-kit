@@ -4948,6 +4948,54 @@ for (const lang of ['en', 'zh-TW', 'zh-CN', 'ru'] as const) {
   }
 }
 
+for (const lang of ['en', 'zh-TW', 'zh-CN', 'ru'] as const) {
+  for (const takeover of [false, true]) {
+    test(`narrow ${lang} band fits the host after an account and model change${takeover ? ' with takeover' : ''}`, async ($, on) => {
+      const snap = onPlan([
+        { ...FIVE, stale: true }, { ...WEEK, stale: takeover },
+        { ...FIVE, kind: '30d', label: '30-day', remaining: .11, stale: takeover },
+      ], [], 'claude-opus-5-5')
+      snap.providers.claude!.credentials[0]!.limiting_window = '30d'
+      snap.providers.claude!.credentials[1]!.label = 'p0•••'
+      const session = snap.sessions.s1!
+      session.served_auth_id = 'claude-k'
+      session.served_model = 'claude-sonnet-5-5'
+      if (takeover) session.takeover = 'claude-k'
+      stubSession(on, snap, { ...LOCAL_ENV, LANG: lang }, 8_000)
+      await $.session.start({ cwd: SESSION.cwd, surface: 'terminal', isInteractive: true } as never)
+      for (const width of [30, 34, 38, 42, 50]) for (const rows of [4, 5]) {
+        const ui = await $.ui.mount({ plugin: 'quota-band', surface: 'terminal', ...BAND(width, true, rows) })
+        const identity = await ui.find({ key: 'session' })
+        const balances = await ui.find({ key: 'balances' })
+        expect(identity?.text).toContain('d•••')
+        expect(identity?.text).toContain('Opus 5.5')
+        for (const figure of ['11%', '12%', '36%']) expect(balances?.text).toContain(figure)
+        for (const key of ['switch', 'quota']) expect(await ui.find({ key })).toBeDefined()
+        let height = 0
+        for (const row of [identity!, balances!]) {
+          let end = width
+          const gap = Number(row.props.columnGap ?? 0)
+          for (const child of (row.children ?? []) as Node[]) {
+            if (!child) continue
+            const size = drawnWidth(child)
+            const start = end + gap
+            if (start + size > width) {
+              height += Math.ceil(size / width)
+              end = size
+            } else end = start + size
+          }
+        }
+        expect(height, `${width} columns, ${rows} rows`).toBeLessThanOrEqual(rows)
+        if (lang === 'ru' && !takeover && width === 42 && rows === 5) {
+          expect(identity?.text).toContain('Последний p0••• Sonnet 5.5 · Следующий d•••')
+          expect(balances?.text).toContain('устарело')
+        }
+        await ui.unmount()
+      }
+    })
+  }
+}
+
 for (const variant of ['extended', 'blocked', 'routed', 'changed'] as const) {
   test(`both folded rows fit a 60-column terminal with ${variant} limits`, async ($, on) => {
     const routed = variant === 'routed' || variant === 'changed'
