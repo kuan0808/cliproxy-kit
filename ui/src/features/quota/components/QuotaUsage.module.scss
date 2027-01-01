@@ -1786,6 +1786,13 @@ button.lensCard {
   .tableTitle span { margin-left: 5px; }
   .tableBar { gap: 5px 12px; }
   .projectText { align-items: start; gap: 3px; }
+  // Under a name with a second line the arrow and the dot stay beside the name.
+  .projectRow .rowButton:has(.projectSummary) {
+    align-items: flex-start;
+
+    .chevron { margin-top: 3px; }
+    .dot { margin-top: 6px; }
+  }
   .projectSummary { font-size: 12px; }
   .sessionRow { padding-block: 1px; }
   .sessionRow .sessionTitle { white-space: normal; overflow-wrap: anywhere; }
@@ -1890,19 +1897,9 @@ button.lensCard {
     }
 
     .lastUse { grid-area: 2 / 3; }
-    .rowButton { align-items: flex-start; padding-top: 1px; }
-    .chevron { margin-top: 3px; }
-    .dot { margin-top: 6px; }
+    .rowButton:has(.projectSummary) { padding-top: 1px; }
     .projectName { margin-inline-end: 94px; }
     .projectSummary { margin-inline-end: 62px; }
-
-    // A name alone has no second line to start above: it stands in the middle of its row.
-    .rowButton:not(:has(.projectSummary)) {
-      align-items: center;
-      padding-top: 0;
-
-      .chevron, .dot { margin-top: 0; }
-    }
   }
 
   .tableControls .segmented button { padding-inline: 5px; }
