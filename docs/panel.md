@@ -96,8 +96,9 @@ The last successful figures stay visible with a warning when available.
   account full, resets in place, limit changes and the accounts' list, and fades the line where no
   reading came; the page remembers it. On Claude's card, switch between the shared week
   and model weeks. The lower of the shared and model-specific balances limits use on each account.
-  Forecast names accounts it leaves out and continues with the others. If it cannot project
-  any account, it keeps the history and explains why.
+  Forecast names accounts it leaves out and continues with the others. A gap before the
+  dashed line means an account may still serve, but Forecast can only estimate quota from
+  the next scheduled return. If it cannot project any account, it keeps the history and explains why.
 - **Google products** share a section in the Ledger. **View usage** opens the selected
   product's last seven days of attempts through this proxy, including failures. Switch to
   30 days or choose one sign-in. Multiple keys for a project count as one project.

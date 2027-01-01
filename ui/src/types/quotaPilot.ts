@@ -892,25 +892,19 @@ export interface QuotaPilotTimelinePace {
   /** Per hour, in parts of one account's window. */
   burn: number;
   /**
-   * When no account can serve, within the forecast; null when one always can. A used-up 5-hour
-   * window can bring it while the week has quota left.
+   * First interruption, which a 5-hour limit can cause while weekly quota remains.
+   * A projection that starts after now leaves all four interruption and recovery times null.
    */
   emptyAtMs: number | null;
-  /** When an account can serve again after that, within the forecast; null when none can. */
+  /** First known recovery after that interruption within the forecast. */
   backAtMs: number | null;
-  /**
-   * When the week runs out: the pooled left first reaches nothing, within the forecast; null when
-   * it lasts.
-   */
+  /** When the projected weekly balance first reaches zero. */
   weekEmptyAtMs: number | null;
   /** When an account can serve again after the week runs out, within the forecast; else null. */
   weekBackAtMs: number | null;
   /** [time, pooled left, then each forecast account's left], straight lines between. */
   points: number[][];
-  /**
-   * Why the pace forecasts nothing, null when it forecasts: `other_window`, `unread`, `no_reading`,
-   * `plans_differ`, `limit_changed`, `flat`, or a code this page does not know.
-   */
+  /** Reason for no projection. Use `startsLater` to distinguish a delayed start. */
   unknown: string | null;
   /** The ids of the accounts `unknown` names. */
   unknownAccounts: string[];

@@ -185,7 +185,7 @@ export function QuotaForecastView({
     () => snapshot === undefined ? history : projectedTimeline(snapshot, history, pace),
     [snapshot, history, pace]
   );
-  // Now is when the timeline was read: the forecast starts there. It is read again every minute.
+  // Anchor the chart to the read time even when the first estimate comes later.
   const now = timeline?.toMs ?? snapshot?.generatedAtMs ?? 0;
   const groups = useMemo(
     () => snapshot ? buildLedger(snapshot, tab, '', now, policy).groups : [],

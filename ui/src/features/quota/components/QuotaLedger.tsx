@@ -441,10 +441,6 @@ interface ProviderCardProps {
   onOpenForecast?: (kind: string, provider?: string) => void;
 }
 
-/**
- * A provider: its windows named once as column heads, its pool in each window, then its accounts
- * in routing order under the same columns.
- */
 function ProviderCard({
   pick,
   group,
@@ -774,8 +770,6 @@ function LedgerRowItem({
   const { t } = useTranslation();
   const reason = reasonText(row.reason, t, locale);
 
-  // Only what needs attention: an account that cannot serve, the one new sessions get, the
-  // sessions on it. Its routing order is the order of the rows.
   const target = useContext(Navigation)?.visit.target;
   // Suppress repeated ages when several limits share an observation time.
   const readAt = row.windows.every((w) => w.observedAtMs === row.windows[0].observedAtMs)

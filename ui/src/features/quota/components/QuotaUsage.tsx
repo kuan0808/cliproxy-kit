@@ -1,11 +1,6 @@
 /**
- * Usage view: where quota went, by project and session, for one account or a provider's accounts
- * added up, or how all providers' weekly quota split. The scope is picked from one row of chips;
- * the scope's windows (5-hour, weekly, a model's own week) stand side by side as cards, as the
- * Ledger's columns do, and the picked one is the window the chart and the table beneath break
- * down, over its current run or the last 7 or 30 days. Across providers it lists instead the
- * sessions that crossed providers, each provider's quota apart. Numbers come from the quota-pilot
- * plugin's usage log; per-session parts are estimates, and the chart heading opens their calculation.
+ * Cards use the current snapshot. The chart and table use the log for the selected period,
+ * so their estimates can include sessions on accounts that have since left the proxy.
  */
 
 import { figure } from '../pages/outlook';

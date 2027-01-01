@@ -2260,16 +2260,17 @@ The Ledger requests `GET /v0/management/quota-pilot/snapshot?ledger=1`. The mana
 snapshot adds the latest Claude `extra_usage` once per seat on its representative credential,
 using the same reading as the serving row. This needs no model selection. The plain snapshot,
 logs, exports and clients receive no monthly amounts. State, age and freshness are separate.
-When the answer supplies the figures, the row shows the monthly limit, used and remaining
-amounts in the reported currency alongside that state. The extra usage line gives its age when
-it differs from the account's or the reading is stale. The figures live only in memory and
-on the page. Claude can charge for a request once included quota runs out, even
-with no payer preference.
+Ledger shows the line only when Claude reports extra usage as enabled. The model ranking in
+Settings also shows other states, including unconfirmed and missing readings. When available,
+the monthly limit, amount used and balance appear in the reported currency. The line shows
+the reading's age if it differs from the account's or the reading is stale. The figures live
+only in memory and on the page. Claude can charge for a request once included quota runs out,
+even with no payer preference.
 
 Usage offers the provider, individual accounts and all providers. Opening Usage from All
 starts on the first provider for that visit. Only an explicit provider selection changes the
-shared filter saved in the browser. A longer list uses one
-selector. The cards state the current amount used. The dated activity report is independent.
+shared filter saved in the browser. With more than three provider groups, a single selector
+replaces the account buttons. The cards show current usage regardless of the activity period.
 For a single provider or account, the unfiltered quota table shows projects, usage before
 logging and usage without a matching request from the same report. Sessions, temporary folder
 subtotals and undated usage already belong to these amounts. The largest of the project shares,
@@ -2355,12 +2356,17 @@ scheduled return. Until then it contributes neither balance nor capacity. The pa
 sign-ins for that model. An account without history can
 join at a pooled Claude pace. Where an individual pace is required it stays out until a pace
 can be measured. An indefinite pause contributes no forecast.
+
+If only scheduled accounts can be projected, the headline gives return times and reasons
+for exclusions. When an excluded account in use may still serve, the projection starts at
+the first return and preserves the current reading if available. Ledger omits the estimate.
+Otherwise the projection starts at zero and the chart reports when service can resume.
+
 Each model balance refills at its own reset, capped by the shared weekly balance.
 A missing model reset or one within two minutes of the shared reset follows the shared week.
 With the shared week empty, the family balance remains visible but the chart starts at zero
-usable quota. Historical
-measurements remain separate from the panel's simulated points. The point where their
-sum reaches zero drives both the Ledger estimate and the Forecast headline.
+usable quota. Historical readings remain separate from simulated points. For projections
+that start now, the first zero in the projected total sets the estimated run-out time.
 The pace and history buttons each change the projection in one tap. The deadline sits above
 the chart. Only Details on charts at least 400 px wide also labels the point. Its text goes
 to the nearest position that crosses neither line nor any point, right of now by

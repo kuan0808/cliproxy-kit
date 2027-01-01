@@ -1,10 +1,3 @@
-/**
- * quota-pilot's page in the management panel: the ledger (each account's quota in routing order),
- * the usage report (what each session used) and the forecast (quota left over time, continued at
- * a pace) and Settings (which accounts are used and in what order), under
- * one header with provider tabs, a search and a refresh. Without a management key it asks for one.
- */
-
 import { Navigation, type Visit, type Destination } from '@/features/quota/visit';
 import {
   useCallback,
