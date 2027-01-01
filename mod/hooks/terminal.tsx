@@ -8,7 +8,7 @@ import { modelTitle, phrases } from './phrases'
 import type { Act, BandInput, Do, Facts, Row } from './view'
 
 type Els = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button'>
-export type BandSite = { bodyColumns: number; maxRows: number; working: boolean; beneath: boolean }
+export type BandSite = { bodyColumns: number; maxRows: number; beneath: boolean }
 
 export function cellBar(els: Els) {
   const { Text } = els

@@ -272,13 +272,13 @@ export function QuotaUsageView({
   // report is not drawn as crossings.
   const activityOnly = !crossing && (!!observed || !hasHistory(lens));
   // Keep the period buttons mounted while switching ranges. Old figures stay hidden.
-  const usage = !crossing || report?.mode === 'all' ? report : null;
+  const usage = !crossing || loading || report?.mode === 'all' ? report : null;
   // The clock ticks by the minute; a report read since is newer, and nothing in it is in the future.
   const now = Math.max(nowProp ?? tick, report?.toMs ?? 0);
   // The last report supplies the picker only, never figures for a new filter.
   const drawn = usage?.kind || (usage?.range === '5h' ? '5h' : '7d');
   const views = onView && crossable && (tab === 'all' || crossing);
-  const periods = (
+  const periods = (crossing || lens !== '5h') && (
     <div className={styles.segmented} role="group" aria-label={t('quota_usage.range_label')}>
       {USAGE_PERIODS.filter((p) => !activityOnly || p !== 'now').map((p) => (
         <button key={p} type="button" aria-pressed={period === p} onClick={() => onPeriod(p)}>
@@ -391,28 +391,34 @@ export function QuotaUsageView({
         </span>
       )}
       {state.status === 'unavailable' ? (
-        <ReadProblem failure={state.failure} />
+        <>
+          {!!report?.providers.length && periods}
+          <ReadProblem failure={state.failure} />
+        </>
       ) : usage && !loading && !usage.projects.length && !usage.attempts.total &&
         (!usage.providers.length || (!usage.known && !observed && waitingForReading(snapshot, tab))) ? (
-        state.status === 'ready' && state.failure ? (
-          <ReadProblem failure={state.failure} />
-        ) : (
-          <EmptyReport
-            snapshot={snapshot}
-            saving={saving}
-            tab={tab}
-            title={t('quota_usage.empty_scope')}
-          />
-        )
+        <>
+          {!!usage.providers.length && periods}
+          {state.status === 'ready' && state.failure ? (
+            <ReadProblem failure={state.failure} />
+          ) : (
+            <EmptyReport
+              snapshot={snapshot}
+              saving={saving}
+              tab={tab}
+              title={t('quota_usage.empty_scope')}
+            />
+          )}
+        </>
       ) : usage ? (
         <div className={styles.report} aria-busy={loading || undefined}>
           {state.status === 'ready' && state.failure && (
             <ReadProblem failure={state.failure} retained />
           )}
-          {crossing && loading ? (
-            <Skeleton height={220} rounded={12} />
-          ) : crossing ? (
+          {crossing ? (
             <UsageCrossing
+              loading={loading}
+              period={period}
               controls={periods}
               usage={usage}
               tab={tab}
@@ -442,7 +448,7 @@ export function QuotaUsageView({
               </div>}
               <UsageTable
                 loading={loading}
-                controls={lens !== '5h' && periods}
+                controls={periods}
                 explanation={(!activityOnly || usage.composition.requests > 0) && (
                   <div className={styles.method}>
                     {!activityOnly && (

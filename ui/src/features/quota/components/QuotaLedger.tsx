@@ -665,6 +665,7 @@ function PoolCell({
       {pool.known > 0 && (
         <RunsOut
           kind={kind}
+          contributors={pool.contributors}
           now={now}
           stop={pool.stop}
           lasting={lasting}
@@ -681,6 +682,7 @@ function PoolCell({
  */
 function RunsOut({
   kind,
+  contributors,
   now,
   stop,
   lasting,
@@ -688,6 +690,7 @@ function RunsOut({
   onOpenForecast,
 }: {
   kind: string;
+  contributors: string[];
   now: number;
   stop?: WindowStop;
   lasting?: Lasting;
@@ -695,6 +698,8 @@ function RunsOut({
   onOpenForecast?: (kind: string, provider?: string) => void;
 }) {
   const { t } = useTranslation();
+  const forecast = lasting?.forecast;
+  if (!stop && forecast && contributors.some((id) => !forecast.has(id))) return null;
   const at = lasting && !lasting.unknown ? lasting.weekEmptyAtMs ?? lasting.untilMs : null;
   if (!stop && (!at || at <= now)) return null;
   const when = at ? `${formatDay(at, locale)} ${formatTime(at, locale)}` : '';
@@ -921,6 +926,7 @@ function LedgerRowItem({
                 !stop && lasting?.[kind] && (
                   <RunsOut
                     kind={kind}
+                    contributors={[row.key]}
                     now={now}
                     lasting={lasting[kind]}
                     locale={locale}
@@ -949,7 +955,7 @@ function LedgerRowItem({
             <div className={styles.meterHead}>
               <span className={styles.meterValue}>—</span>
               <span className={styles.meterReset}>
-                {row.absent.includes(kind) ? t('quota_ledger.no_window') : t('quota_ledger.not_reported')}
+                {t('quota_ledger.not_reported')}
               </span>
             </div>
             <div className={styles.track} aria-hidden="true" />

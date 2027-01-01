@@ -85,7 +85,8 @@ function poolTile(i: BandInput, f: Facts): Tile {
   const sum = (pool?.parts ?? []).reduce<number>((n, left) => n + (left ?? 0), 0)
   const total = sum > 0 && sum < 1 ? '<1%' : Math.round(sum) + '%'
   const value = known ? phrases(locale)('left', total + ' / ' + parts.length * 100 + '%')
-    : parts.length ? t('incomplete') : t('No reading yet')
+    : parts.length ? t('incomplete')
+    : seats.length && !weekly.length ? t('no such limit') : t('No reading yet')
   const others = view ? otherAccounts(view, current).filter(c => !c.disabled && inUse(c)) : []
   const id = s?.switch_imminent ? s.next_auth_id : s?.takeover
   const next = view?.credentials.find(c => c.id === id)

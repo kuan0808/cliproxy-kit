@@ -694,6 +694,22 @@ describe('the choices of an account', () => {
     await until(() => layout() === 'bca|');
   });
 
+  test('use this one first keeps the displayed order of blocked accounts', async () => {
+    proxy.claude = ['a', 'b', 'c', 'd'];
+    await setup(without('d', 'stop', 'abcd'), {
+      b: { windows: [windowOf('7d', 0, '25T16:00')] },
+      c: { windows: [windowOf('7d', 0, '23T22:30')] },
+    });
+    expect(layout()).toBe('acb|d');
+    await menuOf('d');
+    await press(button('Use this one first'));
+    await until(() => proxy.writes.length);
+    expect(proxy.writes[0].account_order.claude).toEqual({
+      by: 'listed',
+      accounts: ['acc_d', 'acc_a', 'acc_c', 'acc_b'],
+    });
+  });
+
   test('its plan stands beside the name, and the focus goes back to the row', async () => {
     await setup(PLAIN, { a: { plan: 'Max 20x' } });
     const menu = await menuOf('a');

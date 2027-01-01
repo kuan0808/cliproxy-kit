@@ -445,6 +445,9 @@ test('leaving a drill-down through a view or provider tab drops its Back link, n
     expect(back()).toEqual([]);
     await page.run(() => history.back());
     expect(pressed()).toBe('view-ledger');
+    expect(
+      page.host.querySelector('[aria-label="Provider"] button[aria-pressed=true]')?.textContent
+    ).toStartWith('All');
     expect(back()).toEqual([]);
   } finally {
     page.unmount();
@@ -730,7 +733,8 @@ test('a transfer opens the matching session past the preview, retaining its rang
       id, title, first: NOW_MS - 720000, last: NOW_MS, attempts: { total: 4, failed: 1 },
     });
     return Response.json({
-      mode: 'all', scope: 'all', range: '30d', from: NOW_MS - 30 * 86400000, to: NOW_MS,
+      mode: 'all', scope: 'all', range: url.searchParams.get('range'),
+      from: NOW_MS - 30 * 86400000, to: NOW_MS,
       providers: ['claude', 'codex'].map((provider) => ({
         provider, accounts: [{ id: provider, label: 'a•••', provider }],
       })),
@@ -745,6 +749,8 @@ test('a transfer opens the matching session past the preview, retaining its rang
     expect(page.host.textContent?.match(/Requested original/g)).toHaveLength(1);
     expect(page.host.textContent).not.toContain('mean used');
     await page.run(() => transfer.click());
+    const reports = calls.filter((url) => url.pathname.endsWith('/usage'));
+    expect(reports[reports.length - 1].searchParams.get('range')).toBe('30d');
     const params = calls.find((url) => url.pathname.endsWith('/session'))?.searchParams;
     expect(params?.get('id')).toBe(id);
     expect(params?.get('account')).toBe('all');

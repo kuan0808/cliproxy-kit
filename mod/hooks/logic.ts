@@ -4,7 +4,7 @@ import { modelTitle, resetTime } from './phrases'
 import { offerFailure } from './offer'
 import type { BandError, CacheInfo, Live, ModelInfo, Pending, RateLimit, Snap, SnapCred, SnapProvider, SnapSession, SnapWindow, StepInfo } from '../types'
 import { extraNotices } from './extra'
-import { localizedCause, fmtDuration, moveWhy, stopWords, W } from './wording'
+import { localizedCause, moveWhy, stopWords, W } from './wording'
 
 export { bandErrorText, fmtDuration, fmtWait, moveWhy } from './wording'
 
@@ -584,7 +584,7 @@ export function sameModel(a: string, b: string): boolean {
  * cache's time ran out. `key` names this cold spell, so a dismissal or a confirmation holds
  * until the next one; `tokens` is what the next turn resends.
  */
-export type ColdTurn = { reason: 'moved' | 'model' | 'expired'; why: string; key: string; tokens: number }
+export type ColdTurn = { reason: 'moved' | 'model' | 'expired'; key: string; tokens: number }
 
 /**
  * The key of the cold spell a move to account `to` makes, known before the move, so a move the
@@ -616,23 +616,17 @@ export function coldTurn(cache: CacheInfo, acct: SessionAccount | null, selectio
   // A move the plugin expects at the next turn (its account rests, or got no answer) is as cold as
   // one made.
   const next = movesNextTurn(s) ? acct?.view.credentials.find(c => c.id === s!.next_auth_id) : undefined
-  if (s && next && !nextTurnMoves(acct)) {
-    const label = acct?.cred?.label ?? 'its account'
-    const why = s.switch_reason!.startsWith('resting') ? 'resting' : 'got no answer'
-    return { reason: 'moved', why: `moves to ${next.label}, ${label} ${why}`, key: movedKey(cache, next.id), tokens }
+  if (next && !nextTurnMoves(acct)) {
+    return { reason: 'moved', key: movedKey(cache, next.id), tokens }
   }
   if (s && (nextTurnMoves(acct) || rerouted)) {
-    const label = acct?.view.credentials.find(c => c.id === s.auth_id)?.label ?? 'another account'
-    return { reason: 'moved', why: route ? `routed to ${route.model}` : `moved to ${label}`, key: movedKey(cache, s.auth_id), tokens }
+    return { reason: 'moved', key: movedKey(cache, s.auth_id), tokens }
   }
   if (!route && changed) {
-    const name = asked.replace(/^claude-/, '').replace(/\[[^\]]*\]$/, '')
-    return { reason: 'model', why: `model changed to ${name}`, key: `model:${asked}:${cache.lastAt}`, tokens }
+    return { reason: 'model', key: `model:${asked}:${cache.lastAt}`, tokens }
   }
-  const cs = cacheState(cache, now)
-  if (cs.state === 'cold') {
-    const ago = now - cache.lastAt - cache.ttlMs
-    return { reason: 'expired', why: `cache expired${ago > MIN ? ` ${fmtDuration(ago)} ago` : ''}`, key: `expired:${cache.lastAt}`, tokens }
+  if (cacheState(cache, now).state === 'cold') {
+    return { reason: 'expired', key: `expired:${cache.lastAt}`, tokens }
   }
   return null
 }

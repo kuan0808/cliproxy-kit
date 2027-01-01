@@ -238,10 +238,6 @@ function windowDuration(seconds: number, locale?: string) {
   );
 }
 
-/** "Resets in 8 minutes", "Resets Fri, 12/25, 02:27"; Chinese joins its own words: 「8 分鐘後重設」. */
-export const resetsText = (t: TFunction, when: string) =>
-  t('quota_usage.resets_at', { when }).replace(/(\p{Script=Han}) (?=\p{Script=Han})/u, '$1');
-
 /** Meter colour by how much is used. */
 export const usedLevel = (used: number) => (used >= 0.9 ? 'high' : used >= 0.7 ? 'mid' : undefined);
 

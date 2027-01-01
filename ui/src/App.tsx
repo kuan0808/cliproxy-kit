@@ -131,6 +131,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   // The panel owns the URL. History gets an opaque index only, never a session or account.
   type Origin = {
     view: QuotaView;
+    tab: string;
     search: string;
     kind: string;
     visit: Visit;
@@ -150,6 +151,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const open = (target: Destination) => {
     const origin = {
       view,
+      tab: pickedTab,
       search,
       kind,
       visit,
@@ -177,6 +179,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
       setTrail(trail.slice(0, index));
       setVisit(prev.visit);
       setView(prev.view);
+      setPickedTab(prev.tab);
       setSearch(prev.search);
       setKind(prev.kind);
     };

@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '@/i18n';
 import { QuotaForecastView } from '@/features/quota/components/QuotaForecast';
+import { QuotaLedgerView } from '@/features/quota/components/QuotaLedger';
 import { projectedTimeline } from '@/features/quota/pages/outlook';
 import { accountsAt, lastingOf, stopsOf } from '@/features/quota/timelineModel';
 import { formatQuotaDeadline, formatTime } from '@/features/quota/usageFormat';
@@ -110,10 +111,13 @@ describe('projecting measured demand across plans', () => {
     return { history, snapshot };
   };
 
-  const timeline = ({ history, snapshot }: ReturnType<typeof scenario>) => {
+  const timeline = (
+    { history, snapshot }: ReturnType<typeof scenario>,
+    pace: '1h' | '3h' | '6h' | '24h' = '24h'
+  ) => {
     setSystemTime(NOW_MS);
     try {
-      return projectedTimeline(snapshot, history, '24h')!;
+      return projectedTimeline(snapshot, history, pace)!;
     } finally {
       setSystemTime();
     }
@@ -121,6 +125,65 @@ describe('projecting measured demand across plans', () => {
 
   const project = (trial: ReturnType<typeof scenario>) =>
     timeline(trial).providers[0].views[0].paces[0];
+
+  test('Ledger withholds a partial Codex projection while the idle account counts', () => {
+    const trial = scenario();
+    const { snapshot, history } = trial;
+    snapshot.providers.codex = snapshot.providers.claude;
+    history.providers[0].provider = 'codex';
+    const idle = snapshot.providers.codex.credentials[1];
+    idle.windows[0].remaining = 1;
+    const week = history.providers[0].views[0];
+    week.accounts[1].left = 1;
+    week.accounts[1].points = [
+      [NOW_MS - DAY, 1],
+      [NOW_MS, 1],
+    ];
+    week.left = 1.48;
+    week.pooled = [[NOW_MS, 1.48, 2]];
+    const ledger = () => {
+      const result = timeline(trial);
+      expect(result.providers[0].views[0].paces[0].weekEmptyAtMs).toBeGreaterThan(NOW_MS);
+      return renderToStaticMarkup(
+        createElement(QuotaLedgerView, {
+          tab: 'codex',
+          search: '',
+          resolvedTheme: 'light',
+          snapshot: { status: 'live', snapshot, failure: null },
+          showEmails: false,
+          now: NOW_MS,
+          lasting: lastingOf(result),
+        })
+      );
+    };
+    const partial = ledger();
+    expect(partial).toContain('148%');
+    expect(partial).not.toMatch(/Runs out around|Lasts past/);
+    idle.use = 'off';
+    expect(ledger()).toContain('Runs out around');
+  });
+
+  for (const pace of ['1h', '3h', '6h', '24h'] as const) {
+    test(`an idle Claude week at ${pace} does not repeat an older burst`, () => {
+      const trial = scenario();
+      const view = trial.history.providers[0].views[0];
+      trial.snapshot.providers.claude.credentials.pop();
+      view.accounts.pop();
+      view.capacity = 1;
+      view.left = 0.48;
+      view.forecast = [view.accounts[0].id];
+      view.accounts[0].points = [
+        [NOW_MS - 32 * HOUR, 0.52],
+        [NOW_MS - 30 * HOUR, 0.48],
+        [NOW_MS, 0.48],
+      ];
+      view.pooled = [[NOW_MS, 0.48, 1]];
+      view.paces[0] = { ...view.paces[0], pace, burn: 0, unknown: null };
+      const run = timeline(trial, pace).providers[0].views[0].paces[0];
+      expect(run.weekEmptyAtMs).toBeNull();
+      expect(run.points.find(([at]) => at === NOW_MS + DAY)?.[1]).toBe(0.48);
+    });
+  }
 
   test('one measured total drives the plotted zero and its headline', () => {
     const run = project(scenario());

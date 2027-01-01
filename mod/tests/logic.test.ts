@@ -127,10 +127,12 @@ describe('cache', () => {
     // An alias is the model it names.
     expect(coldTurn(WARM, acct, 'opus', NOW)).toBeNull()
     const moved = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, auth_id: 'claude-k', served_auth_id: 'claude-d' } } }
-    expect(coldTurn(WARM, sessionAccount(moved, 's1'), 'claude-opus-5-5', NOW)).toMatchObject({ reason: 'moved', why: 'moved to k•••', tokens: 412_000 })
-    expect(coldTurn(WARM, acct, 'sonnet', NOW)).toMatchObject({ reason: 'model', why: 'model changed to sonnet' })
+    expect(coldTurn(WARM, sessionAccount(moved, 's1'), 'claude-opus-5-5', NOW)).toMatchObject({
+      reason: 'moved', tokens: 412_000,
+    })
+    expect(coldTurn(WARM, acct, 'sonnet', NOW)?.reason).toBe('model')
     const late = coldTurn({ ...WARM, lastAt: NOW - 2 * H }, acct, 'claude-opus-5-5', NOW)
-    expect(late).toMatchObject({ reason: 'expired', why: 'cache expired 1h ago' })
+    expect(late?.reason).toBe('expired')
     // One cold spell keeps its key until the next reply.
     expect(coldTurn({ ...WARM, lastAt: NOW - 2 * H }, acct, 'claude-opus-5-5', NOW + 60_000)?.key).toBe(late?.key)
     // A move off an account that rests or gave no answer is as cold; for any other reason the question before a move tells the cost.
@@ -138,8 +140,8 @@ describe('cache', () => {
       const snap = { ...SNAP, sessions: { s1: { ...SNAP.sessions.s1!, switch_imminent: true, switch_reason, next_auth_id } } }
       return coldTurn(WARM, sessionAccount(snap, 's1'), 'claude-opus-5-5', NOW)
     }
-    for (const [reason, why] of [['resting after 2 failures', 'resting'], ['got no answer', 'got no answer']] as const) {
-      expect(leaves(reason, 'claude-k'), reason).toMatchObject({ reason: 'moved', why: `moves to k•••, d••• ${why}`, tokens: 412_000 })
+    for (const reason of ['resting after 2 failures', 'got no answer']) {
+      expect(leaves(reason, 'claude-k'), reason).toMatchObject({ reason: 'moved', tokens: 412_000 })
       expect(leaves(reason), reason).toBeNull()
     }
     for (const reason of ['weekly quota used up', 'disabled', 'not in use']) expect(leaves(reason, 'claude-k'), reason).toBeNull()

@@ -111,6 +111,7 @@ export interface LedgerGroup {
 }
 
 export interface LedgerPool {
+  contributors: string[];
   /** Points left after removing balances that expire while their account is blocked. */
   left: number;
   /** An `off` segment preserves the account's place without contributing capacity. */
@@ -234,11 +235,11 @@ export const sameReset = (a: number | null, b: number | null) =>
 
 /** A family can have quota left while an account-wide limit prevents using it. */
 export function windowStop(windows: Reading[], kind: string, now: number): WindowStop | null {
-  const family = kind.startsWith('7d_') || kind.includes('@');
+  const family = (key: string) => key.startsWith('7d_') || key.includes('@');
   let stop: Reading | null = null;
   for (const w of windows) {
     if (w.remaining > 0 || w.stale || (w.resetAtMs !== null && w.resetAtMs <= now)) continue;
-    if (w.kind !== kind && !(family && (w.kind === '7d' || w.kind === '5h'))) continue;
+    if (w.kind !== kind && (!family(kind) || family(w.kind))) continue;
     if (!stop || (w.resetAtMs ?? Infinity) > (stop.resetAtMs ?? Infinity)) stop = w;
   }
   return stop && { kind: stop.kind, resetAtMs: stop.resetAtMs };
@@ -300,6 +301,7 @@ export const poolOf = (
     : null;
   return {
     ...(stop && { stop }),
+    contributors: [...readings.map(({ row }) => row.key), ...awaited.map((row) => row.key)],
     left: readings.reduce(
       (sum, { row, window }) =>
         sum + (expiresDuringBlock(window, stops.get(row)) ? 0 : window.remaining),

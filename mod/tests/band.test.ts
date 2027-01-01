@@ -2908,7 +2908,7 @@ describe('the live rows', () => {
       expect(bandFacts({ ...i, ui: { ...ui, confirm: 'switch' } }, act).top?.acts.some(a => a.key === 'unroute')).toBe(false)
       if (model === 'claude-sonnet-5-5') {
         expect(facts.cache.cost).toEqual({ cold: 0.64, warm: 0.016 })
-        expect(nextTurn(i).cold).toMatchObject({ reason: 'model', why: 'model changed to sonnet-5-5' })
+        expect(nextTurn(i).cold?.reason).toBe('model')
       }
       if (model === 'claude-opus-5-5' || model === 'opus') expect(nextTurn(i).cold).toBeNull()
     }
@@ -3475,7 +3475,7 @@ describe('a notice and the warnings', () => {
       const texts = { terminal: [] as string[], desktop: [] as string[] }
       const room = { terminal: 4 + 2 + 40 + 2, desktop: 6 + 40 + 2 }
       for (const spare of [-1, 0]) {
-        const site = { maxRows: 1, working: true, beneath: false }
+        const site = { maxRows: 1, beneath: false }
         const cols = (surface: 'terminal' | 'desktop') => room[surface] + columnsOf(working) + spare
         texts.terminal.push(JSON.stringify(terminalBand(els, i, facts, act, { ...site, bodyColumns: cols('terminal') }, null as never)))
         texts.desktop.push(JSON.stringify(desktopBand(els, i, facts, act, { ...site, bodyColumns: cols('desktop') }, null as never)))

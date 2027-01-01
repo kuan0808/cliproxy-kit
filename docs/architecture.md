@@ -742,11 +742,13 @@ reset time. An agreeing count without one leaves the decision pending or keeps a
 clear intact. Without early confirmation a qualifying fall settles after the five-minute
 wait, even between the default ten-minute polls.
 
-If the reset moves later, the new reset minus the window duration must fall between the
-high and the drop, allowing for `WindowJitter`. The Ledger takes the new window immediately.
-The same confirmation and wait apply to clearing the cooldown. At confirmation and again
-just before the clear, the new reset may stay fixed or advance by up to the time between
-the drop and the latest reading, allowing for `WindowJitter` in either direction.
+The drop and a later reset date can arrive in separate readings. The new reset minus the
+window duration must fall between the high and the first reading that names the later
+reset, allowing for `WindowJitter`. The Ledger takes the new window immediately.
+The one-minute confirmation and five-minute wait start at that first reading with the
+later reset. At confirmation and again just before the clear, the reset may stay fixed
+or advance by up to the time from that reading to the latest one, allowing for
+`WindowJitter` in either direction.
 An unused week, for example, can report a reset seven days from each reading.
 
 A restart keeps the comparison for a moved reset and the five-minute guard against late readings.
@@ -2227,7 +2229,8 @@ Settings menu. When there is no status, its name opens the menu. Back restores t
 scroll position and focus.
 
 Ledger uses seven days of history and the 24-hour pace. A search that hides accounts hides
-the provider's estimate. A dated estimate opens Forecast. An empty limit shows its next
+the provider's estimate. Ledger also omits the estimate if the projection skips any
+account counted in the total. A dated estimate opens Forecast. An empty limit shows its next
 known reset. Only future estimates appear. The account row shows each reset as a
 clock time, with a date when needed. A stale reading with no reset says the time is unknown.
 Wide cards share the visible set of window columns across providers. On a phone each applicable
@@ -2692,8 +2695,10 @@ In a terminal, account, quota, context, cache and weekly total wrap into rows of
 The desktop uses equal columns of cards and ring gauges. Each quota says how much is left,
 including a positive fraction below one percent. Only context occupancy says how much was used.
 A weekly total adds percentage points over independent seats and labels the denominator.
-A missing or pending reading withholds the total. A family allowance blocked by an exhausted
-shared five-hour or weekly window keeps its own number in grey. It names the blocking window
+A missing or pending reading withholds the total. If every account in use lacks a weekly
+limit, the total says so. With no weekly parts the desktop ring shows an empty track.
+A family allowance blocked by an exhausted shared five-hour or weekly window keeps its
+own number in grey. It names the blocking window
 and its known reset. If both block it, the later reset controls. A missing deadline stays unknown.
 Figures round to the nearest whole percent, with positive amounts below 1% shown as `<1%`.
 The gauge uses the unrounded balance. Below 30% it is red, from 30% to under 70% amber,

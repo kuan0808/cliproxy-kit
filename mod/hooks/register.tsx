@@ -1069,7 +1069,7 @@ export const register: Register = (on, options) => {
     const input = await bandInput($, working)
     const f = bandFacts(input, act)
     const els = $.ui.resolve(e)
-    const site = { bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows, working, beneath }
+    const site = { bodyColumns: e.props.bodyColumns, maxRows: e.props.maxRows, beneath }
     if (e.surface === 'desktop' && 'Svg' in els) return desktopBand(els, input, f, act, site, below)
     return terminalBand(els, input, f, act, site, below)
   })

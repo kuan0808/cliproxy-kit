@@ -46,6 +46,7 @@ export const startsLater = (run: QuotaPilotTimelinePace | null, now: number) =>
  * the readings cannot carry that pace on: then neither is claimed.
  */
 export type Lasting = {
+  forecast?: Set<string>;
   weekEmptyAtMs: number | null;
   untilMs: number;
   temporary?: true;
@@ -65,6 +66,7 @@ export function lastingOf(
       const run = paceOf(view, DEFAULT_PACE);
       if (run && (view.forecast.length > 0 || (run.unknown && run.unknown !== 'no_reading')))
         (out[p.provider] ??= {})[view.kind] = {
+          ...(run.projection && { forecast: new Set(view.forecast) }),
           weekEmptyAtMs: run.weekEmptyAtMs,
           untilMs: run.projection?.untilMs ?? timeline.untilMs,
           ...(run.projection?.untilMs && { temporary: true as const }),

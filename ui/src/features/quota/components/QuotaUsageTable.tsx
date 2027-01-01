@@ -163,7 +163,7 @@ export function UsageTable({
 
   const folders = projects.filter(temporary);
   const regular = projects.filter((project) => !temporary(project));
-  const folderKey = '\u0000folders';
+  const folderKey = '\u0000\u0000folders';
   const expanded = open[folderKey] ?? Boolean(query);
   const visible = [...regular, ...(expanded ? folders : [])];
   const all = usage.mode === 'all';

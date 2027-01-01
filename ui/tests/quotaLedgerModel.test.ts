@@ -497,6 +497,15 @@ test('a positive family balance waits for the last empty account limit', () => {
   const week = { ...five, kind: '7d', resetAtMs: NOW_MS + 7200000 };
   const fable = { ...week, kind: '7d_fable', remaining: 79 };
   expect(windowStop([five, week, fable], fable.kind, NOW_MS)?.kind).toBe('7d');
+  const astra = { ...week, kind: '30d@astra', remaining: 60 };
+  for (const kind of ['30d', '7d#secondary']) {
+    const shared = { ...week, kind };
+    expect(windowStop([shared, astra], astra.kind, NOW_MS)).toEqual({
+      kind,
+      resetAtMs: shared.resetAtMs,
+    });
+  }
+  expect(windowStop([{ ...week, kind: '30d@other' }, astra], astra.kind, NOW_MS)).toBeNull();
   expect(windowStop([week, fable], week.kind, NOW_MS)?.resetAtMs).toBe(NOW_MS + 7200000);
   expect(windowStop([{ ...week, stale: true }, fable], fable.kind, NOW_MS)).toBeNull();
   expect(windowStop([week, fable], fable.kind, NOW_MS + 7200000)).toBeNull();

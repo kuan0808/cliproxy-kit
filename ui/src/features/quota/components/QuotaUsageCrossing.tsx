@@ -6,6 +6,8 @@
 
 import { useContext, type ReactNode } from 'react';
 import { Navigation } from '../visit';
+import type { UsagePeriod } from '../uiState';
+import { Skeleton } from '@/components/ui/Skeleton';
 import { useTranslation } from 'react-i18next';
 import type { QuotaPilotUsage, QuotaPilotUsageLeg, ResolvedTheme } from '@/types';
 import { allTokens, crossings, type CrossingProvider } from '../usageCrossing';
@@ -24,6 +26,8 @@ import styles from './QuotaUsage.module.scss';
 
 export function UsageCrossing({
   usage,
+  loading,
+  period,
   tab,
   search,
   controls,
@@ -32,6 +36,8 @@ export function UsageCrossing({
 }: {
   /** The report of every provider. */
   usage: QuotaPilotUsage;
+  loading: boolean;
+  period: UsagePeriod;
   /** `all` or the provider picked: its sessions show with every leg. */
   tab: string;
   search: string;
@@ -43,7 +49,7 @@ export function UsageCrossing({
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage;
   const nav = useContext(Navigation);
-  const list = crossings(usage, tab, search);
+  const list = loading ? [] : crossings(usage, tab, search);
   const today = new Date(now).toDateString();
   const when = (ms: number | null) =>
     ms === null
@@ -77,7 +83,9 @@ export function UsageCrossing({
         </h3>
         {controls && <div className={styles.tableControls}>{controls}</div>}
       </div>
-      {list.length === 0 ? (
+      {loading ? (
+        <Skeleton height={220} rounded={12} />
+      ) : list.length === 0 ? (
         <p className={styles.crossingEmpty}>
           {tab === 'all'
             ? t('quota_usage.crossing_empty')
@@ -94,6 +102,7 @@ export function UsageCrossing({
                   aria-label={[sessionLabel(t, session.id, session.title), when(session.lastMs)].join(' · ')}
                   onClick={() => nav.open({
                     view: 'usage', kind: '7d', provider: 'all', session: session.id,
+                    usagePeriod: period,
                   })}
                 >
                   {sessionLabel(t, session.id, session.title)}

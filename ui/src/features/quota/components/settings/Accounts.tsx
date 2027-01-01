@@ -32,7 +32,6 @@ import {
   onlyThis,
   orderBy,
   PROVIDERS,
-  queueOf,
   ranked,
   serving,
   setWhenUsedUp,
@@ -754,7 +753,7 @@ function AccountMenu({ account, world, policy, anchor, x, nudge, onClose, creden
       const is = serving(w, p, provider, now);
       const others = (accounts: AccountFacts[]) =>
         refsOf(accounts).filter((ref) => ref !== reference);
-      const lined = others(queueOf(is, orderOf(p, provider).by));
+      const lined = others(displayQueue(is, orderOf(p, provider).by));
       return laidOut(w, p, provider, [reference, ...lined], others(is.rest), now);
     };
     const outUntil = (time: number | null) => (w: World, p: Policy) =>

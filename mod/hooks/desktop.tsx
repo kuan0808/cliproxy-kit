@@ -67,7 +67,7 @@ function sign(tone: Row['tone']): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">${body}</svg>`
 }
 
-export type DeskSite = { bodyColumns: number; working: boolean; beneath: boolean }
+export type DeskSite = { bodyColumns: number; beneath: boolean }
 
 export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: DeskSite, below: RenderElement): RenderElement {
   const { Box, Text, Button, Svg } = els
@@ -89,6 +89,7 @@ export function desktopBand(els: Els, i: BandInput, f: Facts, act: Do, site: Des
   const detail = (s: string) => <Text size="footnote" color={MUTED}>{s}</Text>
   const gauge = (x: Tile, size: number) => {
     const parts = x.parts.map(p => ({ fill: p.fill ?? 0, color: RING[p.tone] }))
+    if (!parts.length) parts.push({ fill: 0, color: RING.dim })
     return <Svg key="ring" source={ring(size, parts)} alt="" width={size} height={size} />
   }
   const value = (x: Tile) => <Text weight="semibold" tabular color={x.tone === 'dim' ? DESK.dim : DESK.fg}>{x.value}</Text>

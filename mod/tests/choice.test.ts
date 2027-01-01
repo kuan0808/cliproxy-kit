@@ -157,6 +157,31 @@ describe('each state, on both surfaces', () => {
       expect(await card()).toMatch(/^Weekly total \| incomplete.*2 of 3 accounts in use$/)
     })
 
+    test(`${surface}: an empty weekly total distinguishes no limit from no seats`, async ($, on) => {
+      const fiveOnly = { use: 'on', absent: ['7d'], windows: account('a', 1, 1).windows.slice(0, 1) }
+      const snap = snapOf({ ...only, creds: { ...only.creds, a: fiveOnly } })
+      const { mount, live, clock } = await start($, on, snap, surface)
+      const check = async (value: string) => {
+        const ui = await mount(220)
+        const total = await ui.find({ key: 'all' })
+        expect(lines(total)).toContain(value)
+        if (surface === 'desktop') {
+          const gauges = (node: Drawn): string[] =>
+            !node || typeof node === 'string' ? []
+              : node.type === 'Svg' ? [String(node.props?.source)]
+              : (node.children ?? []).flatMap(gauges)
+          const [ring] = gauges(total as never)
+          expect(ring).toContain('<circle ')
+          expect(ring!.match(/<circle /g)).toHaveLength(1)
+        }
+        await ui.unmount()
+      }
+      await check('no such limit')
+      live.snap = snapOf(allOff)
+      await clock.advance(10_000)
+      await check('No reading yet')
+    })
+
     test(`${surface}: a conversation on an account that is left out says so, above and in the card`, async ($, on) => {
       const { mount, live, clock } = await start($, on, snapOf(leaving), surface)
       const ui = await mount(200)

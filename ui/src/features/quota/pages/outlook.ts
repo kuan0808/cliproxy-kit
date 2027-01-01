@@ -272,8 +272,11 @@ export function projectedTimeline(
           i > 0 && at > since && at <= now
             ? sum + Math.max(0, all[i - 1][1] - value)
             : sum, 0) / hours;
-      let combined = provider === 'claude' && (samePool || model) && measured && measured.burn > 0
-        ? measured.burn : null;
+      const idle = !model && samePool && measured?.burn === 0 && measured.unknown === null;
+      let combined =
+        provider === 'claude' && (samePool || model) && measured && (measured.burn > 0 || idle)
+          ? measured.burn
+          : null;
       if (combined && !samePool) {
         combined = included.reduce((sum, { id }) => {
           const limit = lastChange(id);
@@ -353,7 +356,7 @@ export function projectedTimeline(
         if (model && provider === 'claude' && combined === null) return 'no_reading';
         const readings = (account?.points ?? []).filter(([at]) => at >= lastLimit);
         const rate = combined ?? paceOf(readings, now, hours);
-        if (!rate) return 'no_pace';
+        if (rate === null || (model && rate === 0)) return 'no_pace';
         let points = account?.points ?? [];
         if (account && !scheduled && (observedAtMs > recorded || rolled)) {
           points = [...points.filter(([t]) => t < now), [now, left]];
@@ -419,7 +422,7 @@ export function projectedTimeline(
         pace,
         points: deferred ? points.filter(([at]) => at >= first) : points,
         projection: {
-          basis: combined ? 'combined' : 'active',
+          basis: combined !== null ? 'combined' : 'active',
           rates,
           ...(returns.size && { returns }),
           ...(expires.size && { expires }),

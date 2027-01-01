@@ -2046,6 +2046,37 @@ describe("a bar's card and the view's controls", () => {
     }
   });
 
+  test('the automated group in folders opens independently of Temporary folders', async () => {
+    const usage = report({
+      projects: [
+        {
+          ...projects[0],
+          name: 'folders',
+          path: '/home/me/folders',
+          sessions: [
+            projects[0].sessions[0],
+            { id: 'run1', origin: 'sdk-py', title: 'First run' },
+            { id: 'run2', origin: 'sdk-py', title: 'Second run' },
+          ],
+        },
+        { ...projects[1], name: 'scratch', path: '/tmp/scratch' },
+      ],
+    });
+    const view = await mount(
+      createElement(UsageTable, { usage, windowLabel: 'Week', search: '', now: NOW_MS })
+    );
+    try {
+      const group = view.host.querySelector<HTMLButtonElement>(
+        '.sessionRow:not([data-session]) button[aria-expanded]'
+      )!;
+      await view.run(() => group.click());
+      expect(view.host.textContent).toContain('First run');
+      expect(view.host.textContent).not.toContain('scratch');
+    } finally {
+      view.unmount();
+    }
+  });
+
   test('without projects only reported quota appears, even after a Tokens selection', () => {
     const visit = { choices: new Map([['columns', 'tokens']]) };
     const table = (outside: number, tokensOnly = false) => {
@@ -2258,14 +2289,54 @@ describe("a bar's card and the view's controls", () => {
     view.unmount();
   });
 
-  test('the period pressed keeps its place and focus while its report loads', async () => {
+  test('periods remain selectable after a failure or while waiting for a first reading', async () => {
+    const snapshot = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    for (const account of snapshot.providers.claude.credentials) account.windows = [];
+    const empty = report({ projects: [], known: false, attempts: { total: 0 } });
+    for (const state of [
+      { status: 'unavailable', failure: { kind: 'timeout' }, latest: usage },
+      { status: 'ready', usage: empty, failure: null, latest: empty },
+    ] as const) {
+      const onPeriod = mock();
+      const view = await mount(
+        createElement(QuotaUsageView, {
+          ...baseProps,
+          snapshot,
+          tab: 'claude',
+          period: '30d',
+          onPeriod,
+          state,
+        })
+      );
+      try {
+        expect(view.host.textContent).toMatch(/Retry|Waiting for the first quota reading/);
+        const buttons = view.host.querySelectorAll<HTMLButtonElement>(
+          '[aria-label="Time range"] button'
+        );
+        expect(buttons[0]?.textContent).toBe('Current window');
+        await view.run(() => buttons[0].click());
+        expect(onPeriod).toHaveBeenCalledWith('now');
+      } finally {
+        view.unmount();
+      }
+    }
+  });
+
+  test.each([false, true])('the period keeps focus while loading, crossing=%s', async (crossing) => {
+    const usage = crossing ? report({ mode: 'all', scope: 'all' }) : report({});
     function Page() {
       const [period, setPeriod] = useState<QuotaUsageViewProps['period']>('now');
       const state: QuotaUsageViewProps['state'] =
         period === 'now'
           ? { status: 'ready', usage, failure: null, latest: usage }
           : { status: 'loading', latest: usage };
-      return createElement(QuotaUsageView, { ...baseProps, period, onPeriod: setPeriod, state });
+      return createElement(QuotaUsageView, {
+        ...baseProps,
+        view: crossing ? 'crossing' : 'providers',
+        period,
+        onPeriod: setPeriod,
+        state,
+      });
     }
     const view = await mount(createElement(Page));
     const seven = () =>

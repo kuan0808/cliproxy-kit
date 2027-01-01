@@ -956,12 +956,6 @@ describe('the account order in words', () => {
   });
 });
 
-test('a model ranking has no second settings link or copy of the replacement order', () => {
-  const html = ledger(buildLedgerPick(view));
-  expect(text(html)).not.toContain('Plugin settings');
-  expect(html).not.toContain('When any Claude model is used up');
-});
-
 describe('reading the pick changes nothing', () => {
   const realFetch = globalThis.fetch;
   const calls: { url: string; method: string }[] = [];
