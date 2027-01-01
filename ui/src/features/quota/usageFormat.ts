@@ -128,17 +128,22 @@ export function windowStopText(
   return when ? `${why} · ${t('quota_usage.resets_at', { when })}` : why;
 }
 
-export const poolStopText = (
+/**
+ * What a total says while every account is blocked. With quota left and no block that all share, the
+ * first account back may return by another limit's reset, so it says when quota can be used again.
+ */
+export function poolStopText(
   t: TFunction,
   stop: WindowStop,
   left: number,
   kind: string,
   now: number,
   locale?: string
-) =>
-  left > 0 && stop.kind === kind
-    ? resetText(t, stop.resetAtMs, now, locale)
-    : windowStopText(t, stop, kind, now, locale);
+) {
+  if (left <= 0 || stop.kind !== kind) return windowStopText(t, stop, kind, now, locale);
+  const when = ledgerReset(t, stop.resetAtMs, now, locale)?.inline;
+  return when ? t('quota_forecast.return_at', { when }) : t('quota_ledger.reset_unknown');
+}
 
 /** "08:40". */
 export function formatTime(ms: number, locale?: string): string {

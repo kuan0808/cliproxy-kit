@@ -2211,7 +2211,8 @@ how many requests a plan can serve. Selecting **Total left** explains this unit.
 Usage at that account or provider. Ledger and Settings share the same colour thresholds for remaining
 quota. A model balance blocked by an empty account limit stays visible in grey. The last blocking
 reset governs one account, and the first account that can return governs an exhausted pool.
-A total names another limit only when that limit blocks every account it counts.
+A total names another limit only when that limit blocks every account it counts. A stopped total with
+quota left and no such limit says when quota can be used again.
 
 When the report identifies a policy, the Ledger reads the Settings store for the effective order.
 Both views use `displayQueue` for active accounts, followed by the same resting accounts. While

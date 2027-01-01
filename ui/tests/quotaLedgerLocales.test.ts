@@ -68,6 +68,13 @@ describe('zh-TW words', () => {
   });
 });
 
+describe('zh-CN words', () => {
+  test('Forecast counts an account regardless of its 套餐, as Ledger does', () => {
+    expect(zhCN.quota_ledger.method_note).toContain('不分套餐');
+    expect(zhCN.quota_forecast.method_size).toContain('不分套餐');
+  });
+});
+
 describe('the Ledger names the band control that ends a route', () => {
   for (const [locale, document] of [
     ['en', en],

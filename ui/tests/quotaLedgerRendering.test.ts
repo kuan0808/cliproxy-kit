@@ -859,14 +859,14 @@ describe('the choice of accounts', () => {
       })!;
       return poolRow(page(snapshot)).split('/ 200%')[2];
     };
-    expect(total(0.5)).toContain('Resets today 02:00');
+    expect(total(0.5)).toContain('Available again today 02:00');
     expect(total(0.5)).not.toContain('sed up');
     expect(total(0)).toContain('Used up · Resets today 02:00');
   });
 
   test.each([
     // [what is left, hours to its reset] of the week and of Fable, for a and then for b.
-    ["one account's week", [0.4, 96], [0, 96], [0, 2], [0.5, 120], 'Resets today 02:00'],
+    ["one account's week", [0.4, 96], [0, 96], [0, 2], [0.5, 120], 'Available again today 02:00'],
     ["one account's week, at zero", [0.4, 96], [0, 96], [0, 2], [0, 1], 'Used up · Resets today 02:00'],
     ["every account's week", [0, 5], [0, 1], [0, 2], [0.5, 120], 'Weekly quota used up · Resets today 02:00'],
     ["every account's week, and a's Fable longer", [0, 5], [0, 96], [0, 2], [0.5, 120], 'Weekly quota used up · Resets today 02:00'],
@@ -889,13 +889,14 @@ describe('the choice of accounts', () => {
     expect(poolRow(page(snapshot)).split('/ 200%')[2].trim()).toBe(says);
   });
 
-  test('a search that shows only an unused account does not call the provider unused', () => {
+  test('a search that shows only an unused account puts no state beside the provider', () => {
     const some = chosen(on, { use: 'off' }, [1, 2]);
     some.providers.claude.health = 'exhausted';
     const searched = page(some, { search: 'bob@' });
     expect(searched).toContain('b•••');
     expect(searched).not.toContain('No accounts in use');
-    expect(searched).toContain('data-tone="exhausted">Used up<');
+    expect(searched).not.toContain('Used up');
+    expect(page(some)).toContain('data-tone="exhausted">Used up<');
     const unused = chosen({ use: 'off' }, { use: 'off' }, [0, 2]);
     expect(page(unused)).toContain('No accounts in use');
   });

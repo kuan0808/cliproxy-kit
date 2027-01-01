@@ -501,7 +501,7 @@ function ProviderForecast({
                 ? t(raw ? 'quota_forecast.family_left' : 'quota_forecast.left_title_model', { model })
                 : t('quota_forecast.left_title')}
             </span>
-            <span className={styles.big} data-blocked={blocked || undefined}>
+            <span className={styles.big} data-blocked={!!stopped || undefined}>
               <span className={styles.bigValue}>
                 {(raw ? pool.known : held) ? formatShare(balance, locale) : '—'}
               </span>

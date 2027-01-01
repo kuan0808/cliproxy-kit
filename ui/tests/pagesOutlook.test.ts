@@ -365,7 +365,7 @@ describe('projecting measured demand across plans', () => {
     const mixed = render(trial, '7d_fable');
     expect(mixed).toContain('class="bigValue">24%');
     expect(mixed.split('class="headline"')[1].split('</div>')[0])
-      .toContain(`>Resets today ${formatTime(NOW_MS + 5 * HOUR, 'en')}<`);
+      .toContain(`>Available again today ${formatTime(NOW_MS + 5 * HOUR, 'en')}<`);
     expect(mixed).not.toContain('until the blocking limit resets');
 
     a.windows[1].remaining = 0;
@@ -431,10 +431,12 @@ describe('projecting measured demand across plans', () => {
     model.paces[0].unknown = 'flat';
     const above = headline();
     expect(above).toContain('class="bigValue">50%');
-    expect(above).toContain(`Resets today ${formatTime(NOW_MS + 2 * HOUR, 'en')}`);
+    expect(above).toContain(`>Available again today ${formatTime(NOW_MS + 2 * HOUR, 'en')}<`);
     expect(above).not.toContain('sed up');
+    expect(above).toContain('data-blocked="true"');
     b.windows[2].remaining = 0;
     expect(headline()).toContain('Used up · Resets');
+    expect(headline()).toContain('data-blocked="true"');
   });
 
   test("a Fable total names the week only when every account's week is used up", () => {
@@ -443,14 +445,15 @@ describe('projecting measured demand across plans', () => {
     a.windows[2].resetAtMs = NOW_MS + 96 * HOUR;
     Object.assign(b.windows[0], { remaining: 0, resetAtMs: NOW_MS + 2 * HOUR });
     Object.assign(b.windows[2], { remaining: 0.5, resetAtMs: NOW_MS + 120 * HOUR });
-    const resets = `Resets today ${formatTime(NOW_MS + 2 * HOUR, 'en')}`;
+    // Fable resets in 96 hours at the earliest; the week of b makes its 50% usable in two.
+    const back = `today ${formatTime(NOW_MS + 2 * HOUR, 'en')}`;
     expect(headline()).toContain('class="bigValue">50%');
-    expect(headline()).toContain(`>${resets}<`);
-    expect(headline()).not.toContain('data-blocked');
+    expect(headline()).toContain(`>Available again ${back}<`);
+    expect(headline()).toContain('data-blocked="true"');
     expect(card()).not.toContain('until the blocking limit resets');
 
     a.windows[0].remaining = 0;
-    expect(headline()).toContain(`>Weekly quota used up · ${resets}<`);
+    expect(headline()).toContain(`>Weekly quota used up · Resets ${back}<`);
     expect(headline()).toContain('data-blocked="true"');
     expect(card()).toContain('until the blocking limit resets');
   });

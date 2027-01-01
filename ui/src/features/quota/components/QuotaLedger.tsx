@@ -480,7 +480,7 @@ function ProviderCard({
       <header className={styles.cardHead}>
         <ProviderName provider={group.provider} resolvedTheme={resolvedTheme} />
         {unused && <span className={styles.plan}>{t('quota_ledger.none_on')}</span>}
-        {!unused && group.health === 'exhausted' && (
+        {!none && group.health === 'exhausted' && (
           <span className={styles.pill} data-tone="exhausted">
             {t('quota_ledger.health_exhausted')}
           </span>
