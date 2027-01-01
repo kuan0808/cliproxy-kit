@@ -159,12 +159,16 @@ export function tiles(i: BandInput, f: Facts): Tile[] {
   const tone: Tone = hit ? c.rate == null ? 'dim' : 'fg'
     : cold ? 'red' : c.state === 'expiring' ? 'yellow' : c.state === 'warm' ? 'green' : 'dim'
   const ttl = duration(fmtDuration(cacheMinutes(c.leftMs) * 60_000), locale)
+  const zh = locale?.startsWith('zh')
+  const rewrites = cold && c.cost ? t('rewrites {0}', fmtTokens(c.tokens, locale)) : ''
   result.push({
     key: 'cache', label: t(hit ? 'Cache hit' : 'Cache'),
     value: hit ? c.rate == null ? t('waiting') : Math.round(c.rate * 100) + '%'
-      : cold ? c.cost ? t('rewrites {0}', fmtTokens(c.tokens, locale)) : t('cold') : t(c.state === 'unknown' ? 'waiting' : c.state),
+      : cold ? rewrites || t('cold') : t(c.state === 'unknown' ? 'waiting' : c.state),
     tone, parts: [{ fill: hit ? c.rate : c.state === 'unknown' ? null : c.frac, tone }],
-    compact: !hit && cold && c.cost ? t('API estimate {0}', fmtUsd(c.cost.cold, locale)).replace(' $', '$') : undefined,
+    shortValue: rewrites ? zh ? rewrites.replace(/ (?=\d)/, '') : t('cold') : undefined,
+    compact: !hit && cold && c.cost ? zh ? t('API estimate {0}', fmtUsd(c.cost.cold, locale)).replace(' $', '$')
+      : `API ≈${fmtUsd(c.cost.cold, locale)}` : undefined,
     caption: hit ? t('last request') : cold
       ? c.cost ? t('API estimate {0}', fmtUsd(c.cost.cold, locale)) : t('{0} tokens', fmtTokens(c.tokens, locale))
       : c.state === 'unknown' ? t('after the first reply') : t('expires in {0}', ttl),

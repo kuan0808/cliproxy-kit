@@ -39,7 +39,7 @@ export function quotaPane(els: Els, P: Palette, i: BandInput, f: Facts, bodyColu
       add('direct', t('direct login'))
       if (!f.quota.some(q => q.key === 'five')) add('absent', t('No 5-hour limit'))
       for (const q of f.quota) if (q.meter) {
-        add(q.key, [q.label, t('{0} left', leftFigure(q.meter.remaining)), resetCaption(q.meter, now, f)].join(' · '))
+        add(q.key, [q.label, t('{0} left', leftFigure(q.meter.remaining)), resetCaption(q.meter, now, f)].filter(Boolean).join(' · '))
       }
     }
     return pane(els, P, rows, settings, bodyColumns, meter)

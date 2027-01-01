@@ -2854,6 +2854,26 @@ describe('the live rows', () => {
     }
   })
 
+  test('a limit of a direct login without a reset ends without a separator', () => {
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
+    const i = inputOf(SNAP, { snap: null, sess: { ...SESSION, proxied: false, rateLimits: [{ kind: 'seven_day', percentUsed: 40 }] } })
+    const pane = JSON.stringify(quotaPane(els, C, i as never, bandFacts(i as never, act), 80, cellBar(els)))
+    expect(pane).toContain('60% left')
+    expect(pane).not.toMatch(/· *"/)
+  })
+
+  test('a cold cache keeps words and figures apart on a narrow terminal', () => {
+    const els = { Box: 'Box', Text: 'Text', Button: 'Button' } as never
+    for (const clientLocale of ['en', 'ru'] as const) {
+      const i = inputOf(SNAP, { sess: { ...SESSION, clientLocale }, cache: { ...cache, prompt: 412_000, lastAt: NOW - 2 * H } })
+      const facts = bandFacts(i as never, act)
+      const drawn = JSON.stringify(terminalBand(els, i as never, facts, act, { bodyColumns: 60, maxRows: 30, beneath: false }, null as never))
+      expect(drawn).not.toMatch(/[a-zа-я](412k|\$3)/)
+      expect(drawn).toContain(clientLocale === 'en' ? 'cold' : 'холодный')
+      expect(drawn).toContain('API ≈$')
+    }
+  })
+
   test('the band uses the serialized core offer despite quota windows with no reset', () => {
     const offered: Snap = {
       ...SNAP,

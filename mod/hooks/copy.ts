@@ -220,7 +220,7 @@ export const cells = (text: string) => text.replace(/[　-鿿！-｠]/g, '  ').l
 export function linesOf(parts: string[], room: number): string[] {
   const lines: string[] = []
   for (const part of parts) {
-    const last = lines.at(-1)
+    const last = lines[lines.length - 1]
     if (last !== undefined && cells(`${last} · ${part}`) <= room) lines[lines.length - 1] = `${last} · ${part}`
     else lines.push(part)
   }
