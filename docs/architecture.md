@@ -684,7 +684,7 @@ slot and any named family in a usage answer or forwarded headers. Each reading h
 scope, a share of the limit left, its source and observation time, and a reset when known.
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
 A missing window is unknown unless `absent` names it. The plugin checks freshness when it
-builds the snapshot, using the [pool's age limit](#the-pool). While a drop awaits confirmation,
+builds the snapshot, using the [pool's age limit](#the-pool). While a drop within a window awaits confirmation,
 `coverage` is `confirming` and `stale` still describes the figure in force. When the effective
 reset differs from the reported reset, `rolled` marks the refill. Codex credits have a separate state,
 balance left when known, read time and freshness.
@@ -1013,8 +1013,8 @@ history and burn rates to project Claude and Codex locally, including across pla
   every pace of the view. The weekly view reports `other_window` when an account the proxy holds
   has no week but is measured on another window, such as Codex's 30 days. Next comes `unread` when
   a counted account has no reading of the window, or `no_reading` when no account held has one.
-  For each remaining pace, `limit_changed` takes priority when a plan changed or a reset in place
-  left more than 5 points used (`limit`) within the pace on an account forecast. Next comes `flat`
+  For each remaining pace, `limit_changed` takes priority when a plan changed or a fall within
+  the same window left a `limit` mark within the pace on an account forecast. Next comes `flat`
   when an account served a request against the window and a later reading was taken within the
   pace, yet no reading rose. A request Claude bills to extra usage (fast mode) draws on none, and the
   forecast never reads extra usage. Only a pace with no other reason reports `plans_differ`

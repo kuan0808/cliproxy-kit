@@ -224,7 +224,9 @@ the same account across sign-ins.
   before stays in the 7- and 30-day views.
 - **A reset in place** can clear the proxy's cooldown once if quota remains before the scheduled
   reset. Usage polls or response headers must show both the high and a drop of more than
-  five percentage points for the same account, limit and plan. The Ledger shows the wait.
+  five percentage points for the same account, limit and plan. For a drop within the same
+  window the Ledger shows the wait. When the reset moves later and a new window begins,
+  the Ledger shows the new quota immediately while the cooldown may still be in effect.
   A matching reading by that method after a minute can confirm the drop early. Otherwise
   a qualifying drop settles after five minutes.
   [Cooldown rules](architecture.md#the-proxys-cooldown-after-a-reset-in-place)
