@@ -715,6 +715,55 @@ func TestAnAccountWithoutTheModelsLimitCarriesItsSharedUse(t *testing.T) {
 	}
 }
 
+// Fable's view is flat by the use of Fable's own limit. In the last hour a's Fable fell 2 points through
+// its requests and b's week 1 point through Opus, while each account's lesser figure, a's week and b's
+// Fable, stayed: the burn is 0 and the pace still has a forecast.
+func TestAModelsPaceIsNotFlatWhileItsOwnLimitFell(t *testing.T) {
+	now := time.Now()
+	const a, b = "claude-pim@example.com.json", "claude-rue@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"},
+		core.CredInfo{ID: b, Index: "2", Provider: "claude", Email: "rue@example.com"})
+	read := func(id string, h, week, fable float64) core.LogEntry {
+		e := weekRead(id, "claude", now, h, week)
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: fable, Reset: e.Reset7}}
+		return e
+	}
+	request := func(id, model string) core.LogEntry {
+		return core.LogEntry{T: now.Add(-30 * time.Minute).UnixMilli(), Account: id, Provider: "claude", Session: "s",
+			Model: model, Input: 2000, Output: 800}
+	}
+	appendLines([]core.LogEntry{
+		read(a, -2, 0.7, 0.5), read(b, -2, 0.4, 0.8), read(a, -0.9, 0.7, 0.5), read(b, -0.9, 0.4, 0.8),
+		request(a, "claude-fable-5-2"), request(b, "claude-opus-5-5"),
+		read(a, -0.25, 0.7, 0.52), read(b, -0.25, 0.41, 0.8),
+	})
+	hour := paceOf(viewOf(t, buildTimeline(now.UnixMilli(), "7d"), "7d_fable"), "1h")
+	if hour.Unknown != "" || len(hour.Points) == 0 || hour.Burn != 0 || math.Abs(hour.ModelUse[a]-0.02) > 1e-9 || hour.ModelUse[b] != 0 {
+		t.Fatalf("Fable's last hour %+v", hour)
+	}
+}
+
+// Requests for Fable that left its own limit unchanged are flat, though the week, the lesser, fell.
+func TestAModelsPaceIsFlatWhileOnlyTheWeekFell(t *testing.T) {
+	now := time.Now()
+	const a = "claude-pim@example.com.json"
+	timelineState(t, core.CredInfo{ID: a, Index: "1", Provider: "claude", Email: "pim@example.com"})
+	read := func(h, week float64) core.LogEntry {
+		e := weekRead(a, "claude", now, h, week)
+		e.X = core.ModelWeeks{{Kind: unique.Make("7d_fable"), Used: 0.2, Reset: e.Reset7}}
+		return e
+	}
+	appendLines([]core.LogEntry{read(-2, 0.5), read(-0.9, 0.5),
+		{T: now.Add(-30 * time.Minute).UnixMilli(), Account: a, Provider: "claude", Session: "s",
+			Model: "claude-fable-5-2", Input: 2000, Output: 800},
+		read(-0.25, 0.51)})
+	doc := buildTimeline(now.UnixMilli(), "7d")
+	unknownOf(t, paceOf(viewOf(t, doc, "7d_fable"), "1h"), "flat")
+	if week := paceOf(viewOf(t, doc, "7d"), "1h"); week.Unknown != "" || week.Burn == 0 {
+		t.Fatalf("the week's last hour %+v", week)
+	}
+}
+
 // Claude names a week of its own, Ember, that no model the registry lists is known to draw on: which
 // accounts serve it is not known, so its view keeps the accounts read on it.
 func TestAWeekNoModelIsKnownToDrawOnKeepsItsAccounts(t *testing.T) {

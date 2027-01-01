@@ -1026,9 +1026,11 @@ history and burn rates to project Claude and Codex locally, including across pla
   For each remaining pace, `limit_changed` takes priority when a plan changed or a fall within
   the same window left a `limit` mark within the pace on an account forecast. Next comes `flat`
   when an account served a request against the window and a later reading was taken within the
-  pace, yet no reading rose. A request Claude bills to extra usage (fast mode) draws on none, and the
-  forecast never reads extra usage. Only a pace with no other reason reports `plans_differ`
-  when the accounts forecast are on different plans, whose percentages represent different amounts.
+  pace, yet no reading rose. A model's view judges this by the model's own limit, or the shared week
+  on an account without one, as `model_use_per_hour` does. A request Claude bills to extra usage
+  (fast mode) draws on none, and the forecast never reads extra usage. Only a pace with no other
+  reason reports `plans_differ` when the accounts forecast are on different plans, whose percentages
+  represent different amounts.
   With nothing used and no request in it, a same-plan pace lasts as before.
   `unknown_accounts` names the accounts each reason concerns.
 - **Lines are thinned** to 360 equal stretches, each keeping its first, lowest, highest and last
@@ -2207,6 +2209,7 @@ how many requests a plan can serve. Selecting **Total left** explains this unit.
 Usage at that account or provider. Ledger and Settings share the same colour thresholds for remaining
 quota. A model balance blocked by an empty account limit stays visible in grey. The last blocking
 reset governs one account, and the first account that can return governs an exhausted pool.
+A total names another limit only when that limit blocks every account it counts.
 
 When the report identifies a policy, the Ledger reads the Settings store for the effective order.
 Both views use `displayQueue` for active accounts, followed by the same resting accounts. While

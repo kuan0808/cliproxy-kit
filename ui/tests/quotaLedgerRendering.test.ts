@@ -864,6 +864,31 @@ describe('the choice of accounts', () => {
     expect(total(0)).toContain('Used up · Resets today 02:00');
   });
 
+  test.each([
+    // [what is left, hours to its reset] of the week and of Fable, for a and then for b.
+    ["one account's week", [0.4, 96], [0, 96], [0, 2], [0.5, 120], 'Resets today 02:00'],
+    ["one account's week, at zero", [0.4, 96], [0, 96], [0, 2], [0, 1], 'Used up · Resets today 02:00'],
+    ["every account's week", [0, 5], [0, 1], [0, 2], [0.5, 120], 'Weekly quota used up · Resets today 02:00'],
+    ["every account's week, and a's Fable longer", [0, 5], [0, 96], [0, 2], [0.5, 120], 'Weekly quota used up · Resets today 02:00'],
+  ] as const)('a model total blocked by %s names what blocks all of it', (_, ...rest) => {
+    const [weekA, fableA, weekB, fableB, says] = rest;
+    const window = (kind: string, [remaining, hours]: readonly [number, number]) => ({
+      kind, remaining, reset_at: new Date(NOW_MS + hours * 3_600_000).toISOString(),
+    });
+    const snapshot = normalizeQuotaPilotSnapshot({
+      ...rawSnapshot,
+      providers: {
+        claude: {
+          credentials: [
+            { id: 'claude-a', label: 'a•••', windows: [window('7d', weekA), window('7d_fable', fableA)] },
+            { id: 'claude-b', label: 'b•••', windows: [window('7d', weekB), window('7d_fable', fableB)] },
+          ],
+        },
+      },
+    })!;
+    expect(poolRow(page(snapshot)).split('/ 200%')[2].trim()).toBe(says);
+  });
+
   test('a search that shows only an unused account does not call the provider unused', () => {
     const some = chosen(on, { use: 'off' }, [1, 2]);
     some.providers.claude.health = 'exhausted';

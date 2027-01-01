@@ -428,29 +428,32 @@ func timelineOf(members []*timelineMember, kind string, doc timelineDoc) timelin
 	for _, pace := range timelinePaces {
 		h := pace.hours * 3600 * 1000
 		p := timelinePace{Pace: pace.name, Points: [][]float64{}, ModelUse: map[string]float64{}}
-		rate := map[string]float64{}
+		rate, used := map[string]float64{}, 0.0
 		for _, m := range members {
-			p.Burn += core.Burn(shown[m.id], now, h)
+			use := core.Burn(shown[m.id], now, h)
+			p.Burn += use
 			if model {
 				limit := kind
 				if m.absent[kind] {
 					limit = core.KindWeekly
 				}
-				if own := m.of(limit); len(own.Points) > 0 {
-					p.ModelUse[m.id] = fine(core.Burn(own, now, h)) / float64(pace.hours)
+				own := m.of(limit)
+				use = core.Burn(own, now, h)
+				if len(own.Points) > 0 {
+					p.ModelUse[m.id] = fine(use) / float64(pace.hours)
 				}
 			}
+			used += use
 			for _, k := range drawn {
 				if !m.absent[k] {
 					rate[k] += core.Burn(m.of(k), now, h) / float64(h)
 				}
 			}
 		}
-		flat := p.Burn == 0
 		p.Burn = fine(p.Burn / float64(pace.hours))
 		p.Unknown, p.UnknownAccounts = why, named
 		if why == "" {
-			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, show, drawn, flat, now, h)
+			p.Unknown, p.UnknownAccounts = paceUnknown(members, v.Forecast, kind, show, drawn, used == 0, now, h)
 			if p.Unknown == "" && len(plans) > 1 {
 				p.Unknown = unknownPlans
 			}

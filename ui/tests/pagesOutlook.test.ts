@@ -362,6 +362,13 @@ describe('projecting measured demand across plans', () => {
 
     views[1].paces = fableOf(views[1], { [a.id]: 0, [b.id]: 0.01 }).paces;
     b.windows[1].remaining = 0;
+    const mixed = render(trial, '7d_fable');
+    expect(mixed).toContain('class="bigValue">24%');
+    expect(mixed.split('class="headline"')[1].split('</div>')[0])
+      .toContain(`>Resets today ${formatTime(NOW_MS + 5 * HOUR, 'en')}<`);
+    expect(mixed).not.toContain('until the blocking limit resets');
+
+    a.windows[1].remaining = 0;
     const blocked = render(trial, '7d_fable');
     expect(blocked).toContain('class="bigValue">24%');
     const headline = blocked.split('class="headline"')[1].split('</div>')[0];
@@ -428,6 +435,24 @@ describe('projecting measured demand across plans', () => {
     expect(above).not.toContain('sed up');
     b.windows[2].remaining = 0;
     expect(headline()).toContain('Used up · Resets');
+  });
+
+  test("a Fable total names the week only when every account's week is used up", () => {
+    const { rows, card, headline } = idleFable();
+    const [a, b] = rows;
+    a.windows[2].resetAtMs = NOW_MS + 96 * HOUR;
+    Object.assign(b.windows[0], { remaining: 0, resetAtMs: NOW_MS + 2 * HOUR });
+    Object.assign(b.windows[2], { remaining: 0.5, resetAtMs: NOW_MS + 120 * HOUR });
+    const resets = `Resets today ${formatTime(NOW_MS + 2 * HOUR, 'en')}`;
+    expect(headline()).toContain('class="bigValue">50%');
+    expect(headline()).toContain(`>${resets}<`);
+    expect(headline()).not.toContain('data-blocked');
+    expect(card()).not.toContain('until the blocking limit resets');
+
+    a.windows[0].remaining = 0;
+    expect(headline()).toContain(`>Weekly quota used up · ${resets}<`);
+    expect(headline()).toContain('data-blocked="true"');
+    expect(card()).toContain('until the blocking limit resets');
   });
 
   test.each(['login', 'paused'])('idle Fable ignores the earlier reset during %s', (why) => {

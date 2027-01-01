@@ -116,6 +116,7 @@ export interface LedgerPool {
   left: number;
   /** An `off` segment preserves the account's place without contributing capacity. */
   segments: { label: string; used: number | null; off?: true; blocked?: true }[];
+  /** The first return while every account is blocked. Another limit is named if it blocks all. */
   stop?: WindowStop;
   stale: boolean;
   /** Percent used, added over the accounts in use that were read. */
@@ -296,9 +297,13 @@ export const poolOf = (
   const stops = new Map(readings.map(({ row }) => [row, windowStop(row.windows, kind, now)]));
   const eligible = [...stops.values()];
   // A total is unavailable only if every applicable account is blocked. The first reset wins.
-  const stop = !awaited.length && eligible.length && eligible.every((s) => s !== null)
+  const first = !awaited.length && eligible.length && eligible.every((s) => s !== null)
     ? eligible.reduce((a, b) => (a.resetAtMs ?? Infinity) <= (b.resetAtMs ?? Infinity) ? a : b)
     : null;
+  const shared = first && readings.every(({ row }) =>
+    windowStop(row.windows.filter((w) => w.kind === first.kind), kind, now)
+  );
+  const stop = first && { ...first, kind: shared ? first.kind : kind };
   return {
     ...(stop && { stop }),
     contributors: [...readings.map(({ row }) => row.key), ...awaited.map((row) => row.key)],
