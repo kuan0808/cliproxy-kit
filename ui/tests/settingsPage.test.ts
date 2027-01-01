@@ -634,6 +634,19 @@ describe('the frame', () => {
     }
   });
 
+  test('the header counts the sessions in Settings as in Ledger', async () => {
+    await openSettings();
+    const count = () => {
+      const span = [...document.querySelectorAll('header p > span')][0];
+      return [plain(span), span.className];
+    };
+    const settings = count();
+    expect(settings[0]).toMatch(/^\d+ sessions?$/);
+    await press(document.getElementById('view-ledger')!);
+    await until(() => document.querySelector('.ledger'));
+    expect(count()).toEqual(settings);
+  });
+
   test('the header gives the age of the snapshot as the rows do', async () => {
     await openSettings();
     expect(plain(document.querySelector('.metaMuted:last-child'))).toMatch(/^Updated .+/);

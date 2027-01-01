@@ -284,14 +284,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
             <p className={headerStyles.meta}>
               {live ? (
                 <>
-                  {view === 'ledger' && sessions > 0 && (
+                  {(view === 'settings' || (view === 'ledger' && sessions > 0)) && (
                     <span title={t('quota_pilot.meta_sessions', { count: sessions })}>
                       {t('quota_usage.sessions', { count: sessions })}
-                    </span>
-                  )}
-                  {view === 'settings' && (
-                    <span className={sessions > 0 ? headerStyles.metaLoaded : headerStyles.metaMuted}>
-                      {t('quota_pilot.meta_sessions', { count: sessions })}
                     </span>
                   )}
                   {attention > 0 && (
