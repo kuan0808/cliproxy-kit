@@ -886,7 +886,8 @@ button.lensCard {
     inset: 0;
   }
 
-  &:focus-visible {
+  // Named twice, so that the page's own ring does not stand inside this one.
+  &.rowButton:focus-visible {
     outline: none;
 
     &::after {
@@ -1670,6 +1671,11 @@ button.lensCard {
   font: inherit;
   font-size: 14px;
   text-overflow: ellipsis;
+
+  // The bar around it clips, so the ring stands inside.
+  &:focus-visible {
+    outline-offset: -2px;
+  }
 }
 
 // Long series pan independently. Keep the selected day's card in the viewport.
@@ -1821,6 +1827,11 @@ button.lensCard {
     max-width: min(75cqw, 360px);
     overflow-wrap: anywhere;
     white-space: normal;
+  }
+
+  // The picker takes a row of its own before its name is cut.
+  &:has(.scopePicker) {
+    flex-wrap: wrap;
   }
 }
 

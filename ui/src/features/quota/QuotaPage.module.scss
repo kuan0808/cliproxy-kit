@@ -236,6 +236,14 @@
 
   .navEnd {
     justify-content: space-between;
+
+    // With the provider filter in use, a held search stands beside it instead of over it.
+    &:focus-within > .search:has(.searchInput:not(:placeholder-shown)):not(:focus-within) {
+      position: relative;
+      inset: auto;
+      flex: 1 1 46px;
+      min-width: 46px;
+    }
   }
 
   .clearSearch {
@@ -370,8 +378,13 @@
     color: var(--text-primary);
   }
 
-  :is(button, summary, select):focus-visible {
+  :is(button, summary, select):focus-visible,
+  [type='checkbox']:focus-visible {
     outline: 2px solid var(--text-primary);
+  }
+
+  // The distance is only a default: what sits at a clipped edge draws its ring inside itself.
+  :where(button, summary, select):where(:focus-visible) {
     outline-offset: 2px;
   }
 
@@ -415,7 +428,8 @@
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 0;
+    // Within the 44px of one line; it shows where the words take two.
+    padding: 8px 0;
     list-style: none;
 
     &::-webkit-details-marker { display: none; }

@@ -78,6 +78,10 @@
   :global(:root:not([lang^='zh'])) & > div {
     grid-template-columns: 108px minmax(0, 1fr);
   }
+  // Russian has the longest tag.
+  :global(:root[lang^='ru']) & > div {
+    grid-template-columns: 118px minmax(0, 1fr);
+  }
 }
 .bars {
   display: grid;

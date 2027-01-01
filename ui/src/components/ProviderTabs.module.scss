@@ -58,9 +58,15 @@
     font-variant-numeric: tabular-nums;
   }
 
+  // The logo, where a provider has one, and the name stand together; the count at the far end.
   button {
     width: 100%;
+    justify-content: flex-start;
     text-align: start;
+
+    span {
+      margin-inline-start: auto;
+    }
 
     &:hover,
     &[aria-pressed='true'] {

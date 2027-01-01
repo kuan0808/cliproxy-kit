@@ -1043,3 +1043,15 @@
     > svg:last-child { padding-left: 6px; }
   }
 }
+
+// Beside the buttons, the long Russian words would stand in a column of their own width on a phone.
+@media (max-width: 430px) {
+  :global(:root[lang^='ru']) .number {
+    flex-direction: column;
+    gap: 8px;
+
+    .stepper {
+      align-self: flex-end;
+    }
+  }
+}

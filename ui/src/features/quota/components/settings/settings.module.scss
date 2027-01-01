@@ -152,6 +152,7 @@ li.setting {
   text-decoration: underline;
   text-decoration-color: var(--border-hover);
   text-underline-offset: 4px;
+  text-align: start;
   border-radius: 6px;
 }
 .strong {
@@ -256,7 +257,8 @@ li.setting {
   &[aria-checked='true']:active span {
     transform: translateX(13px);
   }
-  &:focus-visible {
+  /* Named twice, so that the page's own ring does not stand around this one. */
+  &.switch:focus-visible {
     outline: none;
     &::before {
       outline: 2px solid var(--ink);
@@ -1182,8 +1184,7 @@ button.setting:active {
   .tray {
     border-radius: 20px;
   }
-  .accounts,
-  .accounts[data-many] {
+  .accounts {
     --row: 134px;
     --kind: 44px;
     --figure: 54px;
@@ -1233,7 +1234,7 @@ button.setting:active {
       padding: 3px 0 5px;
       > span:first-child {
         flex: 1 1 auto;
-        padding-left: calc(20px + var(--kind));
+        padding-left: calc(22px + var(--kind) + var(--line-gap, 0px));
       }
       > span:last-child {
         padding-left: 0;
@@ -1611,10 +1612,11 @@ button.setting:active {
     &:active {
       transform: scale(0.96);
     }
-    &:focus-visible {
-      outline: 2px solid #fff;
-      outline-offset: -4px;
-    }
+  }
+  /* In the colour of its words: the page's own ring is lost on this ground. */
+  &.note button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -4px;
   }
   button[data-also] {
     background: none;
@@ -1678,11 +1680,16 @@ button.setting:active {
     }
     &:has([data-also]) {
       flex-wrap: wrap;
+      padding: 12px 18px 14px;
       p {
         flex: 1 1 100%;
       }
       > div {
         flex: 1 1 100%;
+        flex-wrap: wrap;
+      }
+      button {
+        flex: 1 1 auto;
       }
     }
   }
@@ -1813,14 +1820,20 @@ button.setting:active {
 
   @container qp (max-width: 900px) {
     --when: 138px;
-    --figure: 82px;
+    --figure: 90px;
     .line:not([data-minor]) > b { font-size: 20px; }
     .line .bar { min-width: 18px; margin-right: 8px; }
   }
 
+  @container qp (max-width: 430px) {
+    --figure: 86px;
+  }
+
   @container qp (max-width: 365px) {
-    --when: 126px;
+    // What the bar leaves, so the head stands over the times.
+    --when: clamp(100px, calc(100cqw - 218px), 126px);
     --figure: 76px;
+    .line:not([data-minor]) > b { font-size: 17px; }
     .line[data-minor] > b { font-size: 14px; }
     .line {
       min-height: 28px;
@@ -1846,16 +1859,17 @@ button.setting:active {
   }
 }
 
-// Keep a gap after the translated percentage even at 100%.
+// Keep a gap after the translated percentage even at 100%, and the head over the times.
 @container qp (min-width: 431px) {
-  .settings:lang(en) .accounts { --figure: 90px; }
-  .settings:lang(ru) .accounts { --figure: 138px; }
+  .settings:lang(en) .accounts { --figure: 90px; --when: 140px; }
+  .settings:lang(ru) .accounts { --figure: 140px; --when: 168px; }
   .settings:is(:lang(en), :lang(ru)) .line > b { padding-inline-end: 8px; }
 }
 
 @container qp (min-width: 431px) and (max-width: 900px) {
-  .settings:lang(en) .accounts { --when: 152px; }
-  .settings:lang(ru) .accounts { --when: 182px; }
+  // As wide as 100%, so both bars of an account start on one line.
+  .settings:lang(en) .accounts { --figure: 100px; --when: 152px; }
+  .settings:lang(ru) .accounts { --figure: 161px; --when: 182px; }
 
   .settings:is(:lang(en), :lang(ru)) .line {
     height: auto;
@@ -1870,13 +1884,26 @@ button.setting:active {
   }
 }
 
+// A bar needs more room than the larger Russian figure leaves it here.
+@container qp (min-width: 431px) and (max-width: 560px) {
+  .settings:lang(ru) .accounts { --figure: 140px; }
+  .settings:lang(ru) .line:not([data-minor]) > b { font-size: 17px; }
+}
+
 @container qp (max-width: 430px) {
+  .settings:is(:lang(en), :lang(ru)) .accounts { --line-gap: 5px; }
+  // What the bar leaves, so the head stands over the times.
+  .settings:lang(en) .accounts { --when: clamp(90px, calc(100cqw - 227px), 112px); }
+  .settings:lang(ru) .accounts { --when: 108px; }
+
   .settings:lang(en) .line, .settings:lang(ru) .line {
     height: auto;
     min-height: 36px;
-    gap: 5px;
+    gap: var(--line-gap);
 
-    > b { font-size: 13px; }
+    // The limit that decides stays the larger of the two.
+    > b { font-size: 14px; }
+    &[data-minor] > b { font-size: 13px; }
     .lane {
       min-width: 0;
       flex: 1 1 94px;
@@ -1885,19 +1912,25 @@ button.setting:active {
     .bar { flex: 1 1 26px; margin-right: 3px; }
   }
 
-  .settings:lang(ru) .line > b { flex-basis: 95px; }
-  .settings:lang(en) .line > b { flex-basis: 62px; }
+  .settings:lang(ru) .line > b { flex-basis: 111px; }
+  .settings:lang(en) .line > b { flex-basis: 68px; }
+  .settings:is(:lang(en), :lang(ru)) .line .lane { flex: 0 0 var(--when); }
 }
 
-@container qp (max-width: 365px) {
+@container qp (max-width: 400px) {
   .settings:lang(ru) .line {
     display: grid;
     grid-template-columns: 62px minmax(0, 1fr);
     gap: 2px 4px;
     padding-block: 3px;
 
+    // Each limit keeps its reset under its own figure, apart from the next limit.
+    & + .line { margin-top: 5px; }
     .bar { display: none; }
-    .lane { grid-column: 1 / -1; }
-    .lane > em { text-align: start; }
+    .lane { grid-column: 2; }
+    .lane > em { flex: 1 1 auto; padding-left: 0; text-align: start; }
   }
+
+  // No columns are left for the heads to stand over.
+  .settings:lang(ru) .axis { display: none; }
 }

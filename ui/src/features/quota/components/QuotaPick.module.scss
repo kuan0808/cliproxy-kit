@@ -186,6 +186,10 @@
   }
 }
 
+.copy {
+  text-align: start;
+}
+
 // At the card's foot, in its secondary text's size, as the mock places it.
 .settingsLink {
   grid-column: 1 / -1;
