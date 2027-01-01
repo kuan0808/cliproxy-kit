@@ -84,9 +84,12 @@ The page, the band and the commands do the same as on macOS and Linux. What diff
 - **Building from source** is covered in [the plugin installation steps](#the-plugin).
 
 > [!NOTE]
-> The first Windows builds passed store installation, routing, live update and rollback checks on
-> GitHub's Intel/AMD and ARM runners with CLIProxyAPI 8.1.40 and made-up accounts. Windows Intel/AMD
-> also passed on 8.0.66 with a restart for rollback. Real sign-ins and Windows services remain untested.
+> We built both Windows libraries and tested the individual components, but
+> installation of this build on native Windows is still unverified.
+
+Earlier Windows builds passed store installation, routing, live update and rollback checks on
+GitHub's Intel/AMD and ARM runners with CLIProxyAPI 8.1.40 and made-up accounts. Windows Intel/AMD
+also passed on 8.0.66 with a restart for rollback. Real sign-ins and Windows services remain untested.
 
 ## Claude Code by hand
 

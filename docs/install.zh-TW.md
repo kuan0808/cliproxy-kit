@@ -61,7 +61,9 @@ CPA_PLUGINS_DIR=/path/to/plugins CPA_RESTART_CMD="docker restart cliproxyapi" sc
 - **從原始碼安裝**的方式請看[外掛安裝步驟](#外掛)。
 
 > [!NOTE]
-> 初版在 GitHub 的 Windows Intel/AMD 和 ARM 電腦上，用 CLIProxyAPI 8.1.40 和虛構帳號通過商店安裝、路由、執行中更新和還原測試。Intel/AMD 也通過 8.0.66 的測試，還原時需要重新啟動。尚未測試真實帳號登入或以 Windows 服務執行。
+> 我們已建置兩種 Windows 架構的程式庫並分別測試各元件，這一版仍待在原生 Windows 環境實測安裝。
+
+初版在 GitHub 的 Windows Intel/AMD 和 ARM 電腦上，用 CLIProxyAPI 8.1.40 和虛構帳號通過商店安裝、路由、執行中更新和還原測試。Intel/AMD 也通過 8.0.66 的測試，還原時需要重新啟動。尚未測試真實帳號登入或以 Windows 服務執行。
 
 ## 手動連接 Claude Code
 
