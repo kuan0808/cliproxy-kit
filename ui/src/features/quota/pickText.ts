@@ -1,6 +1,6 @@
 /**
- * The words of the Ledger's likely pick: each code the plugin gives, as the page says it. Pure,
- * so a code this page does not know falls back to the plugin's own sentence (docs/adr/0007).
+ * The model preview in Settings uses local wording for plugin codes (docs/adr/0007).
+ * An unknown rank must never expose the plugin's raw explanation.
  */
 
 import type { TFunction } from 'i18next';
@@ -228,7 +228,6 @@ export function rankParts(
     case 'signed_out':
       return [t('quota_ledger.preflight_signed_out')];
   }
-  // A code this page does not know: the plugin's sentence, and nothing follows from it.
   return [t('quota_ledger.pick_no_explanation')];
 }
 
@@ -241,7 +240,7 @@ export const rankTone = (code: string) =>
       : 'plain';
 
 export type NameOf = (id: string, label: string) => string;
-/** A decision row's account as the Ledger names it, or the account with that id. */
+/** The preview may name a bound account missing from the decision rows. */
 export type NameOfRow = (row: QuotaPilotDecisionRow | null, id?: string) => string;
 
 /** "a••• · Fable 5.2 · 3 min ago", and a local number where two would read the same. */

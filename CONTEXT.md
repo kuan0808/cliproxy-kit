@@ -358,7 +358,7 @@ _Avoid_: blocker, error
 ### Surfaces
 
 **Ledger**:
-The page's view of every account with its windows, its place in the order and its fallback rules.
+The page's view of each account's quota left, reset times and availability.
 _Avoid_: dashboard, accounts page
 
 **Usage view**:
@@ -370,8 +370,8 @@ The page's view of each provider's quota left over time, its burn rate and when 
 _Avoid_: timeline (the data behind it), projection, chart
 
 **Settings**:
-The page's fourth tab for choosing which accounts are used and changing the policy, where every
-change counts at once, and for viewing examples of settings users apply locally.
+The page's fourth tab for previewing a model's next account, changing the policy and viewing
+examples of settings users apply locally. Policy changes take effect at once.
 _Avoid_: Routing (the proxy's page), preferences tab
 
 **Companion**:

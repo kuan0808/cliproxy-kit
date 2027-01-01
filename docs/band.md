@@ -150,7 +150,8 @@ own quota (see [without the proxy](connections.md#with-and-without-the-band)):
   <img src="images/desktop.png" width="720" alt="Desktop preview of the band with the account and model, 5-hour and weekly balances, the context and the cache, as cards with ring gauges">
 </p>
 
-When the next request cannot be served as asked, the band, the Ledger and
+When the next request cannot be served as asked, the band, the
+[model preview in Settings](panel.md#in-the-management-panel) and
 [`quota-session`](clients.md#in-a-terminal) give the same reason, with when to try again or what has to
 change. None of them says a request was held back: it still goes where the original order sends it.
 Only when you [switched an account off](configuration.md#accounts-in-use) and no other may take the
@@ -175,5 +176,4 @@ something may still start. `Change it in Quota Pilot, Settings` stands behind it
 | They are on proxy cooldown, rate limited or disabled | `Stopped: a•••` with the words above, or `Check account settings` |
 | Every account is off | `Stopped: All accounts are off · c••• back 12/25 16:00` |
 
-A rate limit alone says nothing about remaining quota. Choose a model in the Ledger
-before starting a session to check availability without sending a model request.
+A rate limit alone says nothing about remaining quota. Use the preview before starting a session.

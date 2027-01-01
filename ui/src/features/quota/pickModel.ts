@@ -1,6 +1,5 @@
 /**
- * The likely pick for one model, as the Ledger shows it: from the model snapshot's preview (the
- * decision the scheduler takes, run without changing anything) and its serving view.
+ * Settings combines the scheduler's read-only decision with the model's serving accounts.
  *
  * Pure: no React, no clock. It reads codes, never sentences (docs/adr/0007), and decides nothing.
  */
@@ -14,7 +13,6 @@ import type {
   QuotaPilotUse,
 } from '@/types';
 
-/** A model the Ledger can preview a pick for: `provider|model`. */
 export const modelChoice = (provider: string, model: string) => `${provider}|${model}`;
 
 export const parseModelChoice = (choice: string): { provider: string; model: string } | null => {
@@ -80,8 +78,8 @@ export interface LedgerPick {
 }
 
 /**
- * The Ledger's view of one model's pick. `session` is the model view asked for a session in use,
- * null for none. The stop reason is the plugin's (decision.stop), never derived here.
+ * `session` adds the next turn of a running session to the new-session preview.
+ * The stop reason comes from the plugin (decision.stop), never derived here.
  */
 export function buildLedgerPick(
   view: QuotaPilotModelView,

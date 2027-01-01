@@ -42,7 +42,7 @@ plugins:
 | 啟用會話親和性 | 沒有作用：quota-pilot 自己綁定對話 | 關閉 |
 | 故障轉移：重試輪數、每輪最多憑證 | 需要：請求內的重試就跑在這些輪次裡 | 3 和不限，也就是預設；不要設成 0 輪 |
 
-在 Claude 內用 Opus 替代 Fable 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。若這項設定沒開或無法確認，帳本會在這類規則旁註明。
+在 Claude 內用 Opus 替代 Fable 時，也要打開 proxy 對 Claude 的依模型冷卻（`upstream.claude.model-level-cooling: true`），否則 Fable 被拒絕一次，整個帳號都會停用。若這項設定沒開或無法確認，「設定」會在這類規則旁顯示提醒。
 
 </details>
 
@@ -60,14 +60,14 @@ plugins:
 | `transfer.remind_below_percent` | 在 `suggest` 模式下填入 1 到 50 的整數百分比，即可開啟[額度偏低提醒](#額度偏低提醒)。預設為 0，表示關閉。 |
 | `idle_poll_minutes` | proxy 有流量時，背景讀取額度的間隔。預設 10 分鐘，可填 1 到 1,440（一天）的整數。 |
 | `context_lengths` | 自訂模型的上下文大小。最多 256 個模型，每個模型 1 到 2,147,483,647 個 token。 |
-| `account_order` | 同樣可用的帳號依 `reset_first`（預設）、`most_left` 或 `listed` 排序。自訂清單使用帳本的帳號識別碼。 |
+| `account_order` | 同樣可用的帳號依 `reset_first`（預設）、`most_left` 或 `listed` 排序。自訂清單使用[帳號識別碼](panel.zh-TW.md#服務指定模型的帳號)。 |
 | `accounts_in_use` | 依供應商選擇[使用哪些帳號](#使用哪些帳號)，也能設定從什麼時候開始、到什麼時候為止。沒寫到的供應商會使用全部帳號。 |
 | `switching` | `refill_soon_minutes` 可填 0 到 60，`move_after_idle_hours` 和 `return_after_idle_hours` 可填 0 到 23。 |
 | `recovery` | 設定 `retry_window_seconds`、`rest_window_minutes`、`first_rest_minutes` 和 `max_rest_minutes`。首次暫停時間不得超過上限。 |
 
 #### 使用哪些帳號
 
-`accounts_in_use` 記錄 `claude` 和 `codex` 要使用哪些帳號。請用帳本的帳號識別碼列出每個帳號：
+`accounts_in_use` 記錄 `claude` 和 `codex` 要使用哪些帳號。每個帳號用一個[帳號識別碼](panel.zh-TW.md#服務指定模型的帳號)。
 
 ```yaml
 policy:
@@ -87,7 +87,7 @@ policy:
 - 對話原本用的帳號改成先不用時，下一則訊息就會換帳號。選 `others` 時，開著的帳號都用完後，還在用完帳號上的對話也會在下一則訊息換帳號。正在執行的請求會做完。
 - 請求停下來時，Claude Code 和走 HTTP 的 Codex 會顯示哪個帳號用完、何時恢復。Codex 預設走 WebSocket，只會顯示 `Bad Request`。
 - 先不用的帳號、新帳號、只用到某個時間的帳號，以及暫時接手的帳號，都不會用[額外用量](#claude-額外用量)付費。
-- `quota-pool`、額度偏低提醒和預測只計入開著的帳號和暫時接手的帳號。先不用的帳號仍會繼續讀取，所以它的額度和重設時間會保持更新。
+- `quota-pool` 和額度偏低提醒只計入開著的帳號和暫時接手的帳號。proxy 仍會讀取先不用的帳號。已排定恢復時間的帳號何時列入預測，詳見[面板指南](panel.zh-TW.md#值得知道)。
 - 少數請求[不會經過 Quota Pilot](architecture.md#limitations)，因此不受這項選擇限制。
 - 時間要寫出時區，例如 `2099-01-04T08:00:00Z` 或 `2099-01-04T16:00:00+08:00`。加引號的時間照你寫的保存。沒加引號的時間可能會存成標準寫法，例如 `2099-01-04T08:00:00.000Z` 會變成 `2099-01-04T08:00:00Z`，代表的時間不變。
 

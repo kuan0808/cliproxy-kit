@@ -34,7 +34,7 @@ function stock(window: QuotaPilotWindow, now: number): QuotaPilotWindow {
   };
 }
 
-/** How much of its week an account used per hour in the last day it served, as the plugin's own pace. */
+/** Estimate the active pace over the selected hours without crossing a reset or long idle gap. */
 function paceOf(points: [number, number][], now: number, hours: number): number | null {
   let end: number | null = null;
   let start = 0;

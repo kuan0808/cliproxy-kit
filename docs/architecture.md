@@ -102,8 +102,7 @@ history.
 One decision serves the pick and its explanation (`plugin/core/decision.go`): it reads the state
 as the pick finds it and changes nothing, and the pick then acts on it. The
 [model snapshot's preview](#serving-accounts) shows the same decision with its
-[reason codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes), and the Ledger
-words it for the model chosen there ([The page](#the-page)). Reading a window
+[reason codes](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes). Reading a window
 for a pick never decides a fall that waits for later readings; it reads such a fall as decided once
 it is due, and the pick takes it into the window.
 
@@ -213,9 +212,9 @@ The order decides only new bindings. A session bound to an account, one the user
 retry holds keep their account. A policy edit therefore never moves a session by itself. The usual
 rules still apply: a takeover commits only after a success, there is no automatic return to the
 first account, and a child thread binds on its own. The same evaluator ranks the pick, the
-[preview](#policy-operations), the Ledger and `/pool-v2`, so a preview under the same offers names
-the account the pick gets. The [forecast](#quota-left-over-time) keeps its own reset-first draw over
-the same accounts. Each ready row's `reason_params` adds
+[policy preview](#policy-operations), [model preview](#serving-accounts) and `/pool-v2`.
+Given the same offers, the preview names the account the pick gets. See the
+[timeline API](#quota-left-over-time) for forecast order. Each ready row's `reason_params` adds
 `order_by`, plus `listed_position`, `left_percent` (most_left, which names the limiting `window`
 and `order_reset_at`, the reset the default order compares, instead of `reset_at`),
 `order_fallback`, `reset: unknown` or `tie` where they apply. Pool v1,
@@ -467,8 +466,8 @@ The plugin observes Google products but never routes to them.
 Each requested model has one ordered list in `policy.fallback_map`. An exact
 `provider:model` takes precedence over the longest matching `provider:prefix*` and
 then `provider:*`. An empty list stops the search. A target never brings along its own list.
-The route, Ledger and [preview](#policy-operations) use the same walk in
-[replacement.go](../plugin/core/replacement.go).
+The route, [model preview](#serving-accounts) and [policy preview](#policy-operations)
+use the same walk in [replacement.go](../plugin/core/replacement.go).
 
 1. A native main turn needs an authenticated caller and an unambiguous session root.
    A session header alone grants nothing. The source must have a known set of serving
@@ -600,7 +599,7 @@ another caller's read. The plugin limits each provider operation to twenty secon
 answers after that deadline. A queued request can start while a caller still needs it. Quiesce
 and shutdown cancel queued and active reads and wait for host callbacks before saving state.
 Registration or reconfiguration resumes polling. A timeout leaves the last reading
-and its original observation time in place. The Ledger shows its age beside the window.
+and its original observation time in place.
 [Refresh](#management-routes-and-the-page) reports which reads failed and why.
 Only explicit Claude and Codex adapters can request a sign-in for polling. The host echoes the
 requested index, so matching it cannot detect a file replacement. Polling stops if the echo
@@ -665,10 +664,7 @@ Fable's own weekly limit comes two ways, as
 Claude Code reads them: in the headers as the window `7d_oi`, and in the usage endpoint as a
 `weekly_scoped` row of `limits` named by its model. A previously read model window without its own
 response key, such as Fable's, stays when `limits` is missing; it goes only when a usage reading
-includes a `limits` array and leaves it out. The Ledger's no-limit note covers the displayed
-accounts after search, counting duplicate credentials as one account. A window on any
-displayed credential suppresses that window's no-limit claim, even when another credential
-of the same account says it is absent. A Claude account's plan
+includes a `limits` array and leaves it out. A Claude account's plan
 is read from its profile (the provider's own name for it, `plan_display_name`, else told from the
 profile's other fields). A profile check is due on first use, after an hour or when a window
 starts over. Refresh also requests one if the last successful profile check began at least
@@ -677,7 +673,7 @@ When the profile tells a new plan, the usage read just before it counts as the n
 change is dated to that request and its figures start the new windows.
 Only usage answers update the Codex plan and credits.
 All UI text displays underscores in Codex plan names as spaces. This includes the Ledger,
-Usage scope tooltips, Forecast account lists and mixed-plan notices, and the band's account
+Usage scope tooltips, Forecast account lists and the band's account
 text and quota pane. State, plan history and all JSON outputs, including the management and band
 snapshots, Usage, Forecast timelines and the `/pool` and `/pool-v2` documents read by `quota-pool`,
 use underscores in the plan name. The last
@@ -687,14 +683,11 @@ The management snapshot keeps the actual Codex duration in seconds, the primary 
 slot and any named family in a usage answer or forwarded headers. Each reading has an opaque
 scope, a share of the limit left, its source and observation time, and a reset when known.
 The provider groups the accounts. A window's `coverage` is `measured`, `stale` or `confirming`.
-A missing window is unknown unless `absent` names it. Each Ledger meter shows the account or
-model family, duration, coverage and age. Equal observation times appear once per row.
-The plugin checks freshness when it builds the snapshot, using the [pool's age limit](#the-pool).
-The Ledger updates window and credit ages between snapshots. It shows whole seconds, minutes,
-hours or days, switching units at 60 seconds, 60 minutes and 24 hours. While a drop within a
-window awaits confirmation, `coverage` is `confirming` and `stale` still describes the figure
-in force. The Ledger keeps its age and stale marker alongside the countdown. Codex credits
-have a separate state, balance left when known, read time and freshness.
+A missing window is unknown unless `absent` names it. The plugin checks freshness when it
+builds the snapshot, using the [pool's age limit](#the-pool). While a drop awaits confirmation,
+`coverage` is `confirming` and `stale` still describes the figure in force. When the effective
+reset differs from the reported reset, `rolled` marks the refill. Codex credits have a separate state,
+balance left when known, read time and freshness.
 
 The weekly view uses `5h`, `7d` and Claude model weeks such as `7d_fable`.
 The full window view keeps duration, slot and family so a 30-day limit or a Codex
@@ -973,7 +966,8 @@ proxy, as Claude does, so [connect Codex](connections.md) to it.
 `timeline` answers what each provider's accounts had left over the last 7, 14 or 38 days (38 is all
 the report holds in memory), how fast it went, and that pace continued a week ahead. It reads the
 same log through the same [window rules](#reading-quota) as the report (`core/timeline.go`), and
-asks no provider.
+asks no provider. These rules describe the timeline response. [The page](#the-page) uses its
+history and burn rates to project Claude and Codex locally, including across plans.
 
 - **An account's line** is its readings of one window, in time order: a reading is kept when it
   begins a window or rises, a fall once it settles as a reset in place, and a window whose reset
@@ -991,7 +985,7 @@ asks no provider.
   until its last line. An account that is [off or new](#accounts-in-use) is left out the same way
   while that lasts. One in use until a time, or taking over, is in. Of two users of one Codex
   workspace, which count as one account, only the readings of the one in use count. Accounts on
-  different plans add unlike sizes; the page says so.
+  different plans can have different capacities for the same percentage.
 - **A model's own week** (Fable's, from `x`) has a view of its own: each account's figure is the
   lesser of its week and the model's, as a pick judges it, and the pooled line begins where every
   account it holds has a figure of the model. The week in force at a model's first reading is
@@ -1034,9 +1028,11 @@ The document: `range`, `from` (the chart's start), `to` (now), `until` (the fore
 `providers`, each `{provider, views}`, its week first and then each model's.
 A view has `kind`, `since`, `left`, `capacity`, `pooled` (`[t, left, capacity]`, a step to the
 next), `unread` (`{from, to, read, of}`: how many of the counted accounts were read), `estimated`,
-`accounts`, `forecast` (the ids each forecast point lists) and `paces`. An account has `id`,
-`label`, `plan`, `counted` (false without a reading of the window), `removed` and `until` (its last
-line), `left`, `reset_at`, `points` (`[t, left]`) and `marks` (`{t, mark, before, after}`). A pace
+`accounts`, `forecast` (the ids each forecast point lists) and `paces`. On a model view,
+`ineligible` lists enabled sign-ins scheduled to return whose registration excludes that model.
+An account has `id`, `label`, `plan`, `counted` (false without a reading of the window),
+`removed` and `until` (its last line), `left`, `reset_at`, `points` (`[t, left]`) and `marks`
+(`{t, mark, before, after}`). A pace
 has `pace`, `burn` (per hour), `empty_at`, `back_at`, `week_empty_at`, `week_back_at`, `points`
 (`[t, left, then each forecast account's left]`) and, without a forecast, `unknown` and
 `unknown_accounts` (ids). Times are unix milliseconds, instants the page shows in the reader's
@@ -1185,11 +1181,10 @@ names no request, so no [payer rule](#payer-rules) can decide it, and it carries
   reads nothing new and changes nothing: no reading, binding, listing, counter, timer, log line or
   host call. The
   [codes and their sentences](adr/0007-surfaces-read-codes-not-sentences.md#pick-reason-codes) are
-  listed with ADR-0007; the Ledger words them ([The page](#the-page)), and the band does not show
-  them.
+  listed with ADR-0007. [The page](#the-page) explains them in Settings. The band omits them.
 - Without `provider` and `model`, each provider of the management snapshot lists `models`: every
-  model a sign-in in the proxy's account list has registered, disabled ones included, for the
-  Ledger to offer. The band's snapshot carries none.
+  model a sign-in in the proxy's account list has registered, disabled ones included.
+  The band's snapshot carries none.
 - Copy the full `account_reference` from a verified row. A missing or ambiguous login yields
   `reference_reason: identity_unverified`. The input is the canonical UTF-8 JSON array
   `["quota-pilot/account/v1","claude",organization_uuid,account_uuid]` or
@@ -1584,7 +1579,7 @@ again resets none of them.
 
 `claude_extra_usage` lists payer rules, none by default: which account may pay with Claude extra
 usage, for which model and for which caller. A row needs `account_reference` (an `acc_` reference
-from the Ledger), `model`, `mode` and `payer_scope`:
+from the [serving view](#serving-accounts)), `model`, `mode` and `payer_scope`:
 
 - `model` is the literal a request names, compared unchanged: a lowercase `claude-` name with no
   `[1m]` or `(high)` variant, wildcard or other spelling (`invalid_name`), even where the pick's
@@ -1731,9 +1726,9 @@ positive value; `input_tokens` can be zero.
 
 - `decision` uses the same `decideLocked` as the scheduler. `CompareDraft` captures one time
   under the state lock and runs `simulateLocked` on the running policy and compiled draft.
-  The Ledger calls that simulation for its model and optional session. It considers the
-  enabled inventory, while a real pick considers the host offer. A session's held route is
-  decided by the same check the router makes (`heldRouteLocked`): a turn the real one would stop
+  The model preview uses that simulation for the selected model and optional session.
+  It considers the enabled inventory, while a real pick considers the host offer. A session's
+  held route is decided by the same check the router makes (`heldRouteLocked`): a turn the real one would stop
   is previewed as that stop. Neither preview supplies a
   payer identity. `running` holds the comparison decision, replacement, context and events.
 - `events` reports counts and earliest deadlines for active low bindings, automatic returns,
@@ -1801,7 +1796,7 @@ The page reads one route of the proxy's own beside these, only while a fallback 
 Claude model to another: `GET /v8/management/config/upstream/claude/model-level-cooling`, that one
 value and never the config as a whole; a path not set answers 404, which is off
 ([ADR-0008](adr/0008-the-ledger-reads-two-host-facts.md)). It exists in every CLIProxyAPI from
-8.0.66 on. The Ledger's preflight comes from the model decision alone, with or without a rule.
+8.0.66 on. The preflight in Settings comes from the model decision alone, with or without a rule.
 
 A shared usage read contributes once to `read` on success or one entry to `failed` under the
 sign-in used for the request. The page uses the masked `label` when available and falls back
@@ -2157,8 +2152,8 @@ key the panel saved when "remember password" was ticked, else one typed into the
 the tab; a refused key is not retried, since five wrong keys ban the address for 30 minutes. It
 follows the panel's theme, language and width. On a phone every control is at least 44 px either
 way, and fields use 16 px text, so that Safari does not zoom into one. A finger on a wider screen, as
-on a tablet, gets the same in Settings, the tabs, the search, **Refresh**, and the Ledger's selectors
-and links to Settings (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)). What
+on a tablet, gets the same in Settings, the tabs, the search, **Refresh**, and the Ledger's account
+menus (the `finger` mixin in [`mixins.scss`](../ui/src/styles/mixins.scss)). What
 opens stays clear of the on-screen keyboard, whose height the page reads from the panel's window
 (`keyboardCover` in [`host.ts`](../ui/src/host.ts)): Safari itself leaves it behind the keyboard. On a
 phone it stands on the keyboard; on a wider screen, as on a tablet or a large phone held sideways, a
@@ -2167,18 +2162,22 @@ its content scrolls; with less than 200 px between the panel's own floating butt
 as on a phone held sideways, the head scrolls away with the content, so that the field in use stays in
 view.
 
-The page is titled Quota Pilot. One line under the title says how many sessions are in use, how many
-accounts in use need attention or rest, and how old the snapshot is; beside it, **Refresh**. A refresh that
+The Quota Pilot header shows the snapshot age and counts of unavailable or resting accounts
+in use. Ledger and Settings also show active sessions. Settings waits for both the policy and
+full snapshot before showing these figures and **Refresh**. A refresh that
 failed says so until a later read of the page succeeds or the key changes. Below are the
-four views as tabs (Ledger, Usage, Forecast, Settings), the provider filter and the search. The
-selected limit follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
+four views as tabs (Ledger, Usage, Forecast, Settings). Settings replaces the provider filter
+with Undo and Help. Ledger and Forecast offer search when there are more than six sign-ins.
+Usage offers search when a provider is listed, and Settings once loaded. The selected limit
+follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
 provider, window, Usage period and Forecast detail choices in `quota-pilot.uiState`.
 An in-memory visit holds private selections, open rows, search, focus and scroll for Back.
 Browser history carries only an index. A return reads the current report again.
 
 The Ledger and Usage use one current reading per provider, account and limit. A duplicate
 sign-in counts once. A shared scope within that limit contributes its latest observation once.
-Absent limits leave the denominator. Unread accounts count toward coverage only.
+Confirmed absent limits leave the denominator. Unread accounts contribute capacity but no
+balance or usage.
 Accounts that are signed out, disabled or paused indefinitely keep their own readings.
 They contribute no balance, capacity, usage, segment or reset to the current provider totals
 in Ledger, Usage and Forecast. Ledger names excluded accounts below the total. A timed pause
@@ -2197,8 +2196,8 @@ reset governs one account, and the first account that can return governs an exha
 When the report identifies a policy, the Ledger reads the Settings store for the effective order.
 Both views use `displayQueue` for active accounts, followed by the same resting accounts. While
 waiting for that data the Ledger keeps the order in the snapshot. This does not change routing.
-The account menu holds Codex credits. The Ledger shows the session total across providers
-in the header, including sessions still bound to unavailable accounts. Usable accounts also
+The account menu holds Codex credits. The session total spans providers and includes
+sessions still bound to unavailable accounts. Usable accounts also
 show their own count. The four tabs use `ledgerReset` for the date and clock of a quota reset.
 
 A successful empty account list offers the OAuth link in Ledger, Usage and Forecast. A linked
@@ -2208,7 +2207,8 @@ cycle as a refresh without clearing the selection. A retained reading carries it
 While a provider's [choice](#accounts-in-use) leaves an account out, these figures cover only the
 accounts whose `use` is `on`, `lent` or `filling`. One that is `off` or `new` keeps an empty segment
 and counts neither as read nor as unread. One disabled on the proxy has no segment and no part. With
-nobody in use the Ledger omits the total. A missing reading in a known column shows a dash.
+nobody in use, fewer than two displayed accounts or no reported windows, Ledger omits the total.
+A missing reading in a known column shows a dash.
 If the provider has no readings yet, Ledger labels the unknown quota on the account itself.
 Forecast keeps any history without presenting its last point as a current balance.
 The total row counts accounts in use according to the snapshot's `choice`. With a search it counts
@@ -2217,15 +2217,17 @@ With disabled accounts alone there is no such count, here, in the band or in `qu
 The row of an account that is left out stays in its place with its figures, set back, and says that
 it is not used, until when if a time ends it, or that it is new and waits. One that is lent or fills
 in says that it takes over for now. This stands before the reason the row gives. **First for new
-sessions** marks the first account in use that is ready. A model chosen changes none of this: an
-account that is off and serves that model alone still reads as off. The status or, without one, the name opens that account's
-existing Settings menu. Back restores the filter, scroll position and focus.
+sessions** marks the first account in use that is ready. The account's status opens its
+Settings menu. When there is no status, its name opens the menu. Back restores the filter,
+scroll position and focus.
 
-A dated estimate opens Forecast. An empty limit shows its next known reset. The page never
-presents a past or current time as a future exhaustion. The account row shows each reset as a
+Ledger uses seven days of history and the 24-hour pace. A search that hides accounts hides
+the provider's estimate. A dated estimate opens Forecast. An empty limit shows its next
+known reset. Only future estimates appear. The account row shows each reset as a
 clock time, with a date when needed. A stale reading with no reset says the time is unknown.
 Wide cards share the visible set of window columns across providers. On a phone each applicable
-limit has its own line. A confirmed absence takes a short line with no bar. A missing reading stays visible.
+limit has its own line. Each provider shows only limits with at least one visible reading.
+A confirmed absence has no bar. An unread limit keeps its place.
 For an unavailable account in use, the Ledger marks the last known blocking reset as **Back**
 using the same account facts as Settings. A failed read, a stale or confirming shared limit,
 a rest, or an unknown return time leaves only quota clocks. A family limit resetting with its
@@ -2233,16 +2235,16 @@ blocker marks the expiring balance instead of repeating the clock.
 A single account carries its own estimate. Active replacement sessions remain visible in Ledger.
 The editable routes and the per-model cooling caveat live in Settings.
 
-Below the account order in Settings, a model selected from the management snapshot opens its
-[preview](#serving-accounts) each time the snapshot is: the account a new session likely gets
-and why, against the account ranked after it (the deciding reading or reset), or why the plugin
-leaves the model to the proxy (no account serves it, or which do is not known yet). A second
+While the model check below the account order in Settings is open, each snapshot refresh
+also refreshes the selected model's [preview](#serving-accounts). It shows which account a new
+session likely gets and the reading or reset that puts it ahead of the runner-up. It also
+explains when the plugin leaves the model to the proxy (no account serves it, or which do is not known yet). A second
 choice takes a session in use, and adds what its next request would meet: kept, moved and why,
 or held, with its bound account and the one a failover would take now as separate facts; once
 the snapshot no longer lists that session, the page previews a new session again. A line under
 it names the first thing the preview cannot know (`uncertain`). The deciding comparison and
 any other such notes fold under **Why this account?**, or **Details** when no account is
-named. The model's card then lists its
+named. **Account order and quotas** expands to list the model's
 accounts in pick order, each with its rank in words (ready and its reset, low or used up and
 when it is back, resting, disabled, cooling, not in use, not offered, not registered); unknown
 codes get a local explanation without raw plugin text. The [preflight](#stop-reasons)
@@ -2259,9 +2261,9 @@ snapshot adds the latest Claude `extra_usage` once per seat on its representativ
 using the same reading as the serving row. This needs no model selection. The plain snapshot,
 logs, exports and clients receive no monthly amounts. State, age and freshness are separate.
 When the answer supplies the figures, the row shows the monthly limit, used and remaining
-amounts in the reported currency alongside that state. The line, like the one for a Codex account's
-credits, gives its age only when it differs from the account's or the reading is stale. The figures
-live only in memory and the page. Claude can charge for a request once included quota runs out, even
+amounts in the reported currency alongside that state. The extra usage line gives its age when
+it differs from the account's or the reading is stale. The figures live only in memory and
+on the page. Claude can charge for a request once included quota runs out, even
 with no payer preference.
 
 Usage offers the provider, individual accounts and all providers. Opening Usage from All
@@ -2292,11 +2294,11 @@ it. Details explains exclusions. The chart title opens request counts, token com
 and attribution. Long series scroll horizontally to preserve each date. The
 table's Tokens layout keeps two figure columns, as on a phone, until the table is 900 px wide.
 
-Where more than one provider is known, a switch before the chips turns Usage to the sessions that
-crossed providers. It reads the report of every provider over the current week or the last 7 or 30
-days, and lists each session with `legs`, latest first: each leg's start, the model that answered
-and what was asked for (and whether the user or a fallback sent it there), its replies, failures and
-tokens, all four kinds added, one unit. Under them the part of its own quota of each provider that
+With multiple providers in the report, **All** offers **Across providers**. The switch stays
+visible while filtering those sessions by provider. Usage reads every provider's report for
+the current week or the last 7 or 30 days and lists sessions with `legs`, latest first.
+Each leg shows its start, the requested and actual models, who chose the switch, replies,
+failures and the sum of all four token counts. Under them the part of its own quota of each provider that
 answered at least once stands on its own line, or why it is not known: no reading of the accounts
 that served it there in the range, or no measured rise covering its replies. A provider whose
 attempts all failed has no such line: failed attempts use no quota. The timeline has no quota cards. A return to a provider starts a new leg. Selecting
@@ -2313,17 +2315,16 @@ even after a different period or Across providers was selected. Usage also offer
 sign-in filters and tokens. It assigns no quota shares. Forecast links to
 the same report. There is no Google pick, order, forecast or route.
 
-Its Forecast view draws `timeline` each minute, a card per provider with a switch for the
-weeks in that timeline. The balance opens the calculation. The plugin sets each reading's
-stale flag from its polling interval. The panel projects in ten-minute steps while the timeline
+Forecast reads `timeline` each minute. Each provider's card offers its weekly windows.
+The balance opens the calculation. The plugin sets each reading's stale flag from its polling interval. The panel projects in ten-minute steps while the timeline
 is within 15 minutes of the current time. The newer of the snapshot and timeline readings
 supplies the balance and reset. The timeline supplies past consumption.
 
-Forecast checks each account separately. A refused sign-in excludes that account. After a
-transient read failure the last fresh reading still counts. The snapshot marks a window
-`rolled` when its reset has passed. The panel applies the same rule if the reset falls between
-polls. A five-hour window starts full on the next use. A weekly window refills and advances
-to the next reset on its weekly schedule. Other stale readings stay out of the forecast.
+Forecast checks each account separately. HTTP 401 on the counted sign-in excludes the account.
+After a transient read failure the last fresh reading still counts. The panel accepts a full
+`rolled` window and applies the same refill if the reset falls between polls. A five-hour
+window starts full on the next use. A weekly window refills and advances to its next
+scheduled reset. Other stale readings stay out of the forecast.
 A limit change during the pace period excludes the affected account even across mixed plans.
 Forecast names excluded accounts and keeps projecting the others. Only when none can be
 projected does it keep history alone and give a reason.
@@ -2350,8 +2351,8 @@ usable total and the capacity line at that instant. The next account takes the r
 minutes of the step. If none remain, Ledger and Forecast show when access ends.
 A timed cooldown or rest delays service until it ends and all blocking limits reset.
 A scheduled account joins with its snapshot balance at the later of that time and its
-scheduled return. Until then it contributes neither balance nor capacity. The timeline identifies
-returning accounts whose model registration rules them out. An account without history can
+scheduled return. Until then it contributes neither balance nor capacity. The panel skips `ineligible`
+sign-ins for that model. An account without history can
 join at a pooled Claude pace. Where an individual pace is required it stays out until a pace
 can be measured. An indefinite pause contributes no forecast.
 Each model balance refills at its own reset, capped by the shared weekly balance.
@@ -2424,7 +2425,8 @@ Settings shows every account of both providers, one row each, and changes count 
   which keep the picked one.
 
 The pick opens the model editor in place. **Extra usage** owns its permission controls.
-**Other settings** holds the browser's email preference and a link to the host plugin manager. Leaving through it fires no `beforeunload`,
+**Other settings** holds the browser's email preference and a link to the host plugin manager.
+The preference also applies to the model preview. Opening the manager fires no `beforeunload`,
 so the page asks first while a change is being saved, or needs an answer because another page
 changed something too. A question that comes before a change has saved nothing, so leaving is free.
 

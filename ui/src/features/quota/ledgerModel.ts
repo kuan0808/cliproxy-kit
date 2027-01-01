@@ -1,6 +1,5 @@
 /**
- * Quota Ledger: one dense row per credential, grouped by provider, from the quota-pilot snapshot
- * with credentials already in routing order.
+ * Ledger keeps the snapshot order until the policy is available to match Settings.
  *
  * Pure: no React, no store, no clock of its own (`nowMs` is passed in).
  */
@@ -104,10 +103,6 @@ export interface LedgerGroup {
   accounts: number;
   /** Null while every account is in use; its figures cover the provider, whatever the search shows. */
   choice: QuotaPilotChoice | null;
-  /**
-   * Each window some account of the provider reports, by kind: its use summed over the accounts
-   * read, out of 100% for each account that has the window.
-   */
   pools: Record<string, LedgerPool | null>;
   /** Window kinds the provider said none of the accounts has, in column order. */
   noLimit: string[];
@@ -118,18 +113,15 @@ export interface LedgerGroup {
 export interface LedgerPool {
   /** Points left after removing balances that expire while their account is blocked. */
   left: number;
-  /**
-   * Distinct readings of this limit, with unknowns kept out of the mean. `off` is an account that is
-   * not in use: it has no figure here, read or not, and counts in none below.
-   */
+  /** An `off` segment preserves the account's place without contributing capacity. */
   segments: { label: string; used: number | null; off?: true; blocked?: true }[];
   stop?: WindowStop;
   stale: boolean;
   /** Percent used, added over the accounts in use that were read. */
   used: number;
-  /** 100% for each account in use with the window, read or not. */
+  /** Unread limits still count toward capacity. Excluded accounts do not. */
   capacity: number;
-  /** Accounts in use that were read; with 0 there is no mean. */
+  /** Zero means the totals are unknown, even when capacity is positive. */
   known: number;
   /** Accounts in use with the window not read yet: their use is not in `used`. */
   unread: LedgerRow[];
@@ -260,10 +252,8 @@ export function expiresDuringBlock(window: Reading, stop: WindowStop | null | un
 }
 
 /**
- * One window kind across a provider's accounts: what those read used, out of every account that has
- * it. An account the provider said has none is left out; one not read yet is named, not taken as 0;
- * one that is not in use keeps an empty segment and counts in nothing. While the choice leaves an
- * account out, one disabled on the proxy is in no figure, as in the plugin's count.
+ * Ledger and Usage must count the same accounts for a limit. A balance that expires during
+ * a block reduces what is left without increasing what was used.
  */
 export const poolOf = (
   all: LedgerRow[],

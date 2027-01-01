@@ -46,16 +46,16 @@
 | 從商店安裝失敗 | 面板只等 30 秒，從 GitHub 下載太慢就會失敗：改用[手動安裝](install.zh-TW.md#外掛)。 |
 | 桌面版的額度列還沒有額度 | 桌面版的對話在第一則回覆時才回報額度。 |
 | 插件底下沒有 Quota Pilot | 重新整理面板，並確認 `plugins.enabled: true`。 |
-| 額度提前恢復，proxy 仍拒絕那個帳號（`model_cooldown`、`All credentials for model … are cooling down`） | 閒置後先按**重新整理**讀取目前額度。若用量查詢顯示用量下降，想提前確認可等一分鐘再按一次。若是從回應標頭讀到用量下降，請等五分鐘。若帳號仍在冷卻，請檢查讀取是否失敗、方案是否改變，以及讀數是否符合[解除冷卻規則](architecture.md#the-proxys-cooldown-after-a-reset-in-place)。 |
+| 你請供應商重設額度後，proxy 仍拒絕那個帳號（`All credentials for model … are cooling down`） | 閒置後先按「更新額度」讀取目前額度。若用量查詢顯示用量下降，等一分鐘再按一次，讀數吻合且符合[重設時間條件](architecture.md#the-proxys-cooldown-after-a-reset-in-place)時就能提前確認。若是從回應標頭讀到用量下降，則等五分鐘讓帳本自動判定。檢查讀取是否失敗，以及方案或時段是否改變。同一時段較早的有效讀數仍可用來比對最高用量。 |
 | proxy 的 log 寫著 `plugin schema version 10 is not supported` | CLIProxyAPI 8.0.48 以前的版本不會載入這個 quota-pilot：把 CLIProxyAPI 更新到 8.0.66 以上，再重新啟動。 |
 | 額度列、Codex 狀態列或 `quota-session` 顯示 `先傳一則訊息，或檢查登入` | 這把金鑰的第一個請求獲接受後，就會顯示額度。傳送訊息後若仍未顯示，請檢查用戶端登入。一週沒有請求的金鑰，proxy 會視為沒用過。 |
 | Mac 很忙時，頁面或額度列變慢 | Homebrew 把 proxy 當成低優先的服務執行。在 `~/Library/LaunchAgents/sh.brew.cliproxyapi.plist` 加上 `ProcessType` `Interactive`（`plutil -replace ProcessType -string Interactive <檔案>`），再用 `launchctl bootout gui/$(id -u)/sh.brew.cliproxyapi` 和 `launchctl bootstrap gui/$(id -u) <檔案>` 重新載入。`brew services restart` 會重寫這個檔案。 |
 | 用量頁看不到 Codex 的對話 | Codex 還沒經過 proxy（見 [Codex 設定](connections.zh-TW.md)）。 |
 | 打開**細節**時，預測的線在夜裡變淡、變成虛線 | 那段時間沒有讀數：15 分鐘沒有請求，輪詢就會暫停，線會沿用每個帳號上一次的讀數，直到下一次讀取。不用處理。 |
-| 帳號沒有 5 小時時段 | 按**重新整理**並檢查是否讀取失敗。帳本明確標示沒有限制時，才表示方案沒有這項限制。否則可能還沒讀到。詳見[額度方塊](band.zh-TW.md#在-claude-code-裡)和[額度讀取規則](architecture.md#reading-quota)。 |
+| 帳號沒有 5 小時時段 | 按「更新額度」並檢查是否讀取失敗。帳本顯示「不適用」表示帳號沒有這項限制。「尚無讀數」表示還無法判斷。詳見[額度方塊](band.zh-TW.md#在-claude-code-裡)和[額度讀取規則](architecture.md#reading-quota)。 |
 | Fable 的每週額度用完時，對話就停住 | [加入替代模型](configuration.zh-TW.md#替代模型)，並開啟 `upstream.claude.model-level-cooling`。只有通過驗證的主要請求才會自動換模型。 |
 | 用量的 `每週 Fable` 大多是 `首次讀數前已用` | 帳號第一次讀到 Fable 額度時已經用掉的部分，沒辦法依專案或對話拆開；它會一直是一列，那幾天也一直畫斜線，直到那個帳號的 Fable 週額度重設。不用處理。 |
-| 帳本裡沒有 `每週 Fable` 的量表 | 按 **重新整理**，確認是否有讀取失敗。供應商下方若列出 Fable 沒有獨立額度，表示畫面中的帳號回報沒有另設 Fable 額度，Fable 用的是整週額度。沒有這段說明時，也可能是還沒讀到額度。詳見[額度讀取規則](architecture.md#reading-quota)。 |
+| 帳本裡沒有 `每週 Fable` 的量表 | 按「更新額度」並檢查是否讀取失敗。畫面上的帳號都沒有 Fable 讀數時，帳本會省略這一欄。在「預測」開啟「細節」，可查看只用共用週額度的預測帳號。詳見[額度讀取規則](architecture.md#reading-quota)。 |
 | 替代規則寫著 `無可用帳號` | 沒有任何啟用中的帳號登記了目標模型：登入方案有提供它的帳號，或改掉這條規則。`尚未檢查` 表示 proxy 還沒列出帳號的模型，或有帳號一個模型也沒列。 |
 | Claude Code 顯示 `API error · Retrying`，附上 `quota-pilot: … retrying it now` | quota-pilot 讓請求留在對話原本的帳號重試一次，保住 prompt 快取。重試有回應後這一輪就在原帳號繼續，失敗就由它寫的那個帳號接手。 |
 | 額度列顯示 `正在重試 · 2 分鐘` | 重試也卡住了。按 Esc 再送一次，對話就會換帳號。 |
@@ -85,12 +85,12 @@
 | `quota-pool` 說 `PROXY_ERROR` | proxy 回應其他 HTTP 狀態，包含重新導向：查看錯誤裡的狀態碼，把網址直接指向 CLIProxyAPI；指令不會跟隨重新導向。 |
 | 每個 verdict 都是 `unmeasured`，原因是 `inventory` 或 `registry` | 一分鐘後再查。若啟用中的帳號顯示 `registered_models: 0`，請替它註冊模型或停用該帳號。否則請依[額度池的判斷規則](architecture.md#the-pool)核對 proxy 的帳號清單和模型註冊資料。 |
 | verdict 是 `unmeasured`，原因是 `name_not_registered` | 沒有帳號註冊這個名稱：改用 proxy 列給用戶端的名稱，不加帳號的前綴。 |
-| verdict 是 `unmeasured`，原因是 `unread` | 讀到的帳號都低於門檻，而且有計入的帳號未讀到，或因 `not_in_use` 以外的原因沒有帳號計入。查看 `rows` 裡的 `counts`、`why_not`，以及每個帳號的 `read_failure` 和 `windows` 裡的 `read_at`、`stale`。尚未確認的讀數見[每週額度規則](architecture.md#the-pool)；頁面上的**重新整理**會重試到期的 Claude 和 Codex 額度讀取。 |
+| verdict 是 `unmeasured`，原因是 `unread` | 讀到的帳號都低於門檻，而且有計入的帳號未讀到，或因 `not_in_use` 以外的原因沒有帳號計入。查看 `rows` 裡的 `counts`、`why_not`，以及每個帳號的 `read_failure` 和 `windows` 裡的 `read_at`、`stale`。尚未確認的讀數見[每週額度規則](architecture.md#the-pool)；頁面上的「更新額度」會重試到期的 Claude 和 Codex 額度讀取。 |
 
 ## 隱私與安全
 
 - **單一擁有者。** proxy 的每一把用戶端金鑰都視為可信。proxy 接受過某把金鑰的請求後，這把金鑰就能讀到 Claude 和 Codex 帳號的額度（遮罩過的名稱，不含 email 或路徑）、哪些帳號開著，以及每個 Codex 帳號的點數餘額。對話的第一筆成功請求決定哪把金鑰能用[額度列](architecture.md#management-routes-and-the-page)替它命名、切換帳號。其他金鑰送出同一個對話 ID 時，會用它自己指定的模型，不會套用擁有者的路線。外掛只在記憶體裡記住這個對應，所以重新啟動後，要等擁有者下一輪成功，[才會再次生效](route-identity.md#route-ownership)。同一個對話 ID 一旦服務過另一把金鑰，兩把金鑰的額度列都不會再顯示這段對話，所以請勿讓不同的金鑰共用同一個 Claude 對話 ID。只把金鑰給你願意讓他看到用量和 Codex 點數餘額的人；從 proxy 移除的金鑰最多還能讀這些內容一週。不要求金鑰的 proxy，只要最近一週服務過不帶金鑰的請求，任何連得到它的人都能讀到同樣的內容；開啟金鑰之後，直到它第一次收到帶金鑰的請求為止也是如此。透過 [`quota-pool`](clients.zh-TW.md#給-agent-用)，金鑰還能讀到每個帳號註冊了幾個模型、[額度讀取失敗或逾時的資訊](architecture.md#the-pool)、quota-pilot 不讀取的帳號屬於哪些供應商，以及外掛的版本；schema 2 還會讀到每個帳號的所有時段，以及新對話最可能分到哪個帳號和原因。金鑰也能讓 quota-pilot 提早讀取帳號額度，最多每分鐘一次。加上 `--session` 時，金鑰只能讀一段對話，而且必須是它自己有一輪主要對話成功、沒有其他金鑰被服務過的對話。
-- **Antigravity Business。** 在管理面板按「重新整理」時，外掛可將已驗證的專案 ID 和該登入的 token 送到供應商的額度端點。讀數只保留在記憶體中。用戶端金鑰無法要求查詢或讀取結果。詳見 [Google 產品](architecture.md#google-products)。
+- **Antigravity Business。** 在管理面板按「更新額度」時，外掛可將已驗證的專案 ID 和該登入的 token 送到供應商的額度端點。讀數只保留在記憶體中。用戶端金鑰無法要求查詢或讀取結果。詳見 [Google 產品](architecture.md#google-products)。
 - **留在本機。** 狀態和用量檔案放在 proxy 使用者的 `~/.cache/cliproxy-kit/`，用戶端金鑰只存雜湊。macOS 和 Linux 的檔案權限為 0600。Windows 上，外掛會把資料夾設為只有執行 proxy 的使用者和 SYSTEM 能存取。若無法變更現有資料夾的權限，外掛會回報 `data folder not closed to other users`，並繼續使用該資料夾。請檢查誰能存取資料夾和檔案，個別檔案另設的權限仍然有效。外掛拒絕使用目錄接合點當作資料夾。詳見[資料夾檢查方式](architecture.md#files)。除了轉送的請求，外掛只會用帳號既有的 token 呼叫供應商自己的用量和帳號資料端點，以及查詢裝置名稱的 DNS。
 - **用戶端的檔案。** 它不讀 Claude Code 或 Codex 的檔案。標題和專案來自請求、額度列，以及你要求時的 `quota-session`，存在 `usage/sessions.json` 和它的 `.changes` 檔，和 token 記錄分開。
 - **額度列送出的內容。** 額度列每 10 秒向 `ANTHROPIC_BASE_URL` 讀取快照，帶著 Claude Code 用的用戶端金鑰、對話 ID 和模型。要等這個網址回過 quota-pilot 的快照，它才會再附上對話的標題、開始時的資料夾，以及 repository 的根目錄和 remote（放在 header 裡，不會進 proxy 的請求記錄），也才會讀你這台裝置上的對話記錄來找標題。不是 quota-pilot 的 gateway 永遠收不到這些資料。[讀取期限與連線上限](architecture.md#quota-band)會限制沒有回應時的等待時間。

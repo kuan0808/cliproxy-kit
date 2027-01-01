@@ -135,8 +135,8 @@ at once, and **Undo** takes it back.
 **Usage** shows which projects, sessions and devices used your quota. Choose the weekly limit
 or a model such as Fable. On phones, the last activity appears below each share.
 
-See the current window, 7 days or 30 days. **Across providers** follows a session that moved between
-them.
+See the current window, 7 days or 30 days. To follow a session that switched providers,
+select **All**, then **Across providers**.
 
 <br clear="all">
 
@@ -149,8 +149,8 @@ them.
 
 **Forecast** shows how long the remaining quota may last and when it refills. Fable also uses
 Claude's shared weekly quota and pauses when the account hits its 5-hour limit. An account
-without a separate Fable limit can still serve it on the shared week. Forecast accounts for
-timed pauses and carries Claude's demand over to the remaining accounts when one is excluded.
+without a separate Fable limit can still serve it on the shared week. Switch between the shared
+week and Fable to see a forecast across Claude plans, including scheduled returns.
 If a forecast is unavailable, the chart keeps the history and explains why.
 
 Pick a pace and history range above the chart. **Details** shows each account's rate and

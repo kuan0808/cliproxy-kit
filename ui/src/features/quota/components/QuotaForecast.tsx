@@ -3,9 +3,8 @@
  * continued at a chosen pace, with when the week runs out and when no account can serve; a picked
  * point tells when it serves again. Each card's Details switch adds each account's line, every
  * account full, the resets, how each stretch was known and the accounts' list. The window, Weekly or
- * a model's own week, is the page's, shared with the Usage view. Figures come from quota-pilot's
- * timeline route; the dashed line is a pace continued, not a prediction, and the view says how it is
- * made at the balance.
+ * a model's own week, is the page's, shared with the Usage view. The dashed line uses the
+ * same local projection as Ledger so that their dates agree at the opening pace and range.
  */
 
 import {
@@ -725,8 +724,7 @@ function ForecastChart({
         ? chosen
         : null;
 
-  // When no account can serve: one point on the forecast line and one line of words, called the
-  // week running out when that is what it is.
+  // Prefer weekly exhaustion over an earlier interruption when both fall within the chart.
   const firstEmpty = run?.weekEmptyAtMs ?? run?.emptyAtMs;
   const empty = firstEmpty && firstEmpty > now ? firstEmpty : null;
   const emptyText =

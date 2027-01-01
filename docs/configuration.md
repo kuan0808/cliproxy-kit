@@ -60,7 +60,7 @@ requests without a session. The page's preview does not know quota-pilot is ther
 
 To replace Fable with Opus, also turn on the proxy's per-model cooldown
 for Claude (`upstream.claude.model-level-cooling: true`), or one Fable refusal holds the whole
-account back. Beside such a rule, the Ledger says when the setting is off or could not be checked.
+account back. **Settings** warns beside the rule if this option is off or cannot be checked.
 
 </details>
 
@@ -90,15 +90,15 @@ or return. Polling, grouping and rest durations must stay positive. Saving keeps
 | `transfer.remind_below_percent` | In `suggest` mode, set a whole percentage from 1 to 50 for a [low-quota reminder](#low-quota-reminders). Default 0 turns it off. |
 | `idle_poll_minutes` | Whole minutes between background checks while the proxy sees traffic. Default 10, range 1 to 1,440 (one day). |
 | `context_lengths` | Override the context window for up to 256 models, each from 1 to 2,147,483,647 tokens. Set this for a custom target whose size is unknown. |
-| `account_order` | Rank equally ready accounts per provider by `reset_first` (the default), `most_left` or `listed`. Use the Ledger's account references for a list. |
+| `account_order` | Rank equally ready accounts per provider by `reset_first` (the default), `most_left` or `listed`. Use [account references](panel.md#serving-accounts) for a list. |
 | `accounts_in_use` | Choose [which accounts are used](#accounts-in-use) per provider, from when and until when. A provider left out uses all of them. |
 | `switching` | Set `refill_soon_minutes` from 0 to 60 and `move_after_idle_hours` and `return_after_idle_hours` from 0 to 23. |
 | `recovery` | Set `retry_window_seconds`, `rest_window_minutes`, `first_rest_minutes` and `max_rest_minutes`. The first rest cannot exceed the maximum. |
 
 #### Accounts in use
 
-`accounts_in_use` keeps your choice of accounts for `claude` and `codex`. List each account by its
-reference from the Ledger:
+`accounts_in_use` keeps your choice of accounts for `claude` and `codex`. Use one
+[account reference](panel.md#serving-accounts) per entry.
 
 ```yaml
 policy:
@@ -128,9 +128,9 @@ policy:
   Codex over WebSocket, its default, shows only `Bad Request`.
 - An account that is off, new, used only until a set time or standing in for others never pays with
   [extra usage](#claude-extra-usage).
-- `quota-pool`, the low-quota reminder and the Forecast count only the accounts in use and those
-  standing in for them. An account that is off is still read, so its quota and reset times stay
-  current.
+- `quota-pool` and the low-quota reminder count only accounts in use and those standing in for
+  them. The proxy keeps reading accounts that are off.
+  See [scheduled returns in Forecast](panel.md#good-to-know).
 - A few requests [never ask Quota Pilot](architecture.md#limitations) and do not follow the choice.
 - Write a time with its zone, such as `2099-01-04T08:00:00Z` or `2099-01-04T16:00:00+08:00`.
   A time in quotes is kept as written. Without quotes it may be stored in its standard form, such as

@@ -1,9 +1,6 @@
 /**
- * Quota Ledger view: one card per provider. Its windows are the columns, named once; the first row
- * is the provider's pool in each window, then one row per account in routing order, read from the
- * quota-pilot snapshot. Settings can show the same rows in a model's pick order.
- *
- * All maths lives in ledgerModel.ts and pickModel.ts; this file is layout only.
+ * Settings reuses the Ledger rows in model pick order. The provider totals and estimates belong
+ * to the full Ledger, since a model can have a different set of eligible accounts.
  */
 
 import type { Policy } from '../accountChoice';
@@ -86,7 +83,7 @@ export interface QuotaLedgerProps {
   resolvedTheme: ResolvedTheme;
   /** Opens the Forecast view on a window (`7d`, `7d_fable`), from a pool's "runs out" line. */
   onOpenForecast?: (kind: string, provider?: string) => void;
-  /** Opens the provider’s accounts in Settings. */
+  /** Opens the account menu in Settings, including for a duplicate sign-in. */
   onOpenSettings?: (to: SettingsPlace) => void;
   /** A change on Settings is not saved yet, so leaving for a page of the panel asks first. */
   saving?: boolean;
@@ -684,9 +681,7 @@ function PoolCell({
 }
 
 /**
- * When a weekly window's pool runs out at the last 24 hours' pace, that it lasts the week, or that
- * the readings cannot tell, in plain words; pressing it opens the Forecast view on that window,
- * which says why.
+ * A known block takes priority over a projected date. Forecast explains missing estimates.
  */
 function RunsOut({
   kind,
@@ -782,7 +777,7 @@ function LedgerRowItem({
   // Only what needs attention: an account that cannot serve, the one new sessions get, the
   // sessions on it. Its routing order is the order of the rows.
   const target = useContext(Navigation)?.visit.target;
-  // When every limit was read, if at one time; said once, under the account when it has several.
+  // Suppress repeated ages when several limits share an observation time.
   const readAt = row.windows.every((w) => w.observedAtMs === row.windows[0].observedAtMs)
     ? (row.windows[0]?.observedAtMs ?? null)
     : null;
@@ -1062,7 +1057,7 @@ function ReadingAge({
   status = '',
 }: {
   at: number | null;
-  /** The reading whose age the account's row says already: the same words say nothing new. */
+  /** Omit an age that matches the account's common reading time. */
   said?: number | null;
   now: number;
   status?: string;
