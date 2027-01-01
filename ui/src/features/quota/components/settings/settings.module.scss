@@ -24,6 +24,16 @@
   --ink: var(--text-primary);
   --soft: var(--text-secondary);
 }
+/* The panel's White theme keeps its surfaces white here too, and the tray as gray as its others. */
+:global([data-theme='white']) :is(.settings, .help, .find) {
+  --tray: var(--bg-tertiary);
+  --plate: var(--bg-primary);
+  --hair: #e8e8e8;
+  --track: #e8e8e8;
+  --dots: #c4c4c4;
+  --node: #efefef;
+  --quiet-fill: #bebebe;
+}
 :global([data-theme='dark']) :is(.settings, .help, .find) {
   --tray: #1e1c19;
   --plate: #292622;

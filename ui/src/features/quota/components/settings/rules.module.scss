@@ -16,6 +16,7 @@
   --stop-ink: #8c2a1b;
   --fill: color-mix(in srgb, var(--text-primary) 9%, transparent);
 }
+:global([data-theme='white']) :is(.preview, .numbers) { --node: #efefef; }
 :global([data-theme='dark']) :is(.preview, .numbers) {
   --node: #37322d;
   --stop-ink: var(--warning-text);
