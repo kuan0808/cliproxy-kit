@@ -1,9 +1,18 @@
-import { describe, expect, setSystemTime, test } from 'bun:test';
+import { beforeAll, describe, expect, setSystemTime, test } from 'bun:test';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import i18n from '@/i18n';
+import { QuotaForecastView } from '@/features/quota/components/QuotaForecast';
 import { projectedTimeline } from '@/features/quota/pages/outlook';
-import { lastingOf } from '@/features/quota/timelineModel';
+import { accountsAt, lastingOf, stopsOf } from '@/features/quota/timelineModel';
+import { formatQuotaDeadline, formatTime } from '@/features/quota/usageFormat';
 import { normalizeQuotaPilotSnapshot } from '@/services/api/quotaPilot';
 import type { QuotaPilotTimeline } from '@/types';
 import { NOW_MS, rawSnapshot } from './fixtures/quotaPilotSnapshot';
+
+beforeAll(async () => {
+  await i18n.changeLanguage('en');
+});
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -51,6 +60,8 @@ const timelineOf = (accounts: { name: string; left: number; perHour: number }[])
             kind: '7d',
             accounts: accounts.map(({ name, left, perHour }) => ({
               id: `claude-${name}.json`,
+              label: `${name}•••`,
+              marks: [],
               left,
               counted: true,
               plan: name === 'a' ? 'Max 5x' : 'Pro',
@@ -74,8 +85,16 @@ describe('projecting measured demand across plans', () => {
       { name: 'b', left: 0.24, perHour: 2 },
     ]);
     history.toMs = NOW_MS;
+    history.fromMs = NOW_MS - 7 * DAY;
     history.untilMs = NOW_MS + 7 * DAY;
+    history.range = '7d';
     const view = history.providers[0].views[0];
+    view.sinceMs = history.fromMs;
+    view.capacity = 2;
+    view.left = 0.72;
+    view.forecast = view.accounts.map((a) => a.id);
+    view.unread = [];
+    view.estimated = [];
     view.pooled = [[NOW_MS, 0.72, 2]];
     view.paces = [{
       pace: '24h',
@@ -125,6 +144,137 @@ describe('projecting measured demand across plans', () => {
     expect(run.projection?.basis).toBe('combined');
     expect(run.points[0]).toEqual([NOW_MS, 0.72, 0.48, 0.24]);
     expect(Math.abs(run.weekEmptyAtMs! - NOW_MS - 18 * HOUR)).toBeLessThanOrEqual(HOUR / 3);
+  });
+
+  const render = ({ history, snapshot }: ReturnType<typeof scenario>, kind: string) => {
+    setSystemTime(NOW_MS);
+    try {
+      return renderToStaticMarkup(createElement(QuotaForecastView, {
+        snapshot,
+        state: { status: 'ready', failure: null, timeline: history, latest: history },
+        tab: 'claude',
+        kind,
+        range: '7d',
+        pace: '24h',
+        details: ['claude'],
+        search: '',
+        resolvedTheme: 'light',
+        onKind: () => {},
+        onRange: () => {},
+        onPace: () => {},
+        onDetails: () => {},
+      }));
+    } finally {
+      setSystemTime();
+    }
+  };
+
+  test('a spent dedicated model limit cannot hide a usable shared week', () => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    a.windows.push({ ...a.windows[0], kind: '7d_fable', remaining: 0 });
+    b.absent.push('7d_fable');
+    const { views } = trial.history.providers[0];
+    const [first, other] = views[0].accounts;
+    views.push({
+      ...views[0],
+      kind: '7d_fable',
+      accounts: [{ ...first, left: 0, points: [[NOW_MS, 0]] }, other],
+      pooled: [[NOW_MS, 0.24, 2]],
+      left: 0.24,
+      paces: [{ ...views[0].paces[0] }],
+    });
+    const html = render(trial, '7d_fable');
+    expect(html).toContain('class="bigValue">24%');
+    expect(html).toContain('Runs out around');
+    expect(html).toContain('class="forecastLine"');
+    expect(html).toContain('For b•••, Fable uses only');
+    views[1].paces[0].burn = 0;
+    const idle = render(trial, '7d_fable');
+    expect(idle).toContain('class="bigValue">24%');
+    expect(idle).toContain('Not enough history');
+    expect(idle).not.toContain('class="forecastLine"');
+
+    views[1].paces[0].burn = 0.01;
+    b.windows[1].remaining = 0;
+    const blocked = render(trial, '7d_fable');
+    expect(blocked).toContain('class="bigValue">24%');
+    const headline = blocked.split('class="headline"')[1].split('</div>')[0];
+    expect(headline).toContain('5-hour quota used up');
+    expect(headline).toContain(formatTime(NOW_MS + 5 * HOUR, 'en'));
+  });
+
+  test('a timed return missing from history names the account without inventing a pace', () => {
+    const trial = scenario();
+    const [, b] = trial.snapshot.providers.claude.credentials;
+    b.use = 'off';
+    b.useUntilMs = NOW_MS + HOUR;
+    const view = trial.history.providers[0].views[0];
+    view.accounts.pop();
+    view.pooled = [[NOW_MS, 0.48, 1]];
+    view.capacity = 1;
+    view.left = 0.48;
+    b.windows[1].remaining = 0;
+    expect(project(trial)).toMatchObject({ unknown: 'no_pace', unknownAccounts: [b.id] });
+    const html = render(trial, '7d');
+    expect(html).toContain('No measured pace · b•••');
+    expect(html).not.toContain(b.id);
+    expect(html).toContain(`Available again ${formatQuotaDeadline(NOW_MS + 5 * HOUR, 'en')}`);
+    expect(html).toContain('role="slider"');
+    b.useUntilMs = null;
+    expect(project(trial).points[0]).toEqual([NOW_MS, 0.48, 0.48]);
+  });
+
+  test.each(['lent', 'filling'] as const)('%s stops drawing quota at the stated time', (use) => {
+    const trial = scenario();
+    const [a] = trial.snapshot.providers.claude.credentials;
+    trial.snapshot.providers.claude.credentials.pop();
+    trial.history.providers[0].views[0].accounts.pop();
+    a.use = use;
+    a.useUntilMs = NOW_MS + HOUR;
+    const run = project(trial);
+    expect(run.points[6][2]).toBeCloseTo(0.44);
+    expect(run.points[12][2]).toBe(run.points[6][2]);
+    expect(run.points[6][1]).toBe(0);
+    expect(run.points[12][1]).toBe(0);
+    expect(run.emptyAtMs).toBe(a.useUntilMs);
+    expect(run.weekEmptyAtMs).toBeNull();
+    expect(render(trial, '7d')).toContain('Temporary access ends');
+    expect(lastingOf(timeline(trial)).claude['7d']).toMatchObject({
+      untilMs: a.useUntilMs,
+      temporary: true,
+    });
+  });
+
+  test('access expiring between steps hands the remaining minutes to the next account', () => {
+    const trial = scenario();
+    const [a] = trial.snapshot.providers.claude.credentials;
+    a.use = 'lent';
+    a.useUntilMs = NOW_MS + HOUR / 12;
+    const run = project(trial);
+    expect(run.points[1][2]).toBeCloseTo(0.48 - 0.04 / 12);
+    expect(run.points[1][0]).toBe(a.useUntilMs);
+    expect(run.points[1][1]).toBeCloseTo(0.24);
+    expect(run.points[2][3]).toBeCloseTo(0.24 - 0.04 / 12);
+    expect(run.points[2][2]).toBe(run.points[1][2]);
+    expect(run.projection?.pauses.some(({ start }) => start === a.useUntilMs)).toBe(false);
+  });
+
+  test('an expired loan cannot cover the other account’s weekly outage', () => {
+    const trial = scenario();
+    const [a, b] = trial.snapshot.providers.claude.credentials;
+    a.use = 'lent';
+    a.useUntilMs = NOW_MS + HOUR;
+    const result = timeline(trial);
+    const view = result.providers[0].views[0];
+    const run = view.paces[0];
+    expect(run.weekEmptyAtMs).toBe(run.emptyAtMs);
+    expect(run.weekBackAtMs).toBe(NOW_MS + 100 * HOUR);
+    expect(run.projection?.pauses).toEqual([]);
+    const at = stopsOf(view, run, NOW_MS).find((s) => s.t === NOW_MS + 15 * HOUR)!;
+    expect(at).toMatchObject({ left: 0, capacity: 1 });
+    expect(accountsAt(view, run, at)).toEqual([{ id: b.id, label: b.label, left: 0 }]);
+    expect(run.points[at.row][2]).toBeCloseTo(0.44);
   });
 
   test('a removed account cannot contribute its demand to a smaller pool', () => {
@@ -238,9 +388,9 @@ describe('projecting measured demand across plans', () => {
 });
 
 describe('a model shares the Claude week', () => {
-  const forecast = (used: number, lastUseHoursAgo = 0, fiveHourPause = false) => {
+  const forecast = (used: number, lastUseHoursAgo = 0, fiveHourPause = false, modelLeft?: number) => {
     const account = fiveHourPause ? cred('a', 0.48, 96, 0.25, 4) : cred('a', 0.48, 96);
-    const left = fiveHourPause ? 0.48 : 0.24;
+    const left = modelLeft ?? (fiveHourPause ? 0.48 : 0.24);
     account.windows.push({ ...account.windows[0], kind: '7d_fable', remaining: left });
     const history = timelineOf([{ name: 'a', left: 0.48, perHour: 2 }]);
     history.toMs = NOW_MS;
@@ -301,6 +451,15 @@ describe('a model shares the Claude week', () => {
     const afterHour = (points: number[][]) => points.find(([at]) => at === NOW_MS + HOUR)![1];
     expect(afterHour(week.points)).toBeCloseTo(0.48 - 0.02 / 3, 6);
     expect(afterHour(run.points)).toBeCloseTo(afterHour(week.points), 6);
+  });
+
+  test('a smaller Fable balance stops falling throughout the shared five-hour pause', () => {
+    const { run, week } = forecast(0.06, 0, true, 0.01);
+    const back = NOW_MS + 4 * HOUR;
+    expect(week.backAtMs).toBe(back);
+    expect(run.backAtMs).toBe(back);
+    expect(run.points[6][1]).toBeCloseTo(run.points[24][1], 8);
+    expect(run.weekEmptyAtMs).toBeGreaterThan(back);
   });
 
   test('Fable runs out first at its total pace, even when the last active pace is higher', () => {

@@ -2012,6 +2012,24 @@ describe("a bar's card and the view's controls", () => {
     expect(table({ projects }, { search: 'cliproxy' })).not.toContain(label);
   });
 
+  test('a window without projects still shows quota after a Tokens selection', () => {
+    const visit = { choices: new Map([['columns', 'tokens']]) };
+    const usage = report({ projects: [], before_log: 0, outside: 0, used: 0 });
+    const markup = renderToStaticMarkup(
+      createElement(
+        Navigation.Provider,
+        { value: { visit, open: () => {} } },
+        createElement(UsageTable, {
+          usage, currentUsed: 0.25, windowLabel: 'Week', search: '', now: NOW_MS,
+        })
+      )
+    );
+    expect(markup).toContain('Not recorded on this computer');
+    expect(markup).toContain('25%');
+    expect(markup).not.toContain('No recent activity');
+    expect(visit.choices.get('columns')).toBe('tokens');
+  });
+
   test('the visible label names which side is short in Traditional Chinese', async () => {
     const language = i18n.language;
     try {

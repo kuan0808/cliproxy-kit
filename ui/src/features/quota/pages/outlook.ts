@@ -58,11 +58,18 @@ function fivePerWeek(a: AccountFacts, points: [number, number][]): number | null
 
 export const figure = (left: number) => (left > 0 && left < 1 ? '<1' : Math.round(left));
 
+/** A model inherits both the shared balance and any interruption of this account. */
+interface WeekStep {
+  left: number;
+  from: number;
+}
+
 interface Sim {
   id: string;
   pace: number;
   ratio: number | null;
-  sharedWeek?: number[];
+  week: WeekStep[];
+  until: number;
   left: number;
   resetAt: number;
   five: number;
@@ -70,14 +77,17 @@ interface Sim {
   from: number;
 }
 
-function simulate(sims: Sim[], now: number) {
+function simulate(sims: Sim[], times: number[], model: boolean) {
+  const now = times[0];
   const points: number[][] = [];
   const waits: { start: number; end: number }[] = [];
   let last = now;
   let holder: Sim | null = null;
-  const free = (s: Sim, at: number) => at >= s.from && s.left > 0 && s.five > 0;
-  for (let at = now; at <= now + WEEK; at += STEP) {
+  const free = (s: Sim, at: number) =>
+    at >= s.from && at < s.until && s.left > 0 && s.five > 0;
+  for (const [index, at] of times.entries()) {
     for (const s of sims) {
+      if (at >= s.until) continue;
       if (at >= s.resetAt) {
         if (s.left === 0) s.from = Math.max(s.from, s.resetAt);
         s.left = 1;
@@ -90,15 +100,24 @@ function simulate(sims: Sim[], now: number) {
       }
     }
     const balances = sims.map((s) => {
-      const cap = s.sharedWeek ? s.sharedWeek[points.length] : 1;
-      if (cap === 0) s.left = 0;
-      return Math.min(cap, s.left);
+      if (!model) {
+        const from = s.five === 0 ? Math.max(s.from, s.fiveAt) : s.from;
+        s.week.push({ left: s.left, from });
+        return s.left;
+      }
+      const shared = s.week[points.length];
+      s.from = Math.max(s.from, shared.from);
+      if (shared.left === 0) s.left = 0;
+      return Math.min(shared.left, s.left);
     });
-    points.push([at, balances.reduce((sum, left) => sum + left, 0), ...balances]);
-    if (at === now + WEEK) break;
-    // Sessions stay with their account, so the one at work goes on until it cannot.
+    const usable = balances.reduce(
+      (sum, left, i) => sum + (at < sims[i].until ? left : 0),
+      0
+    );
+    points.push([at, usable, ...balances]);
+    if (index === times.length - 1) break;
+    // Sessions go on with their account until it can no longer serve.
     if (!holder || !free(holder, at)) {
-      // During a wait two accounts may return in one step. The earlier one starts first.
       const waiting = !holder && at > now;
       holder = null;
       for (const s of sims) {
@@ -107,17 +126,16 @@ function simulate(sims: Sim[], now: number) {
         if (!waiting) break;
       }
     }
-    if (holder) {
-      const from = at - holder.from < STEP ? Math.max(holder.from, last) : at;
-      if (from > last) waits.push({ start: last, end: from });
-      last = at + STEP;
-      const available = holder.ratio ? holder.five / holder.ratio : Infinity;
-      const fall = Math.min((holder.pace * STEP) / HOUR, available, holder.left);
-      holder.left = Math.max(0, holder.left - fall);
-      if (holder.ratio !== null) {
-        if (holder.fiveAt === Infinity) holder.fiveAt = at + 5 * HOUR;
-        holder.five = fall >= available ? 0 : Math.max(0, holder.five - fall * holder.ratio);
-      }
+    if (!holder) continue;
+    const from = at - holder.from < STEP ? Math.max(holder.from, last) : at;
+    if (from > last) waits.push({ start: last, end: from });
+    last = times[index + 1];
+    const available = holder.ratio ? holder.five / holder.ratio : Infinity;
+    const fall = Math.min((holder.pace * (last - at)) / HOUR, available, holder.left);
+    holder.left = Math.max(0, holder.left - fall);
+    if (holder.ratio !== null) {
+      if (holder.fiveAt === Infinity) holder.fiveAt = at + 5 * HOUR;
+      holder.five = fall >= available ? 0 : Math.max(0, holder.five - fall * holder.ratio);
     }
   }
   return { points, waits, last };
@@ -136,8 +154,17 @@ export function projectedTimeline(
   const providers = history.providers.map((group) => {
     const provider = group.provider;
     if (provider !== 'claude' && provider !== 'codex') return group;
-    const weekly = new Map<string, number[]>();
+    const weekly = new Map<string, WeekStep[]>();
     const credentials = snapshot?.providers[provider]?.credentials ?? [];
+    // Model and provider steps must coincide. End temporary access at the exact
+    // instant, including when another account takes over between ten-minute ticks.
+    const times = new Set(Array.from({ length: WEEK / STEP + 1 }, (_, i) => now + i * STEP));
+    for (const { use, useUntilMs: end } of credentials) {
+      if ((use === 'lent' || use === 'filling') && end && end > now && end < now + WEEK) {
+        times.add(end);
+      }
+    }
+    const steps = [...times].sort((a, b) => a - b);
     const project = (view: QuotaPilotTimelineView): QuotaPilotTimelineView => {
       const measured = view.paces.find((p) => p.pace === pace);
       const past = (
@@ -171,8 +198,15 @@ export function projectedTimeline(
         const scheduled = cred.use === 'off' && cred.useUntilMs && cred.useUntilMs > now
           ? cred.useUntilMs : null;
         if (cred.use === 'new' || (cred.use === 'off' && !scheduled)) return [];
-        return [{ a, cred, scheduled }];
+        if (scheduled && scheduled >= now + WEEK) return [];
+        const temporary = cred.use === 'lent' || cred.use === 'filling';
+        const until = temporary ? cred.useUntilMs ?? Infinity : Infinity;
+        return until > now ? [{ a, cred, scheduled, until }] : [];
       });
+      // The plugin omits switched-off accounts from history. There is no measured
+      // pace for their return, even though their current limits may be known.
+      const missing = included.filter(({ a, scheduled }) => scheduled && !members.has(a.id));
+      if (missing.length) return past('no_pace', missing.map(({ a }) => a.id));
       const samePool = view.accounts.length === included.length &&
         included.every(({ a }) => members.has(a.id));
       const combined =
@@ -182,7 +216,7 @@ export function projectedTimeline(
       const sims: Sim[] = [];
       const scopes = new Set<string>();
       const rates = new Map<string, number>();
-      for (const { a, cred, scheduled } of included) {
+      for (const { a, cred, scheduled, until } of included) {
         const { id, cannot } = a;
         const account = members.get(id);
         const windows = cred.windows.filter(
@@ -214,8 +248,8 @@ export function projectedTimeline(
           (account.plan !== a.plan || Math.abs(account.left - left) > 0.0001))) {
           return past('limit_changed', [id]);
         }
-        const sharedWeek = model ? weekly.get(id) : undefined;
-        if (model && !sharedWeek) return past('no_week');
+        const sharedWeek = model ? weekly.get(id) : [];
+        if (!sharedWeek) return past('no_week');
         if (model && provider === 'claude' && !combined) return past();
         const rate = combined ?? paceOf(account.points, now, hours);
         if (rate === null) return past('no_pace', [id]);
@@ -239,7 +273,8 @@ export function projectedTimeline(
         sims.push({
           id,
           pace: rate,
-          sharedWeek,
+          week: sharedWeek,
+          until,
           ratio: fivePerWeek(a, points),
           left,
           resetAt: week.resetAtMs ?? Infinity,
@@ -248,11 +283,14 @@ export function projectedTimeline(
           from: Math.max(scheduled ?? now, cannot ? cannot.until ?? Infinity : now),
         });
       }
-      const { points, waits, last } = simulate(sims, now);
-      if (!model) {
-        sims.forEach(({ id }, i) => weekly.set(id, points.map((p) => p[i + 2])));
-      }
-      const empty = points.find(([, left]) => left === 0)?.[0] ?? null;
+      const { points, waits, last } = simulate(sims, steps, model);
+      if (!model) sims.forEach(({ id, week }) => weekly.set(id, week));
+      const expires = new Map(
+        sims.filter((s) => s.until <= now + WEEK).map((s) => [s.id, s.until])
+      );
+      const end = Math.max(...sims.map((s) => s.until));
+      // Losing access to the last account is distinct from spending all its quota.
+      const empty = points.find(([at, left]) => at < end && left === 0)?.[0] ?? null;
       const stop = waits[0]?.start ?? (last < now + WEEK ? last : null);
       const start = points[0][1];
       const projection: QuotaPilotTimelinePace = {
@@ -261,6 +299,8 @@ export function projectedTimeline(
         projection: {
           basis: combined ? 'combined' : 'active',
           rates,
+          ...(expires.size && { expires }),
+          ...(end <= now + WEEK && { untilMs: end }),
           pauses: waits.filter(({ start }) =>
             start > now && points.some(([at, left]) => at === start && left > 0)
           ),

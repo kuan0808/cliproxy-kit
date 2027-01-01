@@ -820,6 +820,21 @@ describe('a row in the hand', () => {
     await point('pointercancel', window, 0);
   });
 
+  test('manual order can reverse two blocked accounts sorted by their return times', async () => {
+    proxy.claude = ['a', 'b'];
+    proxy.more.a = { windows: [windowOf('7d', 0, '28T09:00')] };
+    proxy.more.b = { windows: [windowOf('7d', 0, '25T09:00')] };
+    await openSettings();
+    expect(layout()).toBe('ba|');
+    await keyOn(cover('a'), 'ArrowUp');
+    await until(() => proxy.writes.length > 0);
+    expect(proxy.writes[0].account_order.claude).toEqual({
+      by: 'listed',
+      accounts: ['acc_a', 'acc_b'],
+    });
+    expect(layout()).toBe('ab|');
+  });
+
   test('by key: up and down, first and last, and the focus stays on the row', async () => {
     await openSettings();
     await run(() => cover('a').focus());

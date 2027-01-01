@@ -848,6 +848,7 @@
     "pace_burn": "Около {{value}}/ч",
     "pace_idle": "Нет расхода за {{pace}}",
     "pace_runs_out": "Закончится примерно {{when}}",
+    "access_ends": "Временный доступ до {{when}}",
     "pace_lasts": "По оценке хватит до {{when}}",
     "unknown_paused": "Аккаунт на паузе · {{accounts}}",
     "unknown_no_pace": "Нет данных о расходе · {{accounts}}",

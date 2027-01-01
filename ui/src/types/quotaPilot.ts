@@ -876,6 +876,10 @@ export interface QuotaPilotTimelinePace {
   projection?: {
     basis: 'combined' | 'active';
     rates: Map<string, number>;
+    /** End of temporary access, by account. The balance is still its own after it leaves. */
+    expires?: Map<string, number>;
+    /** End of service if every account leaves during the forecast. */
+    untilMs?: number;
     pauses: { start: number; end: number }[];
   };
   pace: QuotaPilotPace;

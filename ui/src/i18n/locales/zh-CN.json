@@ -776,6 +776,7 @@
     "pace_burn": "每小时约 {{value}}",
     "pace_idle": "近 {{pace}} 未使用",
     "pace_runs_out": "预计 {{when}} 用完",
+    "access_ends": "{{when}} 结束接手",
     "pace_lasts": "预计可用到 {{when}}",
     "unknown_paused": "账号暂停中 · {{accounts}}",
     "unknown_no_pace": "暂无用量可估算 · {{accounts}}",

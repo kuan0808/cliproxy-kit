@@ -698,7 +698,9 @@ function RunsOut({
   const when = at ? `${formatDay(at, locale)} ${formatTime(at, locale)}` : '';
   const text = stop
     ? windowStopText(t, stop, kind, now, locale)
-    : t(lasting?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', { when });
+    : lasting?.temporary && !lasting.weekEmptyAtMs
+      ? t('quota_forecast.access_ends', { when })
+      : t(lasting?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.lasts', { when });
   if (!lasting || !onOpenForecast) return <span className={styles.stop}>{text}</span>;
   return (
     <button

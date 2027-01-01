@@ -613,6 +613,18 @@ describe('when a pool runs out', () => {
     },
   };
 
+  test('the end of temporary access does not promise quota beyond that time', () => {
+    const markup = render({
+      lasting: {
+        codex: {
+          '7d': { weekEmptyAtMs: null, untilMs: Date.parse('2026-10-08T06:00:00Z'), temporary: true },
+        },
+      },
+    });
+    expect(markup).toContain('>Temporary access ends 10/8 06:00<');
+    expect(markup).not.toContain('Lasts past');
+  });
+
   test('the total says it per window; a provider of one account says it on that account', () => {
     const markup = render({ lasting });
     expect(markup).toContain(`>Runs out around 10/6 12:00<`);

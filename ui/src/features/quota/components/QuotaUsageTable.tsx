@@ -134,7 +134,8 @@ export function UsageTable({
   const noQuota =
     tokensOnly ||
     (usage.mode === 'all' && usage.providers.length > 0 && usage.providers.every((p) => p.observed));
-  const columns: Columns = noQuota ? 'tokens' : picked;
+  // Without projects there is no column switch. Keep any quota-only rows reachable.
+  const columns: Columns = noQuota ? 'tokens' : usage.projects.length ? picked : 'quota';
   const [open, setOpen] = useVisitState<Record<string, boolean>>('open', {});
   const [more, setMore] = useVisitState<Record<string, boolean>>('more', {});
   const [detail, setDetail] = useVisitState<string | null>('detail', null);

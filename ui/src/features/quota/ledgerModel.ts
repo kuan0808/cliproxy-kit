@@ -252,13 +252,21 @@ export function expiresDuringBlock(window: Reading, stop: WindowStop | null | un
  * one that is not in use keeps an empty segment and counts in nothing. While the choice leaves an
  * account out, one disabled on the proxy is in no figure, as in the plugin's count.
  */
-const poolOf = (all: LedgerRow[], kind: string, limited: boolean, now: number): LedgerPool | null => {
+export const poolOf = (
+  all: LedgerRow[],
+  kind: string,
+  limited: boolean,
+  now: number,
+  sharedWeek = false
+): LedgerPool | null => {
   const rows = accountRows(limited ? all.filter(enabled) : all);
   // The opaque scope is reused across durations. Deduplicate within one provider and kind.
   const distinct = new Map<string, { row: LedgerRow; window: LedgerWindow }>();
   const unread: LedgerRow[] = [];
   for (const row of rows) {
-    const window = row.windows.find((w) => w.kind === kind);
+    // Only Forecast knows which accounts can serve a model on their shared week.
+    const limit = sharedWeek && row.absent.includes(kind) ? '7d' : kind;
+    const window = row.windows.find((w) => w.kind === limit);
     if (!window) {
       if (!row.absent.includes(kind)) unread.push(row);
       continue;

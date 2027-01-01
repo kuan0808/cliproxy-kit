@@ -499,6 +499,31 @@ describe('the way in and out', () => {
     expect([layout(), proxy.writes]).toEqual(['cab|', []]);
   });
 
+  test('a failed policy refresh keeps the last reading and retries the policy', async () => {
+    await openSettings();
+    const answer = globalThis.fetch;
+    let reads = 0;
+    globalThis.fetch = (async (input, init) => {
+      if (String(input).endsWith('/schema') && ++reads === 1) {
+        return new Response(null, { status: 503 });
+      }
+      return answer(input, init);
+    }) as typeof fetch;
+    try {
+      await press(tab('ledger'));
+      await press(tab('settings'));
+      await until(() => button('Retry'));
+      expect(document.body.textContent).toContain('Last reading · Service unavailable');
+      expect(layout()).toBe('cab|');
+      await press(button('Retry'));
+      await until(() => reads > 1 && !button('Retry'));
+      expect(document.body.textContent).not.toContain('Last reading');
+      expect(proxy.writes).toEqual([]);
+    } finally {
+      globalThis.fetch = answer;
+    }
+  });
+
   test('a read that failed is said once, beside its Retry and nothing to search', async () => {
     proxy.status = 503;
     await openPage();

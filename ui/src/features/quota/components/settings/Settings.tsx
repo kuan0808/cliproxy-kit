@@ -71,7 +71,7 @@ export function Settings({
 }: SettingsProps) {
   const { store, now, leaveFor } = useDesk();
   const state = useSettingsState(store);
-  const { status, failure: unread, schema, policy, world, asking, consent } = state;
+  const { failure: unread, schema, policy, world, asking, consent } = state;
   const v = useSay(now);
   const { t } = v;
   const box = useRef<HTMLElement>(null);
@@ -160,12 +160,12 @@ export function Settings({
     part.onArrive
   );
   // A saved policy alone cannot tell which accounts may pay or how requests will be routed.
+  const retry = () => {
+    if (!policy || unread) void store.load();
+    if (!world || failure) bumpUsageVersion();
+  };
+  const why = unread ?? failure;
   if (!world || !policy) {
-    const why = status === 'unavailable' ? unread : failure;
-    const retry = () => {
-      if (!policy) void store.load();
-      if (!world) bumpUsageVersion();
-    };
     return (
       <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
         {why ? (
@@ -214,7 +214,7 @@ export function Settings({
     <>
       <section ref={box} className={styles.settings} aria-label={t('quota_settings.title')}>
         {!listed && !searching && unshown(schema) && <Repair />}
-        {failure && <ReadProblem failure={failure} retained />}
+        {why && <ReadProblem failure={why} retained onRetry={retry} />}
         {searching ? (
           <Found search={search} hits={hits} onGo={go} />
         ) : listed ? (

@@ -2326,7 +2326,13 @@ same account's projected weekly balance before choosing the next account and rec
 interruptions. A missing weekly projection for any eligible account leaves the model without
 a projection. The model can therefore run out earlier than the shared week, never later.
 Both methods apply the observed five-hour to weekly consumption ratio where available.
-Each account refills at its own reset. A temporary pause cannot end before both its
+A model inherits the shared account's five-hour pauses even when it has a slower measured
+pace. A shared-only account can keep serving the model after the dedicated limits run out.
+Temporary access ends at `use_until`. The account keeps its own balance, which leaves the
+usable total and the capacity line at that instant. The next account takes the remaining
+minutes of the step. If none remain, Ledger and Forecast show when access ends. When the timeline omits an account due back during
+the forecast, the panel identifies the missing pace and keeps history visible.
+Each account refills at its own reset while available. A temporary pause cannot end before both its
 scheduled return and any blocking reset. An indefinite pause contributes no forecast. A model
 week is limited by the smaller of its own and the shared weekly balances. With the shared week
 empty, the family balance remains visible but the chart starts at zero usable quota. Historical
@@ -2359,8 +2365,8 @@ changed its limit are listed with Details on, or to answer a search. The pace op
 the range on 7 days, for each opening of the page.
 
 Settings requires a saved policy and the full account snapshot before showing any choices.
-On a first failure, **Retry** requests each missing source. A failed snapshot refresh
-preserves the last account list with a warning. A snapshot from Usage lacks payment details
+On a first failure, **Retry** requests each missing source. A failed policy or snapshot
+refresh preserves the last reading with a warning. Retry reads the failed sources again. A snapshot from Usage lacks payment details
 and cannot serve as the first full reading.
 
 Settings shows every account of both providers, one row each, and changes count at once

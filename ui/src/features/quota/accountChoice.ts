@@ -758,7 +758,7 @@ export function laidOut(
   for (const ref of on) if (!used.includes(ref)) next = turnOn(w, next, ref, now);
   for (const ref of rest) if (used.includes(ref)) next = leave(w, next, ref, null, now);
   const { by } = orderOf(next, provider);
-  const queue = queueOf(serving(w, next, provider, now), by).map((a) => a.reference);
+  const queue = displayQueue(serving(w, next, provider, now), by).map((a) => a.reference);
   return sameValue(queue.filter(Boolean), on)
     ? next
     : orderBy(next, provider, 'listed', [...on, ...rest, ...listOf(p, provider)]);

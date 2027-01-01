@@ -13,6 +13,7 @@ import {
   buildLedger,
   inLedgerOrder,
   inUse,
+  poolOf,
   waitingForReading,
   windowStop,
   type LedgerGroup,
@@ -56,6 +57,7 @@ import {
   areaPath,
   around,
   dayTicks,
+  forecastCapacity,
   lineD,
   linePoints,
   marksAt,
@@ -344,7 +346,20 @@ function ProviderForecast({
   const model = view.kind === '7d' ? '' : modelOf(view.kind);
   const noteId = useId();
   const [explained, setExplained] = useState(false);
-  const pool = group?.pools[view.kind];
+  const active = view.accounts.filter((a) => !a.removed);
+  const measured = active.filter((a) => a.counted);
+  const held = measured.length;
+  // Membership comes from the model history even if its pace cannot be projected.
+  // Ledger and Usage still count only the dedicated model limits.
+  const eligible = model && group
+    ? group.rows.filter((row) => active.some((a) => a.id === row.key))
+    : [];
+  const sharedOnly = accountRows(eligible).filter((row) =>
+    inUse(row) && row.absent.includes(view.kind) && measured.some((a) => a.id === row.key)
+  );
+  const pool = sharedOnly.length
+    ? poolOf(eligible, view.kind, !!group?.choice?.limited, now, true)
+    : group?.pools[view.kind];
   const off = group && !accountRows(group.rows).some(inUse);
   // A historical balance can outlive every live reading for this provider.
   const unread = group && !off && !pool && !group.noLimit.includes(view.kind) &&
@@ -365,6 +380,9 @@ function ProviderForecast({
       : []
   );
   const date = (ms: number) => formatQuotaDeadline(ms, locale);
+  const returning = run?.unknown === 'no_pace' ? group?.rows.filter((row) =>
+    row.use === 'off' && row.useUntilMs && run.unknownAccounts.includes(row.key)
+  ) : undefined;
   const pausesByDay = new Map<string, string[]>();
   if (details) {
     for (const { start, end } of pauses) {
@@ -376,15 +394,6 @@ function ProviderForecast({
       pausesByDay.set(day, times);
     }
   }
-  const active = view.accounts.filter((a) => !a.removed);
-  const measured = active.filter((a) => a.counted);
-  const held = measured.length;
-  const sharedOnly = model && group
-    ? accountRows(group.rows).filter((row) =>
-        inUse(row) && row.absent.includes(view.kind) &&
-        measured.some((a) => a.id === row.key && view.forecast.includes(a.id))
-      )
-    : [];
   const observed = Math.min(...measured.map((a) => a.observedAtMs ?? 0));
   const marks = marksIn(view, timeline.fromMs, now);
   const resets = marks.filter((m) => m.mark === 'reset').length;
@@ -470,12 +479,16 @@ function ProviderForecast({
             <p className={styles.pace}>
               {run.unknown ? (
                 t(`quota_forecast.unknown_${known(run.unknown) ? run.unknown : 'other'}`, {
-                  accounts: unknownLabels(view, run).join(t('quota_usage.list_separator')),
+                  accounts: unknownLabels(view, run, group?.rows).join(t('quota_usage.list_separator')),
                 })
               ) : run.weekEmptyAtMs ? (
                 <span>{t('quota_forecast.pace_runs_out', { when: date(run.weekEmptyAtMs) })}</span>
               ) : (
-                <strong>{t('quota_forecast.pace_lasts', { when: stamp(timeline.untilMs) })}</strong>
+                <strong>
+                  {run.projection?.untilMs
+                    ? t('quota_forecast.access_ends', { when: stamp(run.projection.untilMs) })
+                    : t('quota_forecast.pace_lasts', { when: stamp(timeline.untilMs) })}
+                </strong>
               )}
             </p>
           )}
@@ -516,6 +529,20 @@ function ProviderForecast({
       )}
 
       <div className={styles.notes}>
+        {returning?.map((row) => {
+          const block = windowStop(row.windows, view.kind, now);
+          // Access to a weekly balance also requires a usable five-hour window.
+          const five = windowStop(row.windows, '5h', now);
+          if (!row.useUntilMs || row.readFailure || row.resting || !row.windows.length ||
+            block?.resetAtMs === null || five?.resetAtMs === null ||
+            row.windows.some((w) => w.stale || w.confirming)) return null;
+          const at = Math.max(row.useUntilMs, block?.resetAtMs ?? 0, five?.resetAtMs ?? 0);
+          return (
+            <p key={row.key}>
+              {row.label} · {t('quota_forecast.return_at', { when: date(at) })}
+            </p>
+          );
+        })}
         {!stopped && run?.weekBackAtMs && (
           <p className={styles.recovery}>
             {t('quota_forecast.return_at', { when: date(run.weekBackAtMs) })}
@@ -698,9 +725,12 @@ function ForecastChart({
   const emptyText =
     empty === null
       ? ''
-      : t(empty === run?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.empty_mark', {
-          when: `${formatDay(empty, locale)} ${formatTime(empty, locale)}`,
-        });
+      : t(
+          empty === run?.projection?.untilMs
+            ? 'quota_forecast.access_ends'
+            : empty === run?.weekEmptyAtMs ? 'quota_forecast.runs_out' : 'quota_forecast.empty_mark',
+          { when: `${formatDay(empty, locale)} ${formatTime(empty, locale)}` }
+        );
   const showLabel = details && width >= 400;
   const emptyRef = useRef<SVGTextElement>(null);
   // The words' measured size, their top from the baseline; guessed until the page has drawn them.
@@ -749,6 +779,7 @@ function ForecastChart({
             ),
           }))
       : [];
+    const ends = [...new Set(run?.projection?.expires?.values())].sort((a, b) => a - b);
     const capacity = details
       ? [
           stepPoints(
@@ -758,10 +789,12 @@ function ForecastChart({
             now
           ),
           view.forecast.length > 0
-            ? [
-                [nowX, yOf(f, view.forecast.length)],
-                [xOf(f, timeline.untilMs), yOf(f, view.forecast.length)],
-              ]
+            ? stepPoints(
+                f,
+                [now, ...ends].map((at) => [at, forecastCapacity(view, run, at)]),
+                now,
+                timeline.untilMs
+              )
             : [],
         ]
       : [];
@@ -831,7 +864,7 @@ function ForecastChart({
     const figure = s.capacity > 0
       ? t('quota_forecast.account_left', { value: formatShare(s.left, locale) }) +
         ' · ' + t('quota_forecast.accounts', { count: s.capacity })
-      : t('quota_ledger.not_reported');
+      : t(s.forecast ? 'quota_ledger.none_on' : 'quota_ledger.not_reported');
     const back = servesAgainAt(run, s);
     return {
       when,

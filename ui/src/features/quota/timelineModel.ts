@@ -42,7 +42,12 @@ export const paceOf = (view: QuotaPilotTimelineView, pace: QuotaPilotPace) =>
  * When a provider's week runs out at the pace the view opens on; null when it lasts. Unknown when
  * the readings cannot carry that pace on: then neither is claimed.
  */
-export type Lasting = { weekEmptyAtMs: number | null; untilMs: number; unknown?: true };
+export type Lasting = {
+  weekEmptyAtMs: number | null;
+  untilMs: number;
+  temporary?: true;
+  unknown?: true;
+};
 
 /**
  * Each provider's weekly windows at the opening pace, by provider then window kind (`7d`,
@@ -58,7 +63,8 @@ export function lastingOf(
       if (run && (view.forecast.length > 0 || (run.unknown && run.unknown !== 'no_reading')))
         (out[p.provider] ??= {})[view.kind] = {
           weekEmptyAtMs: run.weekEmptyAtMs,
-          untilMs: timeline.untilMs,
+          untilMs: run.projection?.untilMs ?? timeline.untilMs,
+          ...(run.projection?.untilMs && { temporary: true as const }),
           ...(run.unknown ? { unknown: true as const } : {}),
         };
     })
@@ -83,10 +89,23 @@ export const UNKNOWN_CODES = [
 /** The labels of the accounts a pace with no forecast names, as the view lists them. */
 export function unknownLabels(
   view: QuotaPilotTimelineView,
-  pace: QuotaPilotTimelinePace
+  pace: QuotaPilotTimelinePace,
+  rows: readonly { key: string; label: string }[] = []
 ): string[] {
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
-  return pace.unknownAccounts.map((id) => labels.get(id) ?? '•••');
+  return pace.unknownAccounts.map(
+    (id) => labels.get(id) ?? rows.find((row) => row.key === id)?.label ?? '•••'
+  );
+}
+
+export function forecastCapacity(
+  view: QuotaPilotTimelineView,
+  pace: QuotaPilotTimelinePace | null,
+  at: number
+) {
+  const expires = pace?.projection?.expires;
+  if (!expires) return view.forecast.length;
+  return view.forecast.filter((id) => at < (expires.get(id) ?? Infinity)).length;
 }
 
 /** A point the chart's card can speak for: one the pool was at, or one the forecast reaches. */
@@ -117,7 +136,8 @@ export function stopsOf(
   const points = pace?.points ?? [];
   points.forEach((p, row) => {
     if (p[0] <= now || points[row + 1]?.[0] === p[0]) return;
-    stops.push({ t: p[0], left: p[1], capacity: view.forecast.length, forecast: true, row });
+    const capacity = forecastCapacity(view, pace, p[0]);
+    stops.push({ t: p[0], left: p[1], capacity, forecast: true, row });
   });
   return stops;
 }
@@ -239,11 +259,12 @@ export function accountsAt(
   const labels = new Map(view.accounts.map((a) => [a.id, a.label]));
   if (stop.forecast && pace) {
     const point = pace.points[stop.row] ?? [];
-    return view.forecast.map((id, i) => ({
-      id,
-      label: labels.get(id) ?? '•••',
-      left: point[i + 2] ?? 0,
-    }));
+    const expires = pace.projection?.expires;
+    return view.forecast.flatMap((id, i) =>
+      stop.t >= (expires?.get(id) ?? Infinity)
+        ? []
+        : [{ id, label: labels.get(id) ?? '•••', left: point[i + 2] ?? 0 }]
+    );
   }
   return view.accounts.flatMap((a) => {
     if (!a.counted || (a.untilMs !== null && stop.t >= a.untilMs)) return [];

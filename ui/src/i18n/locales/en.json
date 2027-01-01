@@ -800,6 +800,7 @@
     "pace_burn": "About {{value}}/h",
     "pace_idle": "No usage in {{pace}}",
     "pace_runs_out": "Runs out around {{when}}",
+    "access_ends": "Temporary access ends {{when}}",
     "pace_lasts": "Estimated through {{when}}",
     "unknown_paused": "Account paused · {{accounts}}",
     "unknown_no_pace": "No measured pace · {{accounts}}",

@@ -58,14 +58,16 @@ export function EmptyReport({
 export function ReadProblem({
   failure,
   retained = false,
+  onRetry = bumpUsageVersion,
 }: {
   failure: ReadFailure;
   retained?: boolean;
+  onRetry?: () => void;
 }) {
   const { t } = useTranslation();
   const why = failureText(t, failure);
   const retry = (
-    <button type="button" className="btn btn-secondary" onClick={bumpUsageVersion}>
+    <button type="button" className="btn btn-secondary" onClick={onRetry}>
       {t('quota_settings.retry')}
     </button>
   );
