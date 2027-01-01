@@ -190,6 +190,13 @@ describe('a permission', () => {
     ]);
   });
 
+  test('offers used-up accounts in the order of the account list, the first to return first', () => {
+    const out = (until: number) => ({ cannot: { why: '5h', until }, fiveLeft: 0 }) as const;
+    const w = worldWith([has('a', out(NOW + 3e6)), has('b', out(NOW + 1e6)), has('c')]);
+    const by = { ...PLAIN, credential_order: { claude: { by: 'weekly_reset' } } } as Policy;
+    expect(payable(w, by, NOW).map((a) => a.reference)).toEqual(['acc_c', 'acc_b', 'acc_a']);
+  });
+
   test('takes no alias', () => {
     const w = { ...all(), models: { claude: [FABLE, 'Fable[1m]', 'claude-*'], codex: [] } };
     expect(payableModels(w)).toEqual([FABLE]);

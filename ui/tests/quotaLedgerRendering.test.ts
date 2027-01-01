@@ -1035,6 +1035,22 @@ describe('what the plugin is still confirming or could not read', () => {
     expect(line(2, true)).toContain('Updated 2\u00a0min ago');
   });
 
+  test('an account with credits and no quota reading still says its quota is unknown', () => {
+    const markup = variant((raw) => {
+      const provider = (raw.providers as Record<string, { credentials: Record<string, unknown>[] }>)
+        .claude!;
+      const bob = bobOf(raw);
+      Object.assign(bob, {
+        windows: [], use: undefined, reason: 'quota unknown', unavailable: false,
+        credits: { state: 'some', balance: 42, read_at: new Date(NOW_MS).toISOString() },
+      });
+      provider.credentials = [bob];
+    });
+    const row = markup.slice(markup.indexOf('b•••'));
+    expect(row).toContain('42 left');
+    expect(row).toMatch(/>quota unknown</i);
+  });
+
   test("an account's credits say their age only when it is not the row's", () => {
     const line = (minutes: number, stale = false) => {
       const markup = variant((raw) => {

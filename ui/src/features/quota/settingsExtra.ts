@@ -16,7 +16,7 @@ import {
   payMode,
   payOrder,
   pays,
-  queueOf,
+  displayQueue,
   sameRule,
   serving,
   unpaidOf,
@@ -89,7 +89,7 @@ export function inPayOrder(w: World, p: Policy) {
 /** The accounts a permission can name: those in use first, and none that is gone or unproven. */
 export function payable(w: World, p: Policy, now: number): AccountFacts[] {
   const s = serving(w, p, 'claude', now);
-  return [...queueOf(s, orderOf(p, 'claude').by), ...s.rest].filter(
+  return [...displayQueue(s, orderOf(p, 'claude').by), ...s.rest].filter(
     (a) => a.reference && a.cannot?.why !== 'removed'
   );
 }

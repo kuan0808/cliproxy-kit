@@ -790,7 +790,7 @@ function LedgerRowItem({
     row.windows.some((w) => !w.kind.startsWith('7d_') && !w.kind.includes('@')) &&
     row.windows.every((w) => w.kind.startsWith('7d_') || w.kind.includes('@') ||
       (!w.stale && w.remaining > 0 && (w.resetAtMs === null || w.resetAtMs > now)));
-  const unread = !groupKinds.size && !row.credits && !row.readFailure && !row.sameAs &&
+  const unread = !groupKinds.size && !row.readFailure && !row.sameAs &&
     row.reason === 'quota unknown';
   const hasState =
     state || blocked || access?.why === 'cooling' || access?.why === 'rest' || available;
