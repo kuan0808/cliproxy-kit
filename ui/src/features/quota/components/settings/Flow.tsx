@@ -54,7 +54,7 @@ import {
 } from '../../settingsRules';
 import { useSettingsState } from '../../settingsStore';
 import { unpaidText, useSay } from '../../settingsWords';
-import { modelName } from '../../usageFormat';
+import { asTitle, modelName } from '../../usageFormat';
 import { Group, Item, Layer } from '../Layer';
 import { show, useArrival, type PartProps } from './goto';
 import { Grip, Plus } from './pieces';
@@ -71,7 +71,6 @@ const NOBODY: World = {
 
 const pathName = (t: TFunction, { key, model }: Pick<PathOf, 'key' | 'model'>) =>
   isPattern(key) ? fallbackSource(t, key) : modelName(model);
-const asTitle = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 type Open = { what: 'add' | 'codex'; el: HTMLElement } | null;
 

@@ -229,6 +229,9 @@ export function kindLabel(t: TFunction, kind: string, locale?: string): string {
   return slot === 'secondary' ? `${name} · ${t('quota_ledger.secondary')}` : name;
 }
 
+/** A reason is written for inside a sentence; one that stands alone begins with a capital. */
+export const asTitle = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 export function spentWindowReason(t: TFunction, reason: string, locale?: string): string | null {
   const spent = /^(\d+[dhms](?:#secondary)?) quota used up$/.exec(reason);
   if (!spent) return null;

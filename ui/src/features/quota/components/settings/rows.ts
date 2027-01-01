@@ -32,7 +32,7 @@ import { orderOf } from '../../settingsDraft';
 import { usable } from '../../settingsExtra';
 import type { SettingsState } from '../../settingsStore';
 import { allPaid, paidText, ruleKey, type Voice } from '../../settingsWords';
-import { kindLabel, modelName } from '../../usageFormat';
+import { asTitle, kindLabel, modelName } from '../../usageFormat';
 
 type Asking = NonNullable<SettingsState['asking']>;
 
@@ -174,7 +174,7 @@ export function rowOf(v: Voice, w: World, p: Policy, a: AccountFacts, now: numbe
       const other = otherSpent(a);
       if (!other) return [say('week_spent'), true];
       const window = kindLabel(t, other.kind, v.locale);
-      return [t('quota_ledger.reason_window_used', { window }), true];
+      return [asTitle(t('quota_ledger.reason_window_used', { window })), true];
     }
     if (why === 'cooling') return [t('quota_ledger.reason_cooling'), true];
     if (use === 'new') return [a.reference ? v.say('fresh') : say('unnamed')];

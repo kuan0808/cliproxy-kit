@@ -71,7 +71,7 @@ describe('QuotaLedger rendering', () => {
       },
     })!;
     const html = render({ snapshot: { status: 'live', snapshot: live, failure: null } });
-    expect(html).toContain('quota unknown');
+    expect(html).toContain('Quota unknown');
     expect(html).not.toContain('class="extraReading"');
   });
 
@@ -103,7 +103,7 @@ describe('QuotaLedger rendering', () => {
     try {
       for (const [locale, hours, reason] of [
         ['en', '8 hours', '8-hour quota used up'],
-        ['ru', '8 часов', 'квота за период «{hours}» исчерпана'],
+        ['ru', '8 часов', 'Квота за период «{hours}» исчерпана'],
         ['zh-CN', '8小时', '{hours}额度已用完'],
         ['zh-TW', '8小時', '{hours}額度已用完'],
       ]) {
@@ -304,7 +304,7 @@ describe('QuotaLedger rendering', () => {
     expect(markup).toContain('>Weekly Fable </span>100% left<span aria-hidden="true">~</span>');
     expect(markup).toContain('Stale <span class="ageValue">Updated 4\u00a0hours\u00a0ago</span>');
     expect(markup).toContain('>Weekly </span>0% left<');
-    expect(markup).toContain('weekly quota used up');
+    expect(markup).toContain('Weekly quota used up');
     expect(markup).toContain('No reading yet'); // The second account lacks a Fable window.
     expect(markup).not.toContain('Seq ');
     expect(markup).not.toContain('>Plugin settings<');
@@ -790,21 +790,21 @@ describe('the choice of accounts', () => {
 
   test('says it before the reason, with the time when it has one', () => {
     const says = (use: Use) => routing(page(chosen(use, on, [1, 2])))[0];
-    expect(says({ use: 'off' })).toBe('Not used for now weekly quota used up');
+    expect(says({ use: 'off' })).toBe('Not used for now Weekly quota used up');
     expect(says({ use: 'off', use_until: FRIDAY })).toStartWith(
-      `Not used until ${formatDayTime(Date.parse(FRIDAY), 'en').replace(/\u00a0/g, ' ')} weekly`
+      `Not used until ${formatDayTime(Date.parse(FRIDAY), 'en').replace(/\u00a0/g, ' ')} Weekly`
     );
-    expect(says({ use: 'new' })).toStartWith('New, not used yet weekly quota used up');
+    expect(says({ use: 'new' })).toStartWith('New, not used yet Weekly quota used up');
     // One that takes over reads in normal strength and is not set back.
     for (const use of ['lent', 'filling']) {
       const html = page(chosen({ use, use_until: FRIDAY }, on, [2, 2]));
-      expect(routing(html)[0]).toStartWith('Taking over for now weekly quota used up');
+      expect(routing(html)[0]).toStartWith('Taking over for now Weekly quota used up');
       expect(html).toContain('<span class="limit">Taking over for now</span>');
       expect(html).not.toContain('data-unused');
     }
     // A time that has passed promises nothing.
     expect(says({ use: 'off', use_until: '2026-10-03T23:00:00Z' })).toStartWith(
-      'Not used for now w'
+      'Not used for now W'
     );
   });
 
@@ -918,7 +918,7 @@ describe('the choice of accounts', () => {
         await run(() => total.click());
         expect(note.hidden).toBe(true);
         const links = host.querySelectorAll<HTMLButtonElement>('[aria-haspopup="dialog"]');
-        expect(links[0].textContent).toContain('weekly quota used up');
+        expect(links[0].textContent).toContain('Weekly quota used up');
         expect(links[1].textContent).toContain('First for new sessions');
         expect(links[2].textContent).toContain('Available');
         expect(links[2].getAttribute('aria-label')).toContain('c•••');
@@ -1041,7 +1041,7 @@ describe('what the plugin is still confirming or could not read', () => {
     });
     const row = markup.slice(markup.indexOf('b•••'));
     expect(row).toContain('42 left');
-    expect(row).toMatch(/>quota unknown</i);
+    expect(row).toMatch(/>Quota unknown</);
   });
 
   test("an account's credits say their age only when it is not the row's", () => {

@@ -66,6 +66,7 @@ import {
   ledgerReset,
   windowStopText,
   modelName,
+  asTitle,
   spentWindowReason,
 } from '../usageFormat';
 import { projectedTimeline, figure } from '../pages/outlook';
@@ -840,7 +841,7 @@ function LedgerRowItem({
           {coolingParts(t, access.until, now, locale).join(' · ')}
         </span>
       ) : blocked ? (
-        <span className={styles.blocked}>{reason}</span>
+        <span className={styles.blocked}>{asTitle(reason)}</span>
       ) : access?.why === 'rest' && access.until !== null ? (
         <span className={styles.resting}>
           {t('quota_ledger.resting', {
@@ -854,7 +855,7 @@ function LedgerRowItem({
           {priority && ` · ${t('quota_ledger.next')}`}
         </span>
       ) : unread || row.reason === 'non-weekly quota measured' ? (
-        <span>{reason}</span>
+        <span>{asTitle(reason)}</span>
       ) : null}
     </>
   );
