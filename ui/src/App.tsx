@@ -128,7 +128,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [visit, setVisit] = useState<Visit>(firstVisit);
   const sharedTab = !live || types.includes(pickedTab) ? pickedTab : 'all';
   const left = visit.left && (!live || types.includes(visit.left.tab)) ? visit.left.tab : undefined;
-  const tab = visit.target?.provider ?? left ??
+  const tab =
+    visit.target?.provider ??
+    left ??
     (visit.firstProvider && sharedTab === 'all' && types[1] ? types[1] : sharedTab);
 
   // The panel owns the URL. History gets an opaque index only, never a session or account.

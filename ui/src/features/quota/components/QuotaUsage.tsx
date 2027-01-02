@@ -141,7 +141,9 @@ export function QuotaUsage({
   const scope =
     picked && (tab === 'all' || (picked.provider !== '' && picked.provider === tab))
       ? picked.scope
-      : left && back ? back : fallback;
+      : left && back
+        ? back
+        : fallback;
   const place = isTotal(scope) ? scope : (held.find((c) => c.id === scope)?.reference ?? '');
   useEffect(() => {
     if (scope) writeQuotaUiState({ usage: { tab, window: kind, scope: place } });

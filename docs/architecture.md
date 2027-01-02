@@ -2189,7 +2189,8 @@ four views as tabs (Ledger, Usage, Forecast, Settings). Settings replaces the pr
 with Undo and Help. Ledger and Forecast offer search when there are more than six sign-ins.
 Usage offers search when a provider is listed, and Settings once loaded. The selected limit
 follows links between Ledger, Usage and Forecast. The page keeps ordinary view,
-provider, window, Usage period and Forecast detail choices in `quota-pilot.uiState`.
+provider, window, Usage period and Forecast detail choices in `quota-pilot.uiState`, with the
+accounts Usage showed last (below).
 An in-memory visit holds private selections, open rows, search, focus and scroll for Back.
 Browser history carries only an index. A return reads the current report again.
 
