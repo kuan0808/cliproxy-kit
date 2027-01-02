@@ -559,7 +559,7 @@ test('after browser Back and Forward, the next drill-down returns on the first B
  * usage log still holds a Codex account the proxy no longer serves. With `twin`, Claude's second
  * sign-in is alice's account again, which the usage report does not list apart.
  */
-async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
+async function mountOneCodexAccount({ removed = false, twin = false, references = false } = {}) {
   localStorage.clear();
   submitKey('fixture');
   const calls: URL[] = [];
@@ -580,6 +580,16 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
         },
       }
     : rawSnapshot;
+  if (references) {
+    const named = Object.entries(snapshot.providers).map(([provider, view]) => [
+      provider,
+      {
+        ...view,
+        credentials: view.credentials.map((c) => ({ ...c, reference: 'acc_' + c.auth_index })),
+      },
+    ]);
+    Object.assign(snapshot, { providers: Object.fromEntries(named) });
+  }
   globalThis.fetch = (async (input: string) => {
     const url = new URL(input, 'http://localhost');
     calls.push(url);
@@ -625,9 +635,10 @@ async function mountOneCodexAccount({ removed = false, twin = false } = {}) {
     },
     lastAccount: () => lastUsage()?.get('account'),
     lastRange: () => lastUsage()?.get('range'),
-    pressedScopes: () =>
+    calls,
+    pressedScopes: (host = page.host) =>
       [
-        ...page.host.querySelectorAll(
+        ...host.querySelectorAll(
           '[role=group][aria-label="Whose usage"] button[aria-pressed=true]'
         ),
       ].map((b) => b.textContent),
@@ -656,6 +667,54 @@ test('Usage starts on Claude without changing All on Ledger, Forecast or reload'
     }
   } finally {
     if (page.host.isConnected) page.unmount();
+    globalThis.fetch = original;
+  }
+});
+
+test('a reload brings back the accounts Usage showed, All included, without storing who they are', async () => {
+  const original = globalThis.fetch;
+  const [, bob] = rawSnapshot.providers.claude.credentials;
+  const first = await mountOneCodexAccount({ references: true });
+  let { page } = first;
+  const { carol, lastAccount, lastRange, pressedScopes } = first;
+  const tab = () =>
+    page.host.querySelector('[aria-label="Provider"] button[aria-pressed=true]')?.textContent;
+  const click = async (match: (b: HTMLButtonElement) => boolean, name: string) => {
+    const button = [...page.host.querySelectorAll('button')].find(match);
+    expect(button, name).toBeDefined();
+    await page.run(() => button!.click());
+  };
+  const all = (b: HTMLButtonElement) => /^All\s*\(\d+\)$/.test(b.textContent ?? '');
+  const chip = (label: string) => (b: HTMLButtonElement) =>
+    b.matches('.scopeChip') && b.textContent === label;
+  const reload = async () => {
+    const before = [tab(), lastAccount(), lastRange(), pressedScopes(page.host)];
+    page.unmount();
+    first.calls.length = 0;
+    page = await mount(<App />);
+    expect([tab(), lastAccount(), lastRange(), pressedScopes(page.host)]).toEqual(before);
+    expect(localStorage.getItem('quota-pilot.uiState')).not.toMatch(/example\.com|\.json|•/);
+  };
+  try {
+    await click((b) => b.id === 'view-usage', 'Usage');
+    expect(tab()).toStartWith('Claude');
+    await reload();
+    await click(chip(bob.label), "bob's chip");
+    expect(lastAccount()).toBe(bob.id);
+    await reload();
+    await click((b) => b.matches('.lensCard') && /^5-hour/.test(b.textContent ?? ''), '5-hour');
+    await reload();
+    await click(all, 'the All filter');
+    expect(tab()).toStartWith('All');
+    await reload();
+    await click(chip(carol.label), "carol's chip");
+    expect(lastAccount()).toBe(carol.id);
+    await reload();
+    // The filter every view shares is still the one picked.
+    await click((b) => b.id === 'view-ledger', 'Ledger');
+    expect(tab()).toStartWith('All');
+  } finally {
+    page.unmount();
     globalThis.fetch = original;
   }
 });

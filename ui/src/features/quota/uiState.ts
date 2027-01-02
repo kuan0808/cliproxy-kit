@@ -14,7 +14,12 @@ export type QuotaUiState = {
   usagePeriod?: UsagePeriod;
   /** Usage by provider, or the sessions that crossed providers. */
   usageView?: UsageView;
+  /** What Usage showed last, for a reload of it. */
+  usage?: UsagePlace;
 };
+
+/** Whose usage: `scope` is a provider's total or an account's opaque reference, else empty. */
+export type UsagePlace = { tab: QuotaTabId; window: string; scope: string };
 
 export type UsagePeriod = 'now' | '7d' | '30d';
 export const USAGE_PERIODS: readonly UsagePeriod[] = ['now', '7d', '30d'];
@@ -52,6 +57,12 @@ export const readQuotaUiState = (): QuotaUiState | null => {
         ? parsed.usagePeriod
         : undefined,
       usageView: USAGE_VIEWS.includes(parsed.usageView as UsageView) ? parsed.usageView : undefined,
+      usage:
+        typeof parsed.usage?.tab === 'string' &&
+        typeof parsed.usage.scope === 'string' &&
+        isWindow(parsed.usage.window)
+          ? parsed.usage
+          : undefined,
     };
   } catch {
     return null;

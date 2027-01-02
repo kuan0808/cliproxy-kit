@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useState } from 'react';
 import type { QuotaView } from './constants';
-import type { UsagePeriod } from './uiState';
+import { readQuotaUiState, type UsagePeriod, type UsagePlace } from './uiState';
 
 export type Destination = {
   view: QuotaView;
@@ -19,7 +19,15 @@ export type SettingsPlace = Pick<Destination, 'provider' | 'account'>;
 export type Visit = {
   target?: Destination;
   firstProvider?: boolean;
+  /** After a reload: what Usage showed, while this visit lasts. */
+  left?: UsagePlace;
   choices: Map<string, unknown>;
+};
+
+/** The visit a fresh page starts with. */
+export const firstVisit = (): Visit => {
+  const saved = readQuotaUiState();
+  return { left: saved?.view === 'usage' ? saved.usage : undefined, choices: new Map() };
 };
 
 export const Navigation = createContext<{

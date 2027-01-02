@@ -5,7 +5,7 @@
 
 import { figure } from '../pages/outlook';
 import { Navigation, useVisitState } from '../visit';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { EmptyReport, ReadProblem } from './QuotaReadState';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -132,10 +132,20 @@ export function QuotaUsage({
       .sort()[0];
     return observed ? providerScope(observed) : '';
   }, [snapshot, tab]);
+  // A reload opens on the same accounts. Their ids can hold an email, so only references are saved.
+  const live = snapshot.status === 'live';
+  const held = (live && snapshot.snapshot.providers[tab]?.credentials) || [];
+  const isTotal = (value: string) => value.startsWith(providerScope(''));
+  const left = live && navigation?.visit.left?.tab === tab ? navigation.visit.left.scope : '';
+  const back = isTotal(left) ? left : held.find((c) => c.reference === left && !c.sameAs)?.id;
   const scope =
     picked && (tab === 'all' || (picked.provider !== '' && picked.provider === tab))
       ? picked.scope
-      : fallback;
+      : left && back ? back : fallback;
+  const place = isTotal(scope) ? scope : (held.find((c) => c.id === scope)?.reference ?? '');
+  useEffect(() => {
+    if (scope) writeQuotaUiState({ usage: { tab, window: kind, scope: place } });
+  }, [scope, tab, kind, place]);
   // An observed product has no historical quota allocation, so the view looks
   // over days.
   const scopeProvider = scope.startsWith(providerScope(''))

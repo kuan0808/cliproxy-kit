@@ -7,7 +7,8 @@
 ## In the management panel
 
 Open **Quota Pilot** under **Plugins**. The page uses the panel's login when "remember password" is
-ticked, else it asks for the management key once per tab. The page remembers the last view.
+ticked, else it asks for the management key once per tab. The page remembers the last view, and in
+Usage also the accounts you were looking at.
 Ledger, Usage and Forecast share the provider filter. Usage and Forecast also share the
 selected quota window. Switching views clears the search. From **All**, Usage opens on the first
 provider without changing the saved filter. Select a provider explicitly to change it.

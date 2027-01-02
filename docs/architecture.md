@@ -2289,10 +2289,14 @@ the reading's age if it differs from the account's or the reading is stale. The 
 only in memory and on the page. Claude can charge for a request once included quota runs out,
 even with no payer preference.
 
-Usage offers the provider, individual accounts and all providers. Opening Usage from All
-starts on the first provider for that visit. Only an explicit provider selection changes the
-shared filter saved in the browser. With more than three provider groups, a single selector
-replaces the account buttons. The cards show current usage regardless of the activity period.
+Usage offers the provider, individual accounts and all providers. Opening Usage from All starts on
+the first provider for that visit. Only an explicit provider selection changes the shared filter
+saved in the browser. After a reload Usage shows the same filter, accounts and quota window again,
+**All** included. The browser keeps an account by its opaque reference, never its file name or
+email. A sign-in without a reference, or one that has left the proxy, opens on its provider. With
+more than three provider groups, a single selector replaces the account buttons. The cards show
+current usage regardless of the activity period. A provider's card counts an account not read yet at
+100% and names it, as the Ledger does.
 For a single provider or account, the unfiltered quota table shows projects, usage before
 logging and usage without a matching request from the same report. Sessions, temporary folder
 subtotals and undated usage already belong to these amounts. The largest of the project shares,

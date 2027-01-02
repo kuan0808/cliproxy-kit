@@ -1,4 +1,4 @@
-import { Navigation, type Visit, type Destination } from '@/features/quota/visit';
+import { Navigation, firstVisit, type Visit, type Destination } from '@/features/quota/visit';
 import {
   useCallback,
   useEffect,
@@ -64,7 +64,9 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const [search, setSearch] = useState('');
   // The quota window the Usage and Forecast views look at: one pick for both, and the Ledger's
   // run-out lines open the Forecast on theirs.
-  const [kind, setKind] = useState(() => readQuotaUiState()?.window ?? '7d');
+  const [kind, setKind] = useState(
+    () => firstVisit().left?.window ?? readQuotaUiState()?.window ?? '7d'
+  );
   const searchRef = useRef<HTMLInputElement>(null);
   const [refreshing, setRefreshing] = useState(false);
   const store = useSettingsStore(
@@ -123,9 +125,10 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     };
   }, [live, t]);
   // A remembered tab whose provider is gone falls back to all; while loading it is kept.
-  const [visit, setVisit] = useState<Visit>(() => ({ choices: new Map() }));
+  const [visit, setVisit] = useState<Visit>(firstVisit);
   const sharedTab = !live || types.includes(pickedTab) ? pickedTab : 'all';
-  const tab = visit.target?.provider ??
+  const left = visit.left && (!live || types.includes(visit.left.tab)) ? visit.left.tab : undefined;
+  const tab = visit.target?.provider ?? left ??
     (visit.firstProvider && sharedTab === 'all' && types[1] ? types[1] : sharedTab);
 
   // The panel owns the URL. History gets an opaque index only, never a session or account.
@@ -143,7 +146,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const restoring = useRef<Origin | null>(null);
   useEffect(() => {
     if (key) return;
-    setVisit({ choices: new Map() });
+    setVisit(firstVisit());
     setTrail([]);
     setSearch('');
     restoring.current = null;
@@ -233,7 +236,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
   const pickTab = (next: string) => {
     setVisit({ choices: new Map() });
     setPickedTab(next);
-    writeQuotaUiState({ tab: next });
+    writeQuotaUiState({ tab: next, usage: undefined });
   };
   const pickView = (next: QuotaView) => {
     if (next === view) return;
@@ -241,7 +244,7 @@ function QuotaPilotPage({ resolvedTheme }: { resolvedTheme: ResolvedTheme }) {
     document.getElementById('root')?.scrollTo(0, 0);
     setVisit({ choices: new Map(), firstProvider: next === 'usage' });
     setView(next);
-    writeQuotaUiState({ view: next });
+    writeQuotaUiState({ view: next, usage: undefined });
   };
   // Its period and view belong to this visit: the saved ones stay as the user left them.
   const openProductUsage = (provider: string) => open({ view: 'usage', provider, kind: '7d' });
