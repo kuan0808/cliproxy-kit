@@ -81,8 +81,10 @@ def cred(id_, label, observed=None):
     return {'id': id_, 'auth_index': '', 'label': label, 'order': 1, 'tier': 1, 'reason': 'ready', 'sessions': 0, 'windows': windows, 'limiting_window': '30d'}
 
 
-POOL = {'codex': {'health': 'healthy', 'credentials': [cred(X, 'x•••', observed=-180), cred(Y, 'y•••')]},
-        'claude': {'health': 'healthy', 'credentials': [cred('a' * 16, 'a•••')]}}
+def pool():
+    """The accounts, read the same while before each answer however long these checks take."""
+    return {'codex': {'health': 'healthy', 'credentials': [cred(X, 'x•••', observed=-180), cred(Y, 'y•••')]},
+            'claude': {'health': 'healthy', 'credentials': [cred('a' * 16, 'a•••')]}}
 
 
 def owned(session, on=X, model='gpt-6.3-astra', requested='', stop=None):
@@ -90,14 +92,14 @@ def owned(session, on=X, model='gpt-6.3-astra', requested='', stop=None):
          'binding_reason': '', 'switch_imminent': False, 'totals': {}, 'last': {}, 'last_seen': iso(-30)}
     if requested:
         s['requested_model'] = requested
-    d = {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'session': s, 'pool': POOL}
+    d = {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'session': s, 'pool': pool()}
     if stop:
         d['stop'] = stop
     return d
 
 
 def unowned(reason):
-    return {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'reason': reason, 'session': None, 'pool': POOL}
+    return {'schema_version': 1, 'boot_id': 'b', 'generated_at': iso(0), 'reason': reason, 'session': None, 'pool': pool()}
 
 
 def snapshot(thread=T1, model='gpt-6.3-astra', state='ready'):
@@ -289,7 +291,7 @@ check(all(meter['children'][n]['props']['color'] == 'status-metadata' for n in (
       'a blocked account keeps its reading without a level colour')
 # A certain move off a resting account outranks low quota, as in the band, and says why and until when.
 warning['session'].update(switch_imminent=True, switch_reason='resting after 2 failures')
-warning['pool'] = json.loads(json.dumps(POOL))
+warning['pool'] = pool()
 warning['pool']['codex']['credentials'][0]['rest'] = dict(until=iso(245), moments=2)
 words = flat(qs.Statusline(ENV, Clock()).tree(snapshot()))
 check(words == 'Quota Pilot x••• · resting · back in 4m · Likely next y••• x••• gpt-6.3-astra', f'resting: {words}')
@@ -303,7 +305,7 @@ check(words.startswith('Quota Pilot No replacement available'), f'no paused rout
 LATER = datetime.datetime(2099, 12, 25, 15, 59, 30).astimezone().isoformat()  # never today
 BACK = '2099-12-25 16:00'
 chosen = owned('codex:' + T1)
-chosen['pool'] = json.loads(json.dumps(POOL))
+chosen['pool'] = pool()
 chosen['pool']['codex']['choice'] = dict(limited=True, when_used_up='stop', in_use=1, total=2)
 for account, use in zip(chosen['pool']['codex']['credentials'], ('on', 'off')):
     account['use'] = use
