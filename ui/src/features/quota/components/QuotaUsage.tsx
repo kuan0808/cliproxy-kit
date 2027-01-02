@@ -380,6 +380,20 @@ export function QuotaUsageView({
                   )}
                   {card.stale && <span>{t('quota_ledger.stale_status')}</span>}
                 </span>
+                {!!card.unread?.length && (
+                  <span className={styles.lensName}>
+                    {t('quota_ledger.pool_unread', {
+                      list: card.unread.join(t('quota_usage.list_separator')),
+                    })}
+                  </span>
+                )}
+                {!!card.excluded?.length && (
+                  <span className={styles.lensName}>
+                    {t('quota_ledger.pool_excluded', {
+                      list: card.excluded.join(t('quota_usage.list_separator')),
+                    })}
+                  </span>
+                )}
                 <span className={styles.lensSegments} aria-hidden="true">
                   {card.segments.map((segment, index) => (
                     <i
@@ -395,13 +409,6 @@ export function QuotaUsageView({
                     </i>
                   ))}
                 </span>
-                {!!card.excluded?.length && (
-                  <span className={styles.lensName}>
-                    {t('quota_ledger.pool_excluded', {
-                      list: card.excluded.join(t('quota_usage.list_separator')),
-                    })}
-                  </span>
-                )}
               </button>
             );
           })}

@@ -23,6 +23,8 @@ export interface LensCard {
   /** One per account: the percent it used, null when not read or not in use. */
   segments: LedgerPool['segments'];
   excluded?: string[];
+  /** In use and in `capacity`, but not read yet. */
+  unread?: string[];
   /** Among all providers: the provider the card is for. */
   provider?: string;
 }
@@ -44,7 +46,8 @@ export function lensCards(ledger: Ledger, scope: string): LensCard[] {
       if (!pool) return [];
       const { used, capacity, segments, known, stale } = pool;
       const excluded = pool.excluded.map((row) => row.label);
-      return [{ kind, used, capacity, segments, known, stale, excluded }];
+      const unread = pool.unread.map((row) => row.label);
+      return [{ kind, used, capacity, segments, known, stale, excluded, unread }];
     });
   const row = group.rows.find((item) => item.key === scope);
   return (row?.windows ?? [])

@@ -527,6 +527,24 @@ describe('usage view', () => {
     expect(own.capacity).toBe(100);
   });
 
+  test('provider totals name an account in use that was not read yet', () => {
+    const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
+    const [alice, bob] = live.providers.claude.credentials;
+    alice.windows.find((w) => w.kind === '7d')!.remaining = 0.5;
+    Object.assign(bob, { windows: [], absent: [] });
+    const ledger = buildLedger(live, 'all', '', SNAPSHOT_MS);
+    for (const scope of ['provider:claude', 'all']) {
+      const markup = render({ cards: lensCards(ledger, scope), scope, lens: '7d' });
+      const week = markup
+        .split('class="lensCard"')
+        .find((card) => card.includes('Used <strong>50%'));
+      expect(week).toContain('<span>/ 200%</span>');
+      expect(week).toContain('Not read yet: b•••');
+    }
+    const own = render({ cards: lensCards(ledger, alice.id), lens: '7d' });
+    expect(own).not.toContain('Not read yet');
+  });
+
   test('a provider card stays, with a dash, for a window that only a disabled account reports', () => {
     const live = normalizeQuotaPilotSnapshot(rawSnapshot)!;
     const { claude } = live.providers;
