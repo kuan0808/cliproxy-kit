@@ -148,6 +148,21 @@ describe('a weekly total without a figure', () => {
   }
 })
 
+test('a narrow Russian weekly total shortens its figure, then its label, and both only when neither is enough', async ($, on) => {
+  const { mount } = await start($, on, snapOf(until), 'terminal', 'ru')
+  // The cells inside the card at these widths: 36, 34, 30 and 29.
+  for (const [width, label, value] of [
+    [116, 'Всего за неделю', 'осталось 140% / 200%'],
+    [110, 'Всего за неделю', 'осталось 140%/200%'],
+    [98, 'За неделю', 'осталось 140% / 200%'],
+    [95, 'За неделю', 'осталось 140%/200%'],
+  ] as const) {
+    const ui = await mount(width)
+    expect(lines(await ui.find({ key: 'all' })).slice(0, 2)).toEqual([label, value])
+    await ui.unmount()
+  }
+})
+
 describe('each state, on both surfaces', () => {
   for (const surface of ['terminal', 'desktop'] as const) {
     test(`${surface}: nobody left out reads as it did before there was a choice`, async ($, on) => {
