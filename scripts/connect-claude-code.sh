@@ -21,6 +21,9 @@ base=$scheme://${authority%"$host"}$(lower "$host")${rest#"$authority"}
 dir=${CLAUDE_CONFIG_DIR:-$HOME/.claude}
 settings=$dir/settings.json
 umask 077
+# The bash of Git for Windows calls its system msys or cygwin, by its version.
+git_bash=false
+[[ $OSTYPE =~ ^(msys|cygwin) ]] && git_bash=true
 
 for tool in curl jq claude; do
   command -v "$tool" >/dev/null || { echo "$tool is needed: install it, then run this again." >&2; exit 1; }
@@ -79,7 +82,7 @@ private_copy() {
 
 # edit applies a jq filter to the settings, which stay as they were if it fails.
 edit() {
-  if [[ $OSTYPE == msys* ]]; then
+  if $git_bash; then
     local tmp=$settings.tmp-$$-$RANDOM updated
     if [ -s "$settings" ]; then updated=$(jq "$@" "$settings"); else updated=$(echo '{}' | jq "$@"); fi
     printf '%s\n' "$updated" | private_copy "$tmp"
@@ -92,8 +95,8 @@ edit() {
 mkdir -p "$dir"
 if [ -s "$settings" ]; then
   backup=$settings.bak-$(date +%Y%m%d-%H%M%S)
-  if [[ $OSTYPE == msys* ]]; then private_copy "$backup" < "$settings"; else cp -p "$settings" "$backup"; fi
-elif [[ $OSTYPE != msys* ]]; then
+  if $git_bash; then private_copy "$backup" < "$settings"; else cp -p "$settings" "$backup"; fi
+elif ! $git_bash; then
   echo '{}' > "$settings"
 fi
 # shellcheck disable=SC2016 # a jq filter, not shell

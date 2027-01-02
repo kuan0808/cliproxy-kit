@@ -8,6 +8,9 @@ set +x
 set -uo pipefail
 # Git for Windows rewrites an argument that looks like a path before curl or Python gets it.
 export MSYS_NO_PATHCONV=1
+# The bash of Git for Windows calls its system msys or cygwin, by its version.
+git_bash=false
+[[ $OSTYPE =~ ^(msys|cygwin) ]] && git_bash=true
 
 usage() {
   cat <<'EOF'
@@ -111,7 +114,7 @@ fail() {
 # Byte by byte in Git Bash, which reads a LANG without .UTF-8 (ru_RU) as an older charset, in which
 # parts of these letters are control characters.
 json() {
-  [[ $OSTYPE == msys* ]] && local LC_ALL=C
+  $git_bash && local LC_ALL=C
   local s=${1//[[:cntrl:]]/}
   s=${s//\\/\\\\}
   printf '"%s"' "${s//\"/\\\"}"
@@ -229,7 +232,7 @@ fi
 unmeasured="${window:+$window · }No valid reading for this window. Do not use the weekly pool instead."
 # On Windows Python can be named python or py, and a python3 there can be a door to the Microsoft Store.
 python=(python3)
-if [ "$schema" = 2 ] && [[ $OSTYPE == msys* ]]; then
+if [ "$schema" = 2 ] && $git_bash; then
   for name in python3 python py ''; do
     [ -n "$name" ] && "$name" -I -c 'import sys; sys.exit(sys.version_info < (3,))' >/dev/null 2>&1 && break
   done
@@ -260,7 +263,7 @@ reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; ! $sessio
 status=${reply##*$'\n'}
 body=${reply%$'\n'*}
 # curl on Windows can end the line before the status so. Only there: this is slow in macOS's bash.
-[[ $OSTYPE == msys* ]] && body=${body%$'\r'}
+$git_bash && body=${body%$'\r'}
 if [ "$schema" = 2 ]; then
   # check_v2 reads the answer of status from stdin and the call from its arguments (window, floor,
   # "" for none, then the models): exit 0 for a schema 2 document that answers this call, 10 for

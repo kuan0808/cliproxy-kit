@@ -46,6 +46,7 @@ asked = []  # the path and query of each request
 
 class Stub(BaseHTTPRequestHandler):
     on = 'seat-one'
+    pool = {'schema_version': 1, 'models': []}  # what a proxy without schema 2 says
 
     def do_GET(self):
         if self.path.startswith('/release/'):  # the files of a release
@@ -59,7 +60,7 @@ class Stub(BaseHTTPRequestHandler):
         asked.append(self.path)
         command = self.headers.get('X-Quota-Session-Command')
         seen.append((self.path.split('?')[0].rsplit('/', 1)[1], self.headers.get('Authorization'), self.headers.get('X-Quota-Session'), command))
-        body = {'schema_version': 1, 'models': []}
+        body = Stub.pool if self.path.startswith('/v0/resource/plugins/quota-pilot/pool-v2') else {'schema_version': 1, 'models': []}
         if self.path.endswith('/session'):
             now, later = (time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + s)) for s in (0, 300))
             name = self.headers['X-Quota-Session']
@@ -559,6 +560,14 @@ os.makedirs(store)
 unix_shell.script(os.path.join(store, 'python3'), '#!/bin/sh\nexit 9\n')
 code, said, err = cmd('quota-pool --schema-version 2 --model m --window 7d', env={'PATH': store + os.pathsep + ENV['PATH']})
 assert code == 3 and json.loads(said)['code'] == 'POOL_SCHEMA_UNSUPPORTED', (code, said, err)
+assert json.loads(said)['help'].endswith('7d · No valid reading for this window. Do not use the weekly pool instead.'), said
+Stub.pool = {'schema_version': 2, 'window': '7d', 'floor': None, 'accounts': [], 'errors': [], 'models': [
+    {'model': 'm', 'providers': [], 'windows': [], 'choices': [], 'rows': [], 'window_status': None, 'verdict': None,
+     'unmeasured_because': None, 'at_or_above_floor': None, 'read': 0, 'accounts': 0, 'best_left': None}]}
+for shell in (powershell, cmd, git_bash):
+    for first in ('', store + os.pathsep):
+        code, said, err = shell('quota-pool --schema-version 2 --model m --window 7d', env={'PATH': first + ENV['PATH']})
+        assert code == 0 and json.loads(said) == Stub.pool, (shell, first, code, said, err)
 # Windows gives a new process its ProgramFiles out of ProgramW6432.
 none = {'PATH': SYSTEM32, 'PROGRAMFILES': WORK, 'PROGRAMW6432': WORK, 'LOCALAPPDATA': WORK, 'CLAUDE_CODE_GIT_BASH_PATH': ''}
 code, said, err = run([os.path.join(tools, 'quota-pool.cmd')], env=none)
