@@ -1,0 +1,24 @@
+name: windows-check-070
+on:
+  push:
+    branches: [windows-check-070]
+permissions:
+  contents: read
+concurrency:
+  group: windows-check-070
+  cancel-in-progress: true
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+  folder-outside-git-bash:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: plugin/go.mod
+          cache: false
+      - shell: pwsh
+        working-directory: plugin
+        run: go test -count=3 -v -run DataFolder .
