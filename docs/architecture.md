@@ -2791,7 +2791,9 @@ An account listed as `blocked` for the session's model cannot be selected. The W
 tile adds independent weekly balances across accounts in use and shows one segment per
 account. A missing or unconfirmed weekly reading leaves the total incomplete; another window's
 does not. Without any figure the card shows a dash with the reason under it: no account in use,
-no such limit, or no weekly reading yet.
+no such limit, or no weekly reading yet. With only some readings it says `incomplete`. In a narrow
+terminal the card's label is shortened before that word, and the word becomes `partial` only when
+it still does not fit.
 The menu and weekly tile use the latest of `back_at`, the end of a rest and the resets of
 spent windows that apply to the session's model. If any such reset is unknown, the band
 omits the recovery time. A window with quota left, or not read yet, holds nothing back, however

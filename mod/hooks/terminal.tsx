@@ -158,8 +158,13 @@ export function terminalBand(els: Els, i: BandInput, f: Facts, act: Do, site: Ba
     const inner = w - 2
     const edge = cells(x.caption) === inner + 1 && !x.compact
     const compact = compactValue(x)
-    const label = x.short && cells(x.label + ' ' + compact) > inner ? x.short : x.label
-    const value = cells(label + ' ' + x.value) > inner ? compact : x.value
+    const short = x.short ?? x.label
+    // A word shortened says less, so the label gives way before it; a figure loses only its spaces.
+    const [label, value] = [
+      [x.label, x.value] as const,
+      ...(x.shortValue ? [[short, x.value] as const] : []),
+      [x.label, compact] as const,
+    ].find(pair => cells(pair.join(' ')) <= inner) ?? [short, compact]
     const shorter = x.compact ?? x.caption
     const caption = cells(x.caption) <= inner ? x.caption : x.key === 'ctx' && cells(shorter) > inner
       ? shorter.replace(' · ', ' ') : shorter

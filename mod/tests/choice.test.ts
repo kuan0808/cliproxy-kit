@@ -4,7 +4,7 @@ import { describe, expect, mock, test as kitTest } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine, FoundElement, TestBody } from 'claude-code/testing'
 
-import { cells, type Locale } from '../hooks/copy'
+import { cells, translate, type Locale } from '../hooks/copy'
 import { parseSnap, settingsOf } from '../hooks/logic'
 import { bandFacts, type BandInput } from '../hooks/view'
 import type { SessionInfo, Snap, SnapCred, SnapStop, UiState } from '../types'
@@ -140,7 +140,10 @@ describe('a weekly total without a figure', () => {
       for (const [n, width] of widths.entries()) {
         const [label, value] = await card(width)
         expect(cells(`${label} ${value}`)).toBeLessThanOrEqual(inner[n]!)
+        // The label is shortened before the word that says a reading is missing.
+        if (zh) expect(value).toBe(translate(lang)('incomplete'))
       }
+      if (zh) expect((await card(51))[1]).toBe(translate(lang)('partial'))
     })
   }
 })
