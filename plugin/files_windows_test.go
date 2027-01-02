@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/kuan0808/cliproxy-kit/plugin/core"
 	"golang.org/x/sys/windows"
@@ -149,6 +150,47 @@ func TestTheDataFolderIsClosedToOthersThoughTheFolderAboveIsNot(t *testing.T) {
 	}
 }
 
+// ownerMayOnlyWrite leaves a folder one rule: its owner may write in it and not change its access list.
+// An administrator's rules go, and so does the right to change any list whatever it says, which a
+// program started from Git Bash has switched on.
+func ownerMayOnlyWrite(t *testing.T, folder string) {
+	t.Helper()
+	only, err := windows.SecurityDescriptorFromString("D:P(A;OICI;0x1301bf;;;OW)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _, err := only.DACL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetNamedSecurityInfo(folder, windows.SE_FILE_OBJECT,
+		windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, list, nil); err != nil {
+		t.Fatal(err)
+	}
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { token.Close() })
+	off := windows.Tokenprivileges{PrivilegeCount: 1}
+	if err := windows.LookupPrivilegeValue(nil, windows.StringToUTF16Ptr("SeRestorePrivilege"), &off.Privileges[0].Luid); err != nil {
+		t.Fatal(err)
+	}
+	var before windows.Tokenprivileges
+	var size uint32
+	if err := windows.AdjustTokenPrivileges(token, false, &off, uint32(unsafe.Sizeof(before)), &before, &size); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if before.PrivilegeCount == 0 { // nothing was switched off
+			return
+		}
+		if err := windows.AdjustTokenPrivileges(token, false, &before, 0, nil, nil); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // A folder whose list the user may not change is used as it is, and the plugin says so.
 func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
 	saved := state
@@ -161,7 +203,7 @@ func TestADataFolderThatCannotBeClosedIsUsedAndSaidSo(t *testing.T) {
 	if err := os.MkdirAll(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	allow(t, data, "/inheritance:r", "/grant:r", "*S-1-3-4:(OI)(CI)M") // its owner may write in it, and not change the list
+	ownerMayOnlyWrite(t, data)
 	if err := writeAtomic(statePath(), []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
