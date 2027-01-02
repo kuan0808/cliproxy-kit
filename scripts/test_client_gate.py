@@ -3,6 +3,7 @@ Check the plugin's choices on each surface, malformed replies and unknown fields
 """
 
 import copy
+import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 def run(args, cwd=None, env=None, stdin=None):
@@ -95,12 +97,17 @@ def check(ok, what):
 
 def client_env(tmp):
     """A user's machine with no proxy address or key in it: a temporary HOME, this Python and the
-    system's tools."""
+    system's tools, and one time of day for every host's turn."""
     home = tmp / "client"
     tools = home / "tools"
     tools.mkdir(parents=True)
     os.symlink(sys.executable, tools / "python3")
+    clock = home / "clock"
+    clock.mkdir()
+    (clock / "sitecustomize.py").write_text(
+        "import os, time\nnow = float(os.environ['QUOTA_TEST_NOW'])\ntime.time = lambda: now\n")
     return {"HOME": str(home), "XDG_CACHE_HOME": str(home / "cache"),
+            "PYTHONPATH": str(clock), "QUOTA_TEST_NOW": str(time.time()),
             "PATH": os.pathsep.join([str(tools), "/usr/bin", "/bin"])}
 
 
@@ -294,11 +301,25 @@ def run_clients(client, url):
     return got
 
 
+def check_clock(base, client, url):
+    """The age a client prints changes with the minute, and two hosts take their turns in different
+    minutes: it must follow the clock all of them share, not the machine's."""
+    session = base["B low session"]["body"]
+    served = next(c for c in session["pool"]["claude"]["credentials"] if c["id"] == session["session"]["auth_id"])
+    window = next(w for w in served["windows"] if w["kind"] == served["limiting_window"])
+    seen = datetime.datetime.fromisoformat(window["observed_at"].replace("Z", "+00:00")).timestamp()
+    # 31 seconds before "14h" becomes "15h", and a minute later.
+    turns = [seen + 100 * 86400 + 15 * 3600 - 31 + later for later in (0, 60)]
+    said = [run_clients(dict(client, QUOTA_TEST_NOW=str(at)), url)["quota-session show"]["stdout"] for at in turns]
+    check("100d 14h ago" in said[0] and "100d 15h ago" in said[1], "the clients read the clock every host shares")
+
+
 def check_drift(base, client, tmp):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_port}"
     Stub.answers = {"session": (200, base["B low session"]["body"])}
+    check_clock(base, client, url)
     plain = run_clients(client, url)
     answers = {}
     for name, (band, session) in drifted(base).items():
