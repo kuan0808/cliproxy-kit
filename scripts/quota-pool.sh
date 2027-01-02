@@ -258,12 +258,12 @@ resource=pool
 # has none, and a temporary file would put the balance on disk.
 $session_given && resource=session
 reply=$({ [ -z "$key" ] || printf 'Authorization: Bearer %s\n' "$key"; ! $session_given || printf 'X-Quota-Session: %s\n' "$session"; } |
-  curl -q ${direct[@]+"${direct[@]}"} -g -s -m 20 -G -H @- -w '\n%{http_code}' ${query[@]+"${query[@]}"} "$base/v0/resource/plugins/quota-pilot/$resource" 2>/dev/null) ||
+  curl -q ${direct[@]+"${direct[@]}"} -g -s -m 20 -G -H @- -w '%{http_code}' ${query[@]+"${query[@]}"} "$base/v0/resource/plugins/quota-pilot/$resource" 2>/dev/null) ||
   fail "the proxy did not answer at $shown" PROXY_UNREACHABLE "start CLIProxyAPI, or set QUOTA_POOL_URL and QUOTA_POOL_KEY"
-status=${reply##*$'\n'}
-body=${reply%$'\n'*}
-# curl on Windows can end the line before the status so. Only there: this is slow in macOS's bash.
-$git_bash && body=${body%$'\r'}
+# The status is the last three characters, with no line end before it, which curl on Windows would write
+# as two characters. Looking for an end that is not there takes bash half a minute and more in a long answer.
+status=${reply: -3}
+body=${reply%"$status"}
 if [ "$schema" = 2 ]; then
   # check_v2 reads the answer of status from stdin and the call from its arguments (window, floor,
   # "" for none, then the models): exit 0 for a schema 2 document that answers this call, 10 for
