@@ -190,6 +190,10 @@ export function pooled(view: SnapProvider): { parts: (number | null)[]; stale: b
 const modelBucket = (model: string) =>
   /opus/i.test(model) ? '7d_opus' : /sonnet/i.test(model) ? '7d_sonnet' : /fable/i.test(model) ? '7d_fable' : ''
 
+/** Whether a limit bounds requests for the model, as `appliesTo` in plugin/core/poolv2.go. */
+export const appliesTo = (kind: string, model: string) =>
+  !kind.includes('@') && (!kind.startsWith('7d_') || kind === modelBucket(model))
+
 export const isFable = (model: string) => modelBucket(model) === '7d_fable'
 
 /**

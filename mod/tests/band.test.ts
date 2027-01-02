@@ -2802,6 +2802,25 @@ describe('the live rows', () => {
     settings: settingsOf({}), live: { step: null, skew: 0 }, ...more,
   })
 
+  test('the menu and the weekly total name a known return while another limit is not read again yet', () => {
+    const snap: Snap = JSON.parse(JSON.stringify(SNAP))
+    const k = snap.providers.claude!.credentials[1]!
+    const week = k.windows.find(w => w.kind === '7d')!
+    const five = k.windows.find(w => w.kind === '5h')!
+    Object.assign(k, { tier: 3, unavailable: true, back_at: iso(48 * H), stale_coverage: true })
+    Object.assign(week, { remaining: 0, reset_at: iso(48 * H) })
+    Object.assign(five, { remaining: 1, reset_at: undefined, stale: true })
+    const shown = () => {
+      const input = inputOf(snap, { ui: { ...ui, confirm: 'switch' as const } })
+      const facts = bandFacts(input, act)
+      return [facts.top?.acts.find(a => a.key === 'not-claude-k')?.label, tiles(input, facts).find(x => x.key === 'all')?.caption]
+    }
+    for (const text of shown()) expect(text).toMatch(/^k••• back .*\d\d:\d\d/)
+    week.reset_at = undefined
+    expect(shown()[0]).toStartWith('k••• · unavailable')
+    expect(shown()[1]).toBe('No confirmed successor')
+  })
+
   test('the weekly total counts every known week while another window of an account is pending', () => {
     const snap: Snap = JSON.parse(JSON.stringify(SNAP))
     const [d, k] = snap.providers.claude!.credentials

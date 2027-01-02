@@ -2,7 +2,7 @@
 import type { SnapCred } from '../types'
 import { duration } from './copy'
 import {
-  fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
+  appliesTo, fmtDuration, fmtTokens, fmtUsd, inUse, otherAccounts, providerOfModel,
   restingNow, windowOf,
 } from './logic'
 import { leftFigure, modelTitle, phrases, resetTime, usedFigure } from './phrases'
@@ -52,14 +52,13 @@ export function resetCaption(m: Meter, now: number, f: Pick<Facts, 't' | 'locale
   ].filter(Boolean).join(' · ')
 }
 
-/** An account recovering is not a routing decision. Require a time for every spent applicable limit. */
+/**
+ * An account recovering is not a routing decision. Require a time for every spent applicable limit;
+ * one with quota left, or not read yet, holds nothing back.
+ */
 export function recoveryAt(c: SnapCred, model: string, now: number) {
-  if (c.disabled || !inUse(c) || c.incomplete || c.stale_coverage) return 0
-  const family = model.match(/opus|sonnet|fable/i)?.[0]?.toLowerCase()
-  const stops = c.windows.filter(w => w.remaining <= 0 && (
-    w.kind === '5h' || w.kind === '7d' || w.kind === c.limiting_window ||
-    !!family && (w.kind === '7d_' + family || w.kind === '7d@' + family)
-  ))
+  if (c.disabled || !inUse(c)) return 0
+  const stops = c.windows.filter(w => w.remaining <= 0 && appliesTo(w.kind, model))
   if (stops.some(w => w.stale || w.confirming || (w.coverage && w.coverage !== 'measured') || !(Date.parse(w.reset_at ?? '') > now))) return 0
   const reset = Math.max(Date.parse(c.back_at ?? '') || 0, ...stops.map(w => Date.parse(w.reset_at!)))
   if (c.unavailable && !reset) return 0

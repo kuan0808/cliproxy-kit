@@ -275,6 +275,34 @@ describe('accounts', () => {
     }
   })
 
+  test('a limit with quota left, old, unconfirmed or unread, does not hide when a spent one returns', () => {
+    const view = SNAP.providers.claude!
+    const k = view.credentials[1]!
+    const back = NOW + 48 * H
+    const limit = (kind: string, more: object) =>
+      ({ kind, label: kind, remaining: 0, reset_at: iso(48 * H), observed_at: iso(0), stale: false, ...more })
+    const account = (windows: object[], more = {}) => fromProxy({ ...view, credentials: [
+      { ...k, tier: 3, unavailable: true, back_at: iso(48 * H), windows, ...more },
+    ] } as SnapProvider).credentials[0]!
+    const week = limit('7d', {})
+    const model = 'claude-opus-5-5'
+    const confirming = { remaining: 0.2, since: iso(-60_000) }
+    // The reset of the 5-hour limit has passed and it was not read again yet.
+    const old = limit('5h', { remaining: 1, reset_at: undefined, stale: true })
+    expect(recoveryAt(account([old, week], { stale_coverage: true }), model, NOW)).toBe(back)
+    expect(recoveryAt(account([limit('5h', { remaining: 0.9, confirming }), week], { incomplete: true }), model, NOW)).toBe(back)
+    expect(recoveryAt(account([week], { incomplete: true }), model, NOW)).toBe(back)
+    // A spent limit whose reset is not known still leaves the time out, of whatever length it is.
+    for (const kind of ['5h', '30d', '5h#secondary']) {
+      for (const unsure of [{ stale: true }, { confirming }, { reset_at: undefined }])
+        expect(recoveryAt(account([limit(kind, unsure), week], { limiting_window: '7d' }), model, NOW)).toBe(0)
+    }
+    expect(recoveryAt(account([limit('30d', { reset_at: iso(90 * H) }), week], { limiting_window: '7d' }), model, NOW)).toBe(NOW + 90 * H)
+    // A limit of another model, or one that names no model, does not count.
+    for (const kind of ['7d_fable', '7d@astra'])
+      expect(recoveryAt(account([limit(kind, { reset_at: undefined }), week]), model, NOW)).toBe(back)
+  })
+
   test('a second credential of one account adds no quota to the pool, and is not another account', async () => {
     const [d] = SNAP.providers.claude!.credentials
     const view = { health: 'healthy', credentials: [d!, { ...d!, id: 'claude-d2', same_as: 'claude-d' }] }
